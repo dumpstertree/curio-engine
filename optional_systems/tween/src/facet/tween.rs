@@ -19,12 +19,14 @@ impl Tween {
     pub fn builder() -> TweenBuilder {
         TweenBuilder { tweens: Vec::new() }
     }
+    // done tweens stay until remove_done, so their final value still reaches the target this tick
     pub(crate) fn update(&mut self, dt: f32) {
-        for i in (0..self.tweens.len()).rev() {
-            if self.tweens[i].update(dt) {
-                self.tweens.swap_remove(i);
-            }
+        for t in &mut self.tweens {
+            t.update(dt);
         }
+    }
+    pub(crate) fn remove_done(&mut self) {
+        self.tweens.retain(|t| !t.done());
     }
 }
 

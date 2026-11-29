@@ -38,6 +38,10 @@ impl TweenCommon for TweenTransform3DRotation {
         self.state.done()
     }
 
+    fn done(&self) -> bool {
+        self.state.done()
+    }
+
     fn target(&self) -> TweenTarget {
         TweenTarget::new::<Transform3D>("rotation")
     }
