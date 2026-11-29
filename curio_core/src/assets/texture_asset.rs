@@ -52,11 +52,9 @@ impl TextureAsset {
         let queue = s.gpu.queue();
         let device = s.gpu.device();
 
-        if width == 0 || width & (width - 1) != 0 {
-            panic!("texture width not power of 2")
-        }
-        if height == 0 || height & (height - 1) != 0 {
-            panic!("texture height not power of 2")
+        // one mip level and clamped uvs, so any non-zero size works
+        if width == 0 || height == 0 {
+            panic!("texture has a zero side ({}x{})", width, height)
         }
         let size = egui_wgpu::wgpu::Extent3d { width: width, height: height, depth_or_array_layers: 1 };
 
@@ -107,6 +105,11 @@ impl TextureAsset {
             view: view,
         }
     }
+    // the gpu texture is always Rgba8UnormSrgb, so rgb, greyscale and 16-bit images are converted first
+    pub fn new_from_image(label: Option<&str>, image: &image::DynamicImage) -> TextureAsset {
+        let rgba = image.to_rgba8();
+        TextureAsset::new_from_buffer(label, rgba.width(), rgba.height(), rgba.as_raw())
+    }
 }
 // public
 impl TextureAsset {}
@@ -114,7 +117,6 @@ impl TextureAsset {}
 impl AssetCommon<TextureAsset> for TextureAsset {
     fn from_bits(bits: &Vec<u8>) -> TextureAsset {
         let image: image::DynamicImage = image::load_from_memory(bits).unwrap_or_else(|e| panic!("TextureAsset: failed to decode {} bytes of image data: {e}. The asset is corrupt, or its format is not enabled on curio_core's `image` dependency (png/jpeg).", bits.len()));
-        let texture = TextureAsset::new_from_buffer(None, image.width(), image.height(), image.as_bytes());
-        texture
+        TextureAsset::new_from_image(None, &image)
     }
 }
