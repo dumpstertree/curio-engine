@@ -36,13 +36,11 @@ impl TweenCommon for TweenTransform3DPosition {
         if let Some(t) = self.state.advance(dt) {
             self.p_t = Vector3::lerp(self.p0, self.p1, t);
         }
+        self.state.done()
+    }
 
-        if self.state.done() {
-            self.state.finish();
-            true
-        } else {
-            false
-        }
+    fn done(&self) -> bool {
+        self.state.done()
     }
 
     fn target(&self) -> TweenTarget {

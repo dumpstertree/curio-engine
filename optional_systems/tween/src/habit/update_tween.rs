@@ -59,5 +59,12 @@ impl Habit for Instance {
                 }
             }
         });
+
+        // drop finished tweens only after their final value was written above
+        context.edit::<&mut Tween>(|q| {
+            for (_, t) in q {
+                t.remove_done();
+            }
+        });
     }
 }

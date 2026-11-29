@@ -34,11 +34,14 @@ impl TweenState {
 
         self.elapsed += dt;
         let t = (self.elapsed / self.duration).clamp(0.0, 1.0);
+        // every tween kind gets its completion here; finish only runs the callback once
+        if self.done() {
+            self.finish();
+        }
         Some(self.curve.sample(t))
     }
 
     pub fn finish(&mut self) {
-        println!("finished");
         if let Some(cb) = self.complete.take() {
             cb();
         }

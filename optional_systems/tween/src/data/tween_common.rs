@@ -5,6 +5,7 @@ use crate::data::tween_target::TweenTarget;
 pub trait TweenCommon: Any + Send + Sync + TweenClone {
     fn as_any(&self) -> &dyn Any;
     fn update(&mut self, dt: f32) -> bool;
+    fn done(&self) -> bool;
     fn target(&self) -> TweenTarget;
 }
 pub trait TweenClone {

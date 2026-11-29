@@ -3254,6 +3254,7 @@ dependencies = [
  "curio_core",
  "ext_rendering",
  "gameplay",
+ "hecs",
  "impulse",
  "input",
  "lighting",
@@ -3263,6 +3264,7 @@ dependencies = [
  "rendering_text",
  "serde_json",
  "skybox",
+ "time 0.1.0",
  "tween",
 ]
 
