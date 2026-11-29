@@ -36,6 +36,8 @@ pub struct SystemComponentDefaultGraphics {
     shadow_system: ShadowSystem,
     // offscreen_texture: Texture,
     offscreen_view: TextureView,
+    // size of offscreen_view and the post-process targets; follows the capture size
+    target_size: (u32, u32),
     // render_feature_2d_helper: RenderFeature2DHelper,
     render_feature_3d_helper: RenderFeature3DHelper,
     render_feature_pp_helper: RenderFeaturePostProcessHelper,
@@ -56,6 +58,7 @@ impl PluginCommon for SystemComponentDefaultGraphics {
         // let output_view = output_texture.create_view(&TextureViewDescriptor::default());
         // let device = services().gpu.device();
         // let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
+        self.ensure_target_size();
 
         // shadows
         self.shadow_system
@@ -72,7 +75,7 @@ impl PluginCommon for SystemComponentDefaultGraphics {
         }
 
         self.render_feature_3d_helper
-            .draw_3d_features(&mut self.graphics_mappings, ledger, &mut encoder, &mut self.offscreen_view, &self.shadow_system);
+            .draw_3d_features(&mut self.graphics_mappings, ledger, &mut encoder, &mut self.offscreen_view, self.target_size, &self.shadow_system);
 
         // post-process offscreen → swapchain
         self.render_feature_pp_helper
@@ -209,17 +212,19 @@ impl SystemComponentDefaultGraphics {
     // construction
     pub fn new() -> Box<SystemComponentDefaultGraphics> {
         // generate a texture to pass between RenderDrivers that can be written to
-        let (_offscreen_texture, offscreen_view) = Self::generate_render_texture();
+        let target_size = Self::capture_size();
+        let (_offscreen_texture, offscreen_view) = Self::generate_render_texture(target_size);
         let x = Box::new(SystemComponentDefaultGraphics {
             is_dirty: true,
             graphics_mappings: Vec::new(),
             shadow_system: ShadowSystem::new(Matrix4x4::default(), 1),
             // render_feature_2d_helper: RenderFeature2DHelper::new(),
             render_feature_3d_helper: RenderFeature3DHelper::new(),
-            render_feature_pp_helper: RenderFeaturePostProcessHelper::new(&offscreen_view),
+            render_feature_pp_helper: RenderFeaturePostProcessHelper::new(&offscreen_view, target_size),
             ui_overlay_pass: UiOverlayPass::new(),
             // offscreen_texture,
             offscreen_view,
+            target_size,
         });
 
         x
@@ -255,15 +260,32 @@ impl SystemComponentDefaultGraphics {
     //     output.present();
     // }
 
+    // a zero-sized texture is invalid in wgpu, so a 0x0 capture still gets 1x1 targets
+    fn capture_size() -> (u32, u32) {
+        let gpu = &Services::get().gpu;
+        (gpu.capture_width.max(1), gpu.capture_height.max(1))
+    }
+    // the post-process features bind offscreen_view when built, so they are rebuilt with it
+    fn ensure_target_size(&mut self) {
+        let size = Self::capture_size();
+        if size == self.target_size {
+            return;
+        }
+        let (_offscreen_texture, offscreen_view) = Self::generate_render_texture(size);
+        self.render_feature_pp_helper = RenderFeaturePostProcessHelper::new(&offscreen_view, size);
+        self.offscreen_view = offscreen_view;
+        self.target_size = size;
+    }
+
     // dependency
-    pub fn generate_render_texture() -> (egui_wgpu::wgpu::Texture, TextureView) {
+    pub fn generate_render_texture((width, height): (u32, u32)) -> (egui_wgpu::wgpu::Texture, TextureView) {
         let s = Services::get();
         // let surface_config = s.gpu.config();
         // println!("{:#?}", surface_config);
         let device = s.gpu.device();
         let offscreen_texture = device.create_texture(&egui_wgpu::wgpu::TextureDescriptor {
             label: Some("offscreen color"),
-            size: egui_wgpu::wgpu::Extent3d { width: 1280, height: 720, depth_or_array_layers: 1 },
+            size: egui_wgpu::wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: egui_wgpu::wgpu::TextureDimension::D2,

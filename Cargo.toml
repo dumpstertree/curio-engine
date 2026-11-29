@@ -17,6 +17,7 @@ members = [
     # "system_component_default/gameplay_macros/record",
     "system_component_default/gameplay_macros/record",
     "system_component_default/rendering",
+    "system_component_default/rendering_tests",
     "system_component_default/rendering_macros/macro_render_feature_driver",
     "system_component_default/time",
     "system_component_default/physics",

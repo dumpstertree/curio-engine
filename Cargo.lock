@@ -3828,6 +3828,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rendering-tests"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "egui-wgpu",
+ "pollster 0.3.0",
+ "rendering",
+]
+
+[[package]]
 name = "rendering_dynamic"
 version = "0.1.0"
 dependencies = [
