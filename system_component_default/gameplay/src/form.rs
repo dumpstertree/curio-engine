@@ -52,7 +52,7 @@ impl Form {
         self.form_ref.borrow().enabled()
     }
     pub fn enabled_in_hierachy(&self) -> bool {
-        self.form_ref.borrow().enabled()
+        self.form_ref.borrow().enabled_in_hierachy()
     }
     /// Get the instance ID of this Form
     pub fn instance_id(&self) -> i32 {

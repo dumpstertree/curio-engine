@@ -1,0 +1,8 @@
+[package]
+name = "gameplay-tests"
+version = "0.1.0"
+edition = "2021"
+
+[dev-dependencies]
+gameplay = { workspace = true }
+hecs = "0.10.5"

@@ -40,15 +40,24 @@ impl FormRef {
         self.enabled = enabled;
     }
     pub fn enabled_in_hierachy(&self) -> bool {
-        if let Some(p) = self.parent() {
-            // if turned off drop out early
-            if !self.enabled {
+        if !self.enabled {
+            return false;
+        }
+        let mut current = self.parent();
+        let mut depth = 0;
+        while let Some(form) = current {
+            if depth >= 1024 {
                 return false;
             }
-            // return parent
-            return p.enabled_in_hierachy();
+            depth += 1;
+            let parent_ref = form.form_ref();
+            let parent = parent_ref.borrow();
+            if !parent.enabled {
+                return false;
+            }
+            current = parent.parent();
         }
-        self.enabled
+        true
     }
     pub fn children(&self) -> Vec<Form> {
         self.children.clone()

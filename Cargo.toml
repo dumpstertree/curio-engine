@@ -8,6 +8,7 @@ members = [
     "curio_engine_tests",
     "curio_editor_headless",
     "system_component_default/gameplay",
+    "system_component_default/gameplay_tests",
     "system_component_default/gameplay_macros/curio_entry",
     "system_component_default/gameplay_macros/impulse",
     "system_component_default/gameplay_macros/habit",
