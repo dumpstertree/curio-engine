@@ -883,6 +883,9 @@ name = "curio_core-tests"
 version = "0.1.0"
 dependencies = [
  "curio_core",
+ "egui-wgpu",
+ "image 0.24.9",
+ "pollster 0.3.0",
  "serde",
  "tempfile",
 ]

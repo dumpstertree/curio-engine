@@ -16,3 +16,7 @@ serde = { version = "1.0.104", features = ["derive"] }
 
 [dev-dependencies]
 tempfile = "3"
+# the texture test uploads on a real device, so it needs the wgpu and image curio_core is built against
+egui-wgpu = { version = "0.31.1" }
+image = { version = "0.24", default-features = false, features = ["png"] }
+pollster = "0.3"

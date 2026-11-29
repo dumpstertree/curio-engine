@@ -230,7 +230,7 @@ impl ModelAssetAnimated {
         json.set_scale(0.01);
         let skeleton_data = Arc::new(json.read_skeleton_data(json_bytes.as_slice()).unwrap());
         let image = image::load_from_memory_with_format(&texture_bytes, image::ImageFormat::Png).unwrap();
-        let texture = TextureAsset::new_from_buffer(None, image.width(), image.height(), image.as_bytes());
+        let texture = TextureAsset::new_from_image(None, &image);
         Ok((atlas, skeleton_data, texture))
     }
 }
