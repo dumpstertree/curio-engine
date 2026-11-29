@@ -20,6 +20,8 @@ pub struct RenderFeature3DHelper {
     camera_rendering: CameraRenderingComponents,
     features: Vec<Box<dyn RenderFeature3D>>,
     skybox_mesh: Arc<Mesh>,
+    // kept between frames and rebuilt only when the colour target changes size
+    depth: Option<TextureAsset>,
 }
 impl RenderFeature3DHelper {
     pub fn new() -> RenderFeature3DHelper {
@@ -29,6 +31,7 @@ impl RenderFeature3DHelper {
             camera_rendering: CameraRenderingComponents::new(1),
             features: vec![RenderFeatureDrawMesh::new()],
             skybox_mesh: Arc::new(skybox_mesh()),
+            depth: None,
         }
     }
     pub fn set_graphics_mappings(&mut self, graphics_mappings: &[GraphicsMapping]) {
@@ -63,12 +66,19 @@ impl RenderFeature3DHelper {
 
         TextureAsset { texture, view, sampler }
     }
-    pub fn draw_3d_features(&mut self, graphics_mappings: &mut Vec<GraphicsMapping>, ledger: &mut Vec<Ledger>, encoder: &mut egui_wgpu::wgpu::CommandEncoder, target_view: &mut egui_wgpu::wgpu::TextureView, shadow_system: &ShadowSystem) {
+    pub fn draw_3d_features(&mut self, graphics_mappings: &mut Vec<GraphicsMapping>, ledger: &mut Vec<Ledger>, encoder: &mut egui_wgpu::wgpu::CommandEncoder, target_view: &mut egui_wgpu::wgpu::TextureView, (width, height): (u32, u32), shadow_system: &ShadowSystem) {
         let s = Services::get();
         // generate a render pass for this instance
         // let depth = s.gpu.depth();
         let device = s.gpu.device();
-        let depth = Self::create_depth_texture(device, 1280, 720);
+        let depth_fits = self
+            .depth
+            .as_ref()
+            .is_some_and(|d| d.texture.width() == width && d.texture.height() == height);
+        if !depth_fits {
+            self.depth = Some(Self::create_depth_texture(device, width, height));
+        }
+        let depth = self.depth.as_ref().unwrap();
 
         //
         let state_skybox = ledger[0].read::<SysRecordSkybox>();
@@ -113,7 +123,7 @@ impl RenderFeature3DHelper {
                     store: egui_wgpu::wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Self::get_depth_attatchment(&depth),
+            depth_stencil_attachment: Self::get_depth_attatchment(depth),
             timestamp_writes: None,
             occlusion_query_set: None, // keep or add depth if you use it
         });
@@ -128,9 +138,6 @@ impl RenderFeature3DHelper {
             // get camera data
             let cur_camera_snapshot = &state_camera.cameras;
             let cur_graphics_mapping = &graphics_mappings[i];
-
-            let width = Services::get().gpu.capture_width;
-            let height = Services::get().gpu.capture_height;
 
             // create viewport bounds
             let viewport = Viewport::new(Vector2::new(width as f32, height as f32), cur_graphics_mapping.viewport_min, cur_graphics_mapping.viewport_max);

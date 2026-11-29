@@ -24,13 +24,11 @@ pub struct RenderFeaturePostProcessHelper {
 }
 
 impl RenderFeaturePostProcessHelper {
-    pub fn new(offscreen_view: &TextureView) -> RenderFeaturePostProcessHelper {
+    pub fn new(offscreen_view: &TextureView, (width, height): (u32, u32)) -> RenderFeaturePostProcessHelper {
         println!("pp");
         let s = Services::get();
         let device = Arc::new(s.gpu.device().clone());
 
-        let width = s.gpu.capture_width;
-        let height = s.gpu.capture_height;
         let format = TextureFormat::Rgba8UnormSrgb; // TextureFormat added to GpuHandle
 
         // Generate depth texture locally — no longer pulled from services

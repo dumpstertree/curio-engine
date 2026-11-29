@@ -1,0 +1,13 @@
+[package]
+name = "rendering-tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+curio_core = { workspace = true }
+
+[dev-dependencies]
+rendering = { workspace = true }
+# the frame test renders on a real device, so it needs the same wgpu rendering is built against
+egui-wgpu = { version = "0.31.1" }
+pollster = "0.3"
