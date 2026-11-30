@@ -10,6 +10,9 @@ pub use sys_record_time::ExtensionsLedger;
 pub use sys_record_time::SysRecordTime;
 mod sys_record_time;
 
+// Longest delta time one tick reports, so a pause or a stall does not land in a single tick.
+pub const MAX_DELTA_TIME: f32 = 0.25;
+
 pub struct SystemComponentDefaultTime {
     instant: Instant,
     fps_average: Vec<f64>,
@@ -70,7 +73,7 @@ impl PluginCommon for SystemComponentDefaultTime {
                 x.frame_num = x.frame_num + 1;
                 x.average_fps = average_fps as i32;
                 // delta time
-                x.unscaled_delta_time = (cur_time - x.unscaled_time) as f32;
+                x.unscaled_delta_time = ((cur_time - x.unscaled_time) as f32).min(MAX_DELTA_TIME);
                 x.scaled_delta_time = x.unscaled_delta_time;
 
                 // time
@@ -81,23 +84,25 @@ impl PluginCommon for SystemComponentDefaultTime {
     }
 
     fn update(&mut self, ledger: &mut Vec<Ledger>, _: &mut Vec<Nerve>) -> Vec<Commands> {
-        // get state
-        let state_time = ledger[0].read::<SysRecordTime>();
+        let Some(first) = ledger.first() else {
+            return vec![];
+        };
+        let target_frame_rate = first.read::<SysRecordTime>().target_frame_rate as f64;
 
-        // calculate if we tick this frame
         let cur_time = self.instant.elapsed().as_secs_f64();
-        let nxt_time = self.next_update;
-
-        // if do tick send event
-        let do_tick = cur_time >= nxt_time;
-        if do_tick {
-            // set next update
-            self.next_update = (1.0 / state_time.target_frame_rate) as f64;
-
-            // do tick
-            return vec![Commands::Tick];
+        if cur_time < self.next_update {
+            return vec![];
         }
-        // defualt
-        return vec![];
+
+        // a rate of zero or less means uncapped
+        if target_frame_rate > 0.0 {
+            let interval = 1.0 / target_frame_rate;
+            // step from the previous deadline so the rate does not drift; restart it after falling a whole interval behind
+            self.next_update += interval;
+            if self.next_update <= cur_time {
+                self.next_update = cur_time + interval;
+            }
+        }
+        vec![Commands::Tick]
     }
 }
