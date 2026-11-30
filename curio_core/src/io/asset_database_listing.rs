@@ -59,38 +59,43 @@ impl AssetDatabaseListing {
                 }
             }
         }
+        // a fresh meta without its asset (a download that never landed) must not stop a refetch
+        if !File::file_exists(&cache_path_asset) {
+            is_stale = true;
+        }
         // if this is a cold load we need to pull the data and store it
         if cold_load && is_stale {
-            // write meta file to disk
-            if let Ok(meta) = serde_json::to_vec(&CacheMetadata {
-                edited_by_instance: active_instance,
-                last_edit: SystemTime::now(),
-            }) {
-                File::write(&cache_path_meta, &meta);
-            }
             //gets the meta data
             let last_modified = File::get_meta_modified(&cache_path_asset);
-            // make sure we didnt encounter an error checking for dirty
-            if let Ok(is_dirty) = Self::fetch_is_remote_asset_dirty(remote_path, last_modified) {
-                // was the value considered dirty
-                if is_dirty {
-                    //make sure the bytes didnt encounter and error pulling
+            // the meta marks the cache fresh, so it is only written once the server has answered
+            match Self::fetch_is_remote_asset_dirty(remote_path, last_modified) {
+                Ok(false) => Self::write_cache_meta(&cache_path_meta, active_instance),
+                Ok(true) => {
                     if let Ok(bytes) = Self::fetch_remote_asset(remote_path) {
-                        // write file to disk
-                        File::write(&cache_path_asset, &bytes);
-                        // return
+                        if File::write(&cache_path_asset, &bytes) {
+                            Self::write_cache_meta(&cache_path_meta, active_instance);
+                        }
                         return bytes;
                     }
                 }
+                Err(_) => {}
             }
         }
 
         // file was not dirty or something went wrong - attempt to read from disk
         return File::read(&cache_path_asset);
     }
+    fn write_cache_meta(cache_path_meta: &str, active_instance: Vec<i32>) {
+        if let Ok(meta) = serde_json::to_vec(&CacheMetadata {
+            edited_by_instance: active_instance,
+            last_edit: SystemTime::now(),
+        }) {
+            File::write(cache_path_meta, &meta);
+        }
+    }
     fn fetch_remote_asset(url: &String) -> Result<Vec<u8>, Box<dyn Error>> {
         let client = reqwest::blocking::Client::new();
-        let resp = client.get(url).send()?;
+        let resp = client.get(url).send()?.error_for_status()?;
         let bytes = resp.bytes()?; // blocking download of entire body
         Ok(bytes.to_vec()) // convert Bytes -> Vec<u8>
     }
@@ -103,11 +108,8 @@ impl AssetDatabaseListing {
         // Send a HEAD request
         let client = reqwest::blocking::Client::new();
 
-        // if we failed to reach server just use local
-        let resp = client.head(url).send().unwrap();
-        if !resp.status().is_success() {
-            return Ok(false);
-        }
+        // an unreachable server or error status is an Err, so the caller keeps the cached copy
+        let resp = client.head(url).send()?.error_for_status()?;
 
         if let Some(last_modified) = resp.headers().get("last-modified") {
             let last_modified_str = last_modified.to_str()?;
