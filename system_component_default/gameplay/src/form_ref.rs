@@ -22,7 +22,7 @@ impl FormRef {
             name: name.to_string(),
             children: vec![],
             parent: vec![],
-            instance_id: Random::range_int(-99999, 9999),
+            instance_id: Random::range_int(10, 9999),
             enabled: true,
         })))
     }
