@@ -45,62 +45,38 @@ impl File {
 
     /// Get a path that contains the location of save data - OS specific
     pub fn get_save_path() -> String {
-        // get home dir
-        let Some(home_path_buf) = env::home_dir() else {
-            panic!();
-        };
-
-        // match for all supported os versions
-        let os = std::env::consts::OS;
-        if os == "linux" {
-            // append path to home
-            let path_buf = home_path_buf.join(".local/share/curio/save/");
-
-            // conver to string
-            let Some(path_str) = path_buf.to_str() else {
-                panic!();
-            };
-
-            // return path
-            return String::from(path_str);
-        } else if os == "windows" {
-            return String::from("");
-        } else if os == "mac" {
-            return String::from("");
-        } else {
-            eprintln!("Unsupported OS tag '{}' returning default value", os);
-            return String::from("");
-        }
+        Self::get_app_data_path("save")
     }
 
     /// Get a path that contains the location of cache data - OS specific
     pub fn get_cache_path() -> String {
-        // get home dir
+        Self::get_app_data_path("cache")
+    }
+
+    /// Never empty: `join_path("", p)` would put the data at the filesystem root.
+    fn get_app_data_path(folder: &str) -> String {
         let Some(home_path_buf) = env::home_dir() else {
             panic!();
         };
 
-        // match for all supported os versions
         let os = std::env::consts::OS;
-        if os == "linux" {
-            // append path to home
-            let path_buf = home_path_buf.join(".local/share/curio/cache/");
+        let base = match os {
+            "linux" => home_path_buf.join(".local/share"),
+            "macos" => home_path_buf.join("Library/Application Support"),
+            "windows" => env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home_path_buf.join("AppData/Local")),
+            _ => {
+                eprintln!("Unsupported OS tag '{}' using a folder in home", os);
+                home_path_buf.join(".local/share")
+            }
+        };
+        let path_buf = base.join("curio").join(folder).join("");
 
-            // conver to string
-            let Some(path_str) = path_buf.to_str() else {
-                panic!();
-            };
-
-            // return path
-            return String::from(path_str);
-        } else if os == "windows" {
-            return String::from("");
-        } else if os == "mac" {
-            return String::from("");
-        } else {
-            eprintln!("Unsupported OS tag '{}' returning default value", os);
-            return String::from("");
-        }
+        let Some(path_str) = path_buf.to_str() else {
+            panic!();
+        };
+        String::from(path_str)
     }
 
     /// Reads the entire file into a `Vec<u8>`.

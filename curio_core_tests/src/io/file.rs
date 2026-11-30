@@ -112,6 +112,12 @@ mod tests {
     }
 
     #[test]
+    fn save_and_cache_paths_are_absolute_on_every_os() {
+        assert!(std::path::Path::new(&File::get_save_path()).is_absolute());
+        assert!(std::path::Path::new(&File::get_cache_path()).is_absolute());
+    }
+
+    #[test]
     fn save_and_cache_paths_are_consistent() {
         let save = File::get_save_path();
         let cache = File::get_cache_path();
@@ -122,9 +128,8 @@ mod tests {
                 assert!(cache.ends_with("/.local/share/curio/cache/"));
             }
             _ => {
-                // Current implementation returns empty strings on non-Linux.
-                assert!(save.is_empty());
-                assert!(cache.is_empty());
+                assert!(save.ends_with("save/") || save.ends_with("save\\"));
+                assert!(cache.ends_with("cache/") || cache.ends_with("cache\\"));
             }
         }
     }
