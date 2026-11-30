@@ -12,6 +12,9 @@ pub struct ModelAsset {
     pub instance_id: i32,
     pub mesh: Vec<Arc<Mesh>>,
     pub materials: Vec<Arc<Material>>,
+    /// For each entry of `mesh`, the index into `materials` it is drawn with.
+    /// Missing or out-of-range entries fall back to `materials[0]`.
+    pub mesh_materials: Vec<usize>,
 }
 
 // construction
@@ -21,19 +24,43 @@ impl ModelAsset {
             instance_id: Random::range_int(-9999999, 99999999),
             mesh,
             materials,
+            mesh_materials: Vec::new(),
         }
+    }
+    /// Like `new`, but `mesh_materials[i]` names the material `mesh[i]` is drawn with.
+    pub fn with_mesh_materials(mesh: Vec<Arc<Mesh>>, materials: Vec<Arc<Material>>, mesh_materials: Vec<usize>) -> ModelAsset {
+        ModelAsset { mesh_materials, ..ModelAsset::new(mesh, materials) }
     }
 }
 // public
-impl ModelAsset {}
+impl ModelAsset {
+    /// Every mesh with the material it is drawn with. Meshes are skipped when the model has no materials.
+    pub fn parts(&self) -> impl Iterator<Item = (&Arc<Mesh>, &Arc<Material>)> {
+        self.mesh.iter().enumerate().filter_map(|(i, mesh)| {
+            let slot = material_slot(&self.mesh_materials, self.materials.len(), i)?;
+            Some((mesh, &self.materials[slot]))
+        })
+    }
+}
+/// The material index for mesh `i`: its own if it is in range, else 0, else none when there are no materials.
+fn material_slot(mesh_materials: &[usize], material_count: usize, i: usize) -> Option<usize> {
+    if material_count == 0 {
+        return None;
+    }
+    match mesh_materials.get(i) {
+        Some(&slot) if slot < material_count => Some(slot),
+        _ => Some(0),
+    }
+}
 // private
 impl ModelAsset {
-    pub fn unwrap_gltf(data: &[u8], shaders: HashMap<String, Arc<ShaderDesc>>) -> Option<(Vec<Arc<Mesh>>, Vec<Arc<Material>>)> {
+    pub fn unwrap_gltf(data: &[u8], shaders: HashMap<String, Arc<ShaderDesc>>) -> Option<(Vec<Arc<Mesh>>, Vec<Arc<Material>>, Vec<usize>)> {
         // Import GLTF directly from memory slice
         let (gltf, buffers, images) = gltf::import_slice(data).ok()?;
 
         let mut all_meshes = Vec::with_capacity(gltf.meshes().len());
         let mut all_materials = Vec::with_capacity(gltf.materials().len());
+        let mut all_mesh_materials = Vec::with_capacity(gltf.meshes().len());
 
         println!("unwrapping gltf");
         // --- Materials ---
@@ -170,10 +197,12 @@ impl ModelAsset {
 
                 let mesh_id = format!("{}:{}", mesh_name, primitive_index);
                 all_meshes.push(Arc::new(Mesh::new(mesh_id, vertices, indices, Matrix4x4::default())));
+                // a primitive without a material (the glTF default material) uses the first one
+                all_mesh_materials.push(primitive.material().index().unwrap_or(0));
             }
         }
 
-        Some((all_meshes, all_materials))
+        Some((all_meshes, all_materials, all_mesh_materials))
     }
 }
 // asset
@@ -185,6 +214,30 @@ impl AssetCommon<ModelAsset> for ModelAsset {
 
         let x = ModelAsset::unwrap_gltf(bits, all_shaders).unwrap();
 
-        return ModelAsset::new(x.0, x.1);
+        return ModelAsset::with_mesh_materials(x.0, x.1, x.2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::material_slot;
+
+    #[test]
+    fn each_mesh_uses_its_own_material() {
+        let slots = [0, 1, 2];
+        let got: Vec<_> = (0..3).map(|i| material_slot(&slots, 3, i)).collect();
+        assert_eq!(got, vec![Some(0), Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn missing_or_out_of_range_slots_fall_back_to_the_first_material() {
+        assert_eq!(material_slot(&[], 2, 0), Some(0));
+        assert_eq!(material_slot(&[1], 2, 1), Some(0));
+        assert_eq!(material_slot(&[5], 2, 0), Some(0));
+    }
+
+    #[test]
+    fn no_materials_means_nothing_to_draw() {
+        assert_eq!(material_slot(&[0], 0, 0), None);
     }
 }
