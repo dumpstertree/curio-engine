@@ -106,7 +106,7 @@ fn shown_in_hierarchy(form: &Form) -> bool {
     let mut walker = Some(form.clone());
     let mut steps = 0;
     while let Some(current) = walker {
-        if !current.enabled() {
+        if !current.enabled_in_hierachy() {
             return false;
         }
         steps += 1;
