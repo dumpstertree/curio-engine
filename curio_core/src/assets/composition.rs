@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 pub struct Composition {
     pub enabled: bool,
+    /// Name or uid of a Composition to spawn this one from; empty means no base.
+    /// Optional on disk: the editor leaves the line out for objects without a base.
+    #[serde(default)]
     pub base: String,
     pub name: String,
     pub components: Vec<CompositionFacet>,
