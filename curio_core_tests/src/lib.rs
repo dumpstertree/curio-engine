@@ -1,3 +1,7 @@
+pub mod assets {
+    pub mod composition;
+}
+
 pub mod collections {
     pub mod any_map;
     pub mod any_queue;
