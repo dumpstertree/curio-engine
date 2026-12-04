@@ -4,15 +4,14 @@
 //! there's no IPC boundary anymore, "call a command" and "call a method"
 //! are the same thing.
 
-use crate::anim_viewer::AnimPreview;
-use crate::glb_viewer::GlbPreview;
 use crate::png_viewer::PngPreview;
+use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
+use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PREVIEW_REQUEST};
 use crate::project::Project;
-use crate::render_shared::RenderShared;
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
 
-use curio_core::{Curio, ObjectState, PluginGroupState, Services, Severity};
+use curio_core::{Curio, ObjectState, PluginGroupState, Severity};
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -130,7 +129,6 @@ pub struct EditorState {
     game_tx: Option<mpsc::Sender<GameMessage>>,
     game_thread: Option<JoinHandle<()>>,
     runner_started: AtomicBool,
-    render_shared: Option<RenderShared>,
 
     /// Persistent egui texture the live game frame gets uploaded into each
     /// repaint (see `center_panel.rs::game_texture` and
@@ -140,19 +138,17 @@ pub struct EditorState {
 
     pub asset: crate::asset_state::AssetState,
 
-    // Asset-type previews — loaded lazily when a matching file is selected
-    // in the Asset tab, kept around across frames until a *different* file
-    // of that type is selected (avoids re-decoding/re-uploading every
-    // repaint while the same asset is just sitting there being looked at).
-    pub glb_preview: Option<GlbPreview>,
-    pub glb_preview_error: Option<String>,
+    // PNG previews are loaded lazily when selected and kept until another PNG is
     pub png_preview: Option<PngPreview>,
     pub png_preview_error: Option<String>,
-    pub anim_preview: Option<AnimPreview>,
-    pub anim_preview_error: Option<String>,
+
+    /// `.glb`, `.anim` and `.comp` previews, drawn by the preview engine on the runner thread
+    pub preview: PreviewView,
+    /// the `.anim` being previewed and the animation picked for it (empty: its first)
+    pub spine_animation: (String, String),
 
     pub prefab: PrefabState,
-    pub prefab_scene: Option<crate::prefab_viewer::PrefabScene>,
+    pub prefab_picker: PrefabPicker,
 }
 
 impl EditorState {
@@ -178,27 +174,15 @@ impl EditorState {
             game_tx: None,
             game_thread: None,
             runner_started: AtomicBool::new(false),
-            render_shared: None,
             game_texture_handle: None,
             asset: crate::asset_state::AssetState::new(),
-            glb_preview: None,
-            glb_preview_error: None,
             png_preview: None,
             png_preview_error: None,
-            anim_preview: None,
-            anim_preview_error: None,
+            preview: PreviewView::new(),
+            spine_animation: (String::new(), String::new()),
             prefab: PrefabState::new(),
-            prefab_scene: None,
+            prefab_picker: PrefabPicker::new(),
         }
-    }
-
-    /// Called once from `CurioEditorApp::new`, right after construction —
-    /// hands over the `Device`/`Queue`/`Renderer` eframe is using so the
-    /// GLB/PNG/Spine/prefab previews can share it for zero-copy texture
-    /// display. The game runner does NOT use this (see `runner/capture.rs`'s
-    /// doc comment) — it has its own fully private headless device.
-    pub fn set_render_shared(&mut self, render_shared: RenderShared) {
-        self.render_shared = Some(render_shared);
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -216,30 +200,14 @@ impl EditorState {
         }));
     }
 
-    pub fn render_shared(&self) -> Option<&RenderShared> {
-        self.render_shared.as_ref()
-    }
-
-    /// Call each frame the Asset tab's center panel is showing a `.png` or
-    /// `.glb` preview, with the currently-selected path. No-ops (cheaply —
-    /// just a string compare) if the right preview is already loaded;
-    /// (re)loads from disk if the selection changed since last frame or the
-    /// previous load attempt failed.
-    pub fn ensure_glb_preview(&mut self, path: &str) {
-        if self.glb_preview.as_ref().map(|p| p.path.as_str()) == Some(path) {
-            return;
-        }
-        let Some(render_shared) = self.render_shared.clone() else { return };
-        self.glb_preview = None;
-        self.glb_preview_error = None;
-
-        match crate::fs_ops::read_file_bytes(path) {
-            Ok(bytes) => match GlbPreview::load(path.to_string(), &bytes, render_shared.device.clone(), render_shared.queue.clone()) {
-                Ok(preview) => self.glb_preview = Some(preview),
-                Err(e) => self.glb_preview_error = Some(e),
-            },
-            Err(e) => self.glb_preview_error = Some(format!("Failed to read file: {e}")),
-        }
+    /// Is the preview engine showing `path` (a `.glb` or `.anim`) as of its last report?
+    pub fn preview_is_showing(&self, path: &str) -> bool {
+        let request = PREVIEW_REQUEST.lock();
+        let uri = match &request.scene {
+            PreviewScene::Model { uri } | PreviewScene::Spine { uri, .. } => uri,
+            _ => return false,
+        };
+        path.ends_with(&format!("/{uri}")) && PREVIEW_REPORT.lock().generation == request.generation
     }
 
     pub fn ensure_png_preview(&mut self, ctx: &eframe::egui::Context, path: &str) {
@@ -255,23 +223,6 @@ impl EditorState {
                 Err(e) => self.png_preview_error = Some(e),
             },
             Err(e) => self.png_preview_error = Some(format!("Failed to read file: {e}")),
-        }
-    }
-
-    pub fn ensure_anim_preview(&mut self, path: &str) {
-        if self.anim_preview.as_ref().map(|p| p.path.as_str()) == Some(path) {
-            return;
-        }
-        let Some(render_shared) = self.render_shared.clone() else { return };
-        self.anim_preview = None;
-        self.anim_preview_error = None;
-
-        match crate::fs_ops::read_file_bytes(path) {
-            Ok(bytes) => match AnimPreview::load(path.to_string(), &bytes, render_shared.device.clone(), render_shared.queue.clone()) {
-                Ok(preview) => self.anim_preview = Some(preview),
-                Err(e) => self.anim_preview_error = Some(e),
-            },
-            Err(e) => self.anim_preview_error = Some(format!("Failed to read file: {e}")),
         }
     }
 
@@ -358,6 +309,10 @@ impl EditorState {
     pub fn tick(&mut self) {
         self.poll_compile();
         self.poll_logs();
+        let preview_lines = std::mem::take(&mut *PREVIEW_LOG.lock());
+        for line in preview_lines {
+            self.push_log(line);
+        }
         if self.mode != EditorMode::Stopped {
             self.refresh_tab_group();
         }
@@ -386,7 +341,12 @@ impl EditorState {
         if !self.log_polling {
             return;
         }
-        for (sev, msg) in Services::get().logger().drain() {
+        let logger = crate::runner::game_runner::GAME_LOGGER.load(Ordering::SeqCst);
+        if logger.is_null() {
+            return;
+        }
+        // the game thread writes this Logger unlocked, as before (b-rft2)
+        for (sev, msg) in unsafe { &mut *logger }.drain() {
             let level = match sev {
                 Severity::Info => "[INFO]",
                 Severity::Warning => "[WARN]",

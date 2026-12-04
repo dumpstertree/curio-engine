@@ -27,6 +27,7 @@
 //! `Adapter::request_device` takes a second `Option<&Path>` trace-path
 //! argument (`None` here).
 
+use crate::preview::PreviewRunner;
 use crate::project::Project;
 use crate::runner::{
     capture::{lock_process_memory, record_readback, ReadbackBuffers, CAPTURE_HEIGHT, CAPTURE_WIDTH},
@@ -49,7 +50,11 @@ use serde::{Deserialize, Serialize};
 
 use std::{
     path::Path,
-    sync::{mpsc::Receiver, Arc},
+    sync::{
+        atomic::{AtomicPtr, Ordering},
+        mpsc::Receiver,
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -64,6 +69,9 @@ pub struct SharedGameData {
 }
 
 pub static SHARED_DATA: Lazy<Mutex<SharedGameData>> = Lazy::new(|| Mutex::new(SharedGameData::default()));
+
+/// The game's Logger, set once its GPU is up; the console drains it (see `EditorState::poll_logs`).
+pub static GAME_LOGGER: AtomicPtr<Logger> = AtomicPtr::new(std::ptr::null_mut());
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Input event
@@ -165,6 +173,8 @@ pub struct GameRunner {
     loaded_app: Option<AppInstance>,
     // Render thread owns readback exclusively — no shared mutex needed
     readback: Option<ReadbackBuffers>,
+    // asset previews share this thread and device (see `preview/preview_runner.rs`)
+    preview: Option<PreviewRunner>,
 }
 
 impl GameRunner {
@@ -178,6 +188,7 @@ impl GameRunner {
             loaded_app: None,
             capture_texture: None,
             readback: None,
+            preview: None,
             state: RunnerState::Stopped,
             surface_format: TextureFormat::Rgba8UnormSrgb,
             device: None,
@@ -251,8 +262,10 @@ impl GameRunner {
             },
         }));
 
-        let services_ptr = self.services.as_deref().unwrap() as *const Services;
-        Services::set(services_ptr);
+        // only the game's own copy of curio_core gets this Services (through curio_init); the
+        // editor's copy belongs to the preview runner, whose engine shares this process
+        GAME_LOGGER.store(self.logger.as_mut() as *mut Logger, Ordering::SeqCst);
+        self.preview = Some(PreviewRunner::new(device.clone(), queue.clone()));
 
         self.device = Some(device);
         self.queue = Some(queue);
@@ -274,17 +287,20 @@ impl GameRunner {
 
             self.process_messages();
 
-            match self.state {
-                RunnerState::Playing => {
-                    if let Some(x) = self.loaded_app.as_mut() {
-                        x.app_instance.curio.update();
-                    }
-                    self.render_frame();
+            let playing = matches!(self.state, RunnerState::Playing);
+            if playing {
+                if let Some(x) = self.loaded_app.as_mut() {
+                    x.app_instance.curio.update();
                 }
-                RunnerState::Paused | RunnerState::Stopped => {
-                    std::thread::sleep(Duration::from_millis(16));
-                    continue;
-                }
+                self.render_frame();
+            }
+            let previewing = self.preview.as_ref().is_some_and(|p| p.is_shown());
+            if let Some(preview) = self.preview.as_mut() {
+                preview.step();
+            }
+            if !playing && !previewing {
+                std::thread::sleep(Duration::from_millis(16));
+                continue;
             }
 
             let elapsed = frame_start.elapsed();

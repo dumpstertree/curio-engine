@@ -1,13 +1,8 @@
-//! Port of `AssetTab.tsx`'s layout. The file tree and the include/rename/
-//! delete/import/drag-drop machinery around it are fully working (see
-//! `asset_tree.rs`/`asset_state.rs`). PNG, GLB, `.anim` (Spine), and now
-//! `.comp` (prefab composition) all have real previews/editors
-//! (`png_viewer.rs`/`glb_viewer.rs`/`anim_viewer.rs`/`panels/prefab_tab.rs`).
-//! Nothing left unported at the asset-type level — see `prefab_viewer.rs`'s
-//! doc comment for the prefab-specific scope cuts (no transform gizmos, no
-//! real Spine-in-3D rendering).
+//! The Asset tab: the file tree (`asset_tree.rs`/`asset_state.rs`) and a preview of the selected file.
+//! `.glb`, `.anim` and `.comp` are drawn by the preview engine (`crate::preview`), PNGs by `png_viewer.rs`.
 
 use crate::fs_ops;
+use crate::preview::{PreviewScene, PREVIEW_REPORT};
 use crate::state::EditorState;
 use crate::theme;
 use eframe::egui::{self, RichText, Ui};
@@ -98,137 +93,68 @@ fn png_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     });
 }
 
-// ── GLB ──────────────────────────────────────────────────────────────────────
+// ── GLB and Spine: drawn by the preview engine (`crate::preview`) ────────────
 
 fn glb_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
-    state.ensure_glb_preview(path);
-
-    if let Some(err) = &state.glb_preview_error {
-        error_box(ui, "GLB", err);
-        return;
-    }
-
-    let Some(render_shared) = state.render_shared().cloned() else {
-        ui.centered_and_justified(|ui| ui.label(RichText::new("No GPU device available").color(theme::RED)));
-        return;
-    };
-
-    let Some(preview) = &mut state.glb_preview else {
-        ui.centered_and_justified(|ui| ui.label(RichText::new("Loading...").color(theme::TEXT_MUTED)));
-        return;
-    };
-
+    let uri = project_uri(&state.project_path, path);
     ui.vertical(|ui| {
-        // Top bar is actions only (mesh/triangle counts moved to the
-        // inspector panel — see `show_inspector`'s `.glb` branch).
         ui.horizontal(|ui| {
-            if ui.small_button("Reset camera").clicked() {
-                preview.reset_camera();
-            }
+            preview_buttons(ui, state);
         });
-
-        let avail = ui.available_size();
-        let width = avail.x.max(1.0) as u32;
-        let height = avail.y.max(1.0) as u32;
-
-        let (texture_id, size) = preview.render(&render_shared.render_state, width, height);
-
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-        ui.painter()
-            .image(texture_id, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-
-        if response.dragged() {
-            preview.handle_input(response.drag_delta(), 0.0);
-        }
-        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        if response.hovered() && scroll != 0.0 {
-            preview.handle_input(egui::Vec2::ZERO, scroll);
-        }
-
-        // Orbiting needs continuous repaint while the mouse is down/hovered
-        // with scroll input, same as the game viewport does while playing.
-        if response.dragged() || (response.hovered() && scroll != 0.0) {
-            ui.ctx().request_repaint();
-        }
+        let project_root = state.project_path.clone();
+        let (_, response) = state
+            .preview
+            .show(ui, &project_root, PreviewScene::Model { uri }, path, false);
+        state.preview.orbit(ui, &response);
     });
 }
 
-// ── Spine (.anim) ────────────────────────────────────────────────────────────
-
 fn anim_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
-    state.ensure_anim_preview(path);
-
-    if let Some(err) = &state.anim_preview_error {
-        error_box(ui, "Spine (.anim)", err);
-        return;
+    let uri = project_uri(&state.project_path, path);
+    if state.spine_animation.0 != path {
+        state.spine_animation = (path.to_string(), String::new());
     }
-
-    let Some(render_shared) = state.render_shared().cloned() else {
-        ui.centered_and_justified(|ui| ui.label(RichText::new("No GPU device available").color(theme::RED)));
-        return;
-    };
-
-    let Some(preview) = &mut state.anim_preview else {
-        ui.centered_and_justified(|ui| ui.label(RichText::new("Loading...").color(theme::TEXT_MUTED)));
-        return;
-    };
-
+    let report = PREVIEW_REPORT.lock().clone();
     ui.vertical(|ui| {
-        // Top bar is actions only (bone/slot counts moved to the inspector
-        // panel — see `show_inspector`'s `.anim` branch). The animation
-        // picker and elapsed/duration readout stay here since they're
-        // playback controls/live status, not static asset info.
         ui.horizontal(|ui| {
-            let current = preview.current_animation.clone();
+            let current = report.animation.clone();
             egui::ComboBox::from_id_salt("anim_selector")
                 .selected_text(if current.is_empty() { "(none)".to_string() } else { current.clone() })
                 .show_ui(ui, |ui| {
-                    for name in preview.animations.clone() {
-                        if ui.selectable_label(name == current, &name).clicked() {
-                            preview.set_animation(&name);
+                    for name in &report.animations {
+                        if ui.selectable_label(*name == current, name).clicked() {
+                            state.spine_animation.1 = name.clone();
                         }
                     }
                 });
-
-            ui.separator();
-            ui.label(
-                RichText::new(format!("{:.2}s / {:.2}s", preview.elapsed, preview.duration))
-                    .small()
-                    .monospace()
-                    .color(theme::TEXT_MUTED),
-            );
-
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Reset camera").clicked() {
-                    preview.reset_camera();
-                }
+                preview_buttons(ui, state);
             });
         });
-
-        let avail = ui.available_size();
-        let width = avail.x.max(1.0) as u32;
-        let height = avail.y.max(1.0) as u32;
-        let aspect = width as f32 / height.max(1) as f32;
-
-        let (texture_id, size) = preview.render(&render_shared.render_state, width, height);
-
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-        ui.painter()
-            .image(texture_id, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-
-        if response.dragged() {
-            preview.handle_input(response.drag_delta(), 0.0, aspect);
-        }
-        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        if response.hovered() && scroll != 0.0 {
-            preview.handle_input(egui::Vec2::ZERO, scroll, aspect);
-        }
-
-        // Animation playback needs continuous repaint regardless of input —
-        // unlike GLB (a static mesh, repaints only while orbiting), this is
-        // always advancing.
-        ui.ctx().request_repaint();
+        let project_root = state.project_path.clone();
+        let scene = PreviewScene::Spine { uri, animation: state.spine_animation.1.clone() };
+        let (_, response) = state.preview.show(ui, &project_root, scene, path, true);
+        state.preview.orbit(ui, &response);
     });
+}
+
+fn preview_buttons(ui: &mut Ui, state: &mut EditorState) {
+    if ui.small_button("Reset camera").clicked() {
+        state.preview.reset_camera();
+    }
+    if ui
+        .small_button("Reload")
+        .on_hover_text("Read the project's assets from disk again")
+        .clicked()
+    {
+        state.preview.reload_assets();
+    }
+}
+
+/// The asset's path from the project root, the name `asset.manifest` lists it under.
+fn project_uri(project_root: &str, path: &str) -> String {
+    let root = format!("{}/", project_root.trim_end_matches('/'));
+    path.strip_prefix(&root).unwrap_or(path).to_string()
 }
 
 // ── Stubs ────────────────────────────────────────────────────────────────────
@@ -251,13 +177,7 @@ fn unsupported_placeholder(ui: &mut Ui, name: &str) {
     });
 }
 
-/// Takes `&mut EditorState` (not just `&EditorState`) specifically so the
-/// `.glb`/`.anim` branches below can call `ensure_glb_preview`/
-/// `ensure_anim_preview` themselves — the inspector panel renders *before*
-/// the viewport within a frame (see `app.rs`'s panel ordering), so without
-/// this the mesh/bone info shown here would lag one frame behind on first
-/// load. Both `ensure_*` calls are cheap no-ops if the right asset is
-/// already loaded (which it will be, every frame after the first).
+/// The `.glb`/`.anim` info comes from the preview engine's report on the scene it is showing.
 pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
     ui.vertical(|ui| {
         theme::section_title(ui, "Inspector");
@@ -312,47 +232,28 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
                     }
                 }
             }
-            ".glb" => {
-                state.ensure_glb_preview(&path);
-                if let Some(preview) = &state.glb_preview {
-                    if preview.path == path {
-                        ui.separator();
+            ".glb" | ".anim" => {
+                let report = PREVIEW_REPORT.lock().clone();
+                let showing = state.preview_is_showing(&path);
+                if showing && report.error.is_none() {
+                    ui.separator();
+                    let rows: Vec<(&str, String)> = if ext == ".glb" {
                         theme::strong_label(ui, "Mesh", theme::TEXT_SECONDARY);
-                        egui::Grid::new("glb_info_grid")
-                            .num_columns(2)
-                            .spacing([12.0, 3.0])
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("Meshes").color(theme::TEXT_SECONDARY));
-                                ui.label(RichText::new(preview.mesh_count.to_string()).monospace());
-                                ui.end_row();
-                                ui.label(RichText::new("Triangles").color(theme::TEXT_SECONDARY));
-                                ui.label(RichText::new(preview.triangle_count.to_string()).monospace());
-                                ui.end_row();
-                            });
-                    }
-                }
-            }
-            ".anim" => {
-                state.ensure_anim_preview(&path);
-                if let Some(preview) = &state.anim_preview {
-                    if preview.path == path {
-                        ui.separator();
+                        vec![("Meshes", report.mesh_count.to_string()), ("Triangles", report.triangle_count.to_string())]
+                    } else {
                         theme::strong_label(ui, "Skeleton", theme::TEXT_SECONDARY);
-                        egui::Grid::new("anim_info_grid")
-                            .num_columns(2)
-                            .spacing([12.0, 3.0])
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("Bones").color(theme::TEXT_SECONDARY));
-                                ui.label(RichText::new(preview.bone_count.to_string()).monospace());
+                        vec![("Bones", report.bone_count.to_string()), ("Slots", report.slot_count.to_string()), ("Animations", report.animations.len().to_string())]
+                    };
+                    egui::Grid::new("preview_info_grid")
+                        .num_columns(2)
+                        .spacing([12.0, 3.0])
+                        .show(ui, |ui| {
+                            for (label, value) in rows {
+                                ui.label(RichText::new(label).color(theme::TEXT_SECONDARY));
+                                ui.label(RichText::new(value).monospace());
                                 ui.end_row();
-                                ui.label(RichText::new("Slots").color(theme::TEXT_SECONDARY));
-                                ui.label(RichText::new(preview.slot_count.to_string()).monospace());
-                                ui.end_row();
-                                ui.label(RichText::new("Animations").color(theme::TEXT_SECONDARY));
-                                ui.label(RichText::new(preview.animations.len().to_string()).monospace());
-                                ui.end_row();
-                            });
-                    }
+                            }
+                        });
                 }
             }
             _ => {}

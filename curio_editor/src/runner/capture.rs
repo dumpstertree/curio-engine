@@ -23,10 +23,8 @@
 //! Tauri build's canvas-texture-per-frame approach already paid, so it's
 //! not a regression versus what was previously working.
 //!
-//! GLB/PNG/Spine/prefab previews are unaffected by any of this: they render
-//! synchronously on the UI thread itself (no independent background
-//! thread), so there's no concurrent producer/consumer to race in the
-//! first place, and they keep the zero-copy shared-texture registration.
+//! The asset preview runner (`preview/preview_runner.rs`) uses the same
+//! readback on its own private device, publishing into `PREVIEW_FRAME`.
 
 use egui_wgpu::wgpu::{self, Buffer, BufferDescriptor, BufferUsages, BufferView, Device, Extent3d, MapMode, Origin3d, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect};
 use once_cell::sync::Lazy;
@@ -49,11 +47,15 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
-static LATEST_FRAME: Lazy<Mutex<Option<Frame>>> = Lazy::new(|| Mutex::new(None));
+pub type FrameSlot = Lazy<Mutex<Option<Frame>>>;
+
+static LATEST_FRAME: FrameSlot = Lazy::new(|| Mutex::new(None));
+// the asset preview runner's frames (`preview/preview_runner.rs`), kept apart from the game's
+pub static PREVIEW_FRAME: FrameSlot = Lazy::new(|| Mutex::new(None));
 
 /// Called by the render thread after a frame is ready.
-pub fn push_frame(width: u32, height: u32, rgba: Vec<u8>) {
-    *LATEST_FRAME.lock() = Some(Frame { width, height, rgba });
+pub fn push_frame(slot: &FrameSlot, width: u32, height: u32, rgba: Vec<u8>) {
+    *slot.lock() = Some(Frame { width, height, rgba });
 }
 
 /// Called by the UI thread each repaint. Returns `None` if no new frame has
@@ -62,8 +64,8 @@ pub fn take_latest_frame() -> Option<Frame> {
     LATEST_FRAME.lock().take()
 }
 
-pub fn clear_latest_frame() {
-    *LATEST_FRAME.lock() = None;
+pub fn take_preview_frame() -> Option<Frame> {
+    PREVIEW_FRAME.lock().take()
 }
 
 // ── Utility ───────────────────────────────────────────────────────────────────
@@ -83,10 +85,15 @@ pub struct ReadbackBuffers {
     pub read_buf: Buffer,
     pub device: Arc<Device>,
     pub map_pending: bool,
+    slot: &'static FrameSlot,
 }
 
 impl ReadbackBuffers {
     pub fn new(device: Arc<Device>, width: u32, height: u32) -> Self {
+        Self::new_for_slot(device, width, height, &LATEST_FRAME)
+    }
+
+    pub fn new_for_slot(device: Arc<Device>, width: u32, height: u32, slot: &'static FrameSlot) -> Self {
         let size = readback_buffer_size(width, height);
         let make = |label| {
             device.create_buffer(&BufferDescriptor {
@@ -101,6 +108,7 @@ impl ReadbackBuffers {
             read_buf: make("readback_read"),
             device,
             map_pending: false,
+            slot,
         }
     }
 
@@ -143,7 +151,7 @@ impl ReadbackBuffers {
 
         std::mem::swap(&mut self.write_buf, &mut self.read_buf);
 
-        push_frame(width, height, bytes);
+        push_frame(self.slot, width, height, bytes);
     }
 
     /// Called on `GameMessage::Stop`. A `map_async` may already be in
@@ -160,7 +168,7 @@ impl ReadbackBuffers {
             self.read_buf.unmap();
             self.map_pending = false;
         }
-        clear_latest_frame();
+        *self.slot.lock() = None;
     }
 }
 

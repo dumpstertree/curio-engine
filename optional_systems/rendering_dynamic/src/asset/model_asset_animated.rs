@@ -48,6 +48,19 @@ impl ModelAssetAnimated {
         m
     }
 
+    /// Every baked animation's name, sorted.
+    pub fn animation_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.cached_animation_frames.keys().cloned().collect();
+        names.sort();
+        names
+    }
+    pub fn bone_count(&self) -> usize {
+        self.skeleton_data.bones().count()
+    }
+    pub fn slot_count(&self) -> usize {
+        self.skeleton_data.slots().count()
+    }
+
     pub fn get_animation(&self, name: &str) -> Arc<AnimationAsset> {
         self.cached_animation_frames
             .get(name)
