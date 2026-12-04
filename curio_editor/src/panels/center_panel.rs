@@ -215,6 +215,19 @@ fn forward_input(ui: &mut Ui, state: &mut EditorState, response: &egui::Response
         response.request_focus();
     }
     if response.has_focus() {
+        // without the lock egui drops focus on Escape and moves it on Tab/arrows, so the game never sees them.
+        // set after `request_focus`, which resets the filter.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    tab: true,
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: true,
+                },
+            )
+        });
         ui.input(|i| {
             for event in &i.events {
                 if let egui::Event::Key { physical_key, pressed, .. } = event {
