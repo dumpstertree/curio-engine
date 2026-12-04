@@ -84,6 +84,10 @@ fn viewport_toolbar(ui: &mut Ui, state: &mut EditorState) {
             if ui.add(btn).clicked() {
                 state.toggle_console();
             }
+            let btn = egui::Button::new("Profiler").fill(if state.profiler_open { theme::BG_ACTIVE } else { theme::BG_TERTIARY });
+            if ui.add(btn).clicked() {
+                state.profiler_open = !state.profiler_open;
+            }
         });
     });
 }

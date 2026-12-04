@@ -10,6 +10,8 @@
 //! capture_width: 640         # screenshot texture size
 //! capture_height: 360
 //! capture_frames: [30, 60, 120]
+//! profile_path: out/profile.json  # CPU profile of the last step plus the
+//!                                  # per-frame mean over the run (unset = off)
 //! time_target_frame_rate: 30.0   # SysRecordTime injection (see todo.md for
 //!                                # its dlopen-mode limitations)
 //! events:
@@ -47,6 +49,9 @@ pub struct Scenario {
     pub capture_height: u32,
     #[serde(default)]
     pub capture_frames: Vec<u64>,
+    // profiling
+    #[serde(default)]
+    pub profile_path: String,
     // injection
     #[serde(default)]
     pub time_target_frame_rate: Option<f32>,

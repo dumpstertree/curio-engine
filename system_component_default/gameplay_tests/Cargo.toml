@@ -5,4 +5,5 @@ edition = "2021"
 
 [dev-dependencies]
 gameplay = { workspace = true }
+curio_core = { workspace = true }
 hecs = "0.10.5"

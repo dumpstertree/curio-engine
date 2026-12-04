@@ -1,5 +1,5 @@
 use crate::input::axis_code::AxisCode;
-use crate::{ButtonCode, ButtonPressed, ComponentState, Nerve, PluginState};
+use crate::{ButtonCode, ButtonPressed, ComponentState, Nerve, PluginState, ProfileSample};
 use crate::{Commands, Ledger};
 use crate::{Formation, Vector3};
 use egui_wgpu::wgpu::{CommandEncoder, Texture, TextureView};
@@ -51,4 +51,9 @@ pub trait PluginCommon {
 
     /// Event called that to allow plugins to render to screen. These are run by their order value so Plugins run later are able to overwrite or edit earlier renders
     fn render(&mut self, _output_texture: &Texture, _output_view: &TextureView, _command_encoder: &mut CommandEncoder, _ledger: &mut Vec<Ledger>, _event_queue: &mut Vec<Nerve>) {}
+
+    /// Breakdown of the time spent in the last `tick`, shown under this Plugin in the profiler. Optional.
+    fn drain_profile(&mut self) -> Vec<ProfileSample> {
+        vec![]
+    }
 }

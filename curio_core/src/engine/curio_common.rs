@@ -1,6 +1,6 @@
 use egui_wgpu::wgpu::{CommandEncoder, Texture, TextureView};
 
-use crate::{engine::serialization::plugin_group_state::CurioState, input::axis_code::AxisCode, ButtonCode, ButtonPressed, Vector3};
+use crate::{engine::serialization::plugin_group_state::CurioState, input::axis_code::AxisCode, ButtonCode, ButtonPressed, FrameProfile, Vector3};
 
 /// Base trait that an object needs to implement to be a Curio.
 /// Handles propogating external events into the Curio such as Application, Window and Input events.
@@ -21,4 +21,9 @@ pub trait CurioCommon {
     fn serializable(&self) -> CurioState;
     // rendering
     fn render(&mut self, output_texture: &Texture, output_view: &TextureView, encoder: &mut CommandEncoder);
+    // profiling
+    /// Where the CPU time of the latest frame (its `update` and any `render` after it) went.
+    fn profile(&self) -> FrameProfile {
+        FrameProfile::default()
+    }
 }

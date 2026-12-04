@@ -9,6 +9,11 @@ pub mod collections {
 }
 
 pub mod engine {
+    pub mod profiling {
+        pub mod frame_profile;
+        pub mod profile_sample;
+    }
+    pub mod curio;
     pub mod curio_network;
     pub mod impulse_network_capabilities;
     pub mod impulse_synchronizer;
