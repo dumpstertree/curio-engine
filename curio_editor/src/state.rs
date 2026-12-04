@@ -12,7 +12,7 @@ use crate::project::Project;
 use crate::render_shared::RenderShared;
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
 
-use curio_core::{Curio, ObjectState, PluginGroupState, Services, Severity};
+use curio_core::{Curio, FrameProfile, ObjectState, PluginGroupState, Services, Severity};
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -117,6 +117,12 @@ pub struct EditorState {
     pub console_open: bool,
     log_polling: bool,
 
+    pub profiler_open: bool,
+    // holds the shown profile still so its numbers can be read
+    pub profiler_frozen: bool,
+    pub profile: FrameProfile,
+    pub profile_history: Vec<f64>,
+
     pub project: Arc<Mutex<Project>>,
     pub project_path: String,
 
@@ -168,6 +174,10 @@ impl EditorState {
             unread_logs: 0,
             console_open: false,
             log_polling: false,
+            profiler_open: false,
+            profiler_frozen: false,
+            profile: FrameProfile::default(),
+            profile_history: vec![],
             project: Arc::new(Mutex::new(project)),
             project_path,
             tab_group_state: None,
@@ -323,6 +333,8 @@ impl EditorState {
         // below, so it doesn't immediately get refilled with stale data
         // still sitting in `SHARED_DATA` from the run that just ended.
         self.tab_group_state = None;
+        self.profile = FrameProfile::default();
+        self.profile_history.clear();
         self.selected_instance.clear();
         self.active_left_tab = 0;
         self.selected_object_path = None;
@@ -360,6 +372,7 @@ impl EditorState {
         self.poll_logs();
         if self.mode != EditorMode::Stopped {
             self.refresh_tab_group();
+            self.refresh_profile();
         }
     }
 
@@ -402,6 +415,15 @@ impl EditorState {
         let valid_key = if keys.iter().any(|k| k == &self.selected_instance) { self.selected_instance.clone() } else { keys.first().cloned().unwrap_or_default() };
         self.selected_instance = valid_key;
         self.tab_group_state = Some(tab_group_state);
+    }
+
+    fn refresh_profile(&mut self) {
+        if !self.profiler_open || self.profiler_frozen {
+            return;
+        }
+        let shared_data = SHARED_DATA.lock();
+        self.profile = shared_data.profile.clone();
+        self.profile_history = shared_data.profile_history.iter().copied().collect();
     }
 
     // ── Logs ─────────────────────────────────────────────────────────────────

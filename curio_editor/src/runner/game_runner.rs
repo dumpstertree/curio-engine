@@ -37,7 +37,7 @@ use curio_core::AssetDatabase;
 use curio_core::AssetPipeline;
 use curio_core::{AssetCache, Severity};
 use curio_core::{AxisCode, ButtonCode, ButtonPressed, Vector3};
-use curio_core::{ComponentState, Curio, CurioCommon, Gpu, Logger, PluginGroupState, Services};
+use curio_core::{ComponentState, Curio, CurioCommon, FrameProfile, Gpu, Logger, PluginGroupState, Services};
 
 use egui_wgpu::wgpu::{Adapter, CommandEncoderDescriptor, Device, DeviceDescriptor, Extent3d, Features, Instance, Limits, PowerPreference, Queue, RequestAdapterOptions, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor};
 
@@ -48,6 +48,7 @@ use pollster::FutureExt;
 use serde::{Deserialize, Serialize};
 
 use std::{
+    collections::VecDeque,
     path::Path,
     sync::{mpsc::Receiver, Arc},
     time::{Duration, Instant},
@@ -57,10 +58,16 @@ use std::{
 // Shared output snapshot — runner thread writes, UI thread reads
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// How many frame totals the profiler graph keeps.
+pub const PROFILE_HISTORY_LEN: usize = 240;
+
 #[derive(Default, Clone)]
 pub struct SharedGameData {
     // pub forms: FormsSnapshot,
     pub plugin: PluginGroupState,
+    pub profile: FrameProfile,
+    // frame totals in microseconds, oldest first; kept here so the ui sees every frame even when it repaints slower
+    pub profile_history: VecDeque<f64>,
 }
 
 pub static SHARED_DATA: Lazy<Mutex<SharedGameData>> = Lazy::new(|| Mutex::new(SharedGameData::default()));
@@ -328,6 +335,12 @@ impl GameRunner {
             .curio
             .serializable()
             .plugin_group_state;
+        shared_data.profile = loaded_app.app_instance.curio.profile();
+        let total = shared_data.profile.total_micros;
+        shared_data.profile_history.push_back(total);
+        while shared_data.profile_history.len() > PROFILE_HISTORY_LEN {
+            shared_data.profile_history.pop_front();
+        }
     }
 
     // ── Message dispatch ─────────────────────────────────────────────────────
@@ -354,6 +367,10 @@ impl GameRunner {
                     if let Some(app) = self.loaded_app.take() {
                         drop(app);
                     }
+                    let mut shared_data = SHARED_DATA.lock();
+                    shared_data.profile = FrameProfile::default();
+                    shared_data.profile_history.clear();
+                    drop(shared_data);
                     if let Some(rb) = self.readback.as_mut() {
                         rb.reset();
                     }

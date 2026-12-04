@@ -3,6 +3,7 @@
 // ledger over time, and renders frames to PNG on demand (needs an adapter,
 // software ones like llvmpipe work — no window manager required).
 
+mod profile_report;
 mod scenario;
 mod sim;
 

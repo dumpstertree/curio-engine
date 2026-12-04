@@ -1,6 +1,6 @@
-use curio_core::{ImpulseCommon, Ledger, Nerve, PluginState};
+use curio_core::{ImpulseCommon, Ledger, Nerve, PluginState, ProfileSample};
 use hecs::World;
-use std::{cell::RefCell, collections::HashMap, marker::PhantomData, rc::Rc, vec};
+use std::{cell::RefCell, collections::HashMap, marker::PhantomData, rc::Rc, time::Instant, vec};
 
 use crate::{
     built_in::{facet::transform::transform3d::Transform3D, impulse::ui_events::UIEvents},
@@ -24,6 +24,8 @@ where
     event_recievers: Vec<Box<dyn Impulse<T>>>,
 
     ui: HashMap<U, Box<dyn UIPanel>>,
+    // time spent per habit, impulses and ui since the last drain_profile
+    profile: ProfileSample,
 }
 
 impl<T, U> GameplayInstance<T, U>
@@ -72,7 +74,12 @@ where
             has_been_init: false,
             ui: HashMap::new(),
             phantom_u: PhantomData::default(),
+            profile: ProfileSample::default(),
         }
+    }
+    /// The breakdown of every tick since the last call, then start over.
+    pub fn drain_profile(&mut self) -> Vec<ProfileSample> {
+        std::mem::take(&mut self.profile.children)
     }
     pub fn tick(&mut self, ledger: &mut Ledger, event_queue: &mut Nerve) {
         // if not init -> init
@@ -82,7 +89,10 @@ where
 
             // initialize each
             for x in self.ecs_systems.iter_mut() {
+                let start = Instant::now();
                 x.0.init(ledger, &mut self.context_32, event_queue);
+                self.profile
+                    .add_child(ProfileSample::since(&x.0.name(), start));
             }
         }
 
@@ -96,6 +106,7 @@ where
             if !run_on_network_modes.contains(this_network_mode) {
                 continue;
             }
+            let start = Instant::now();
 
             // get cur state of enable
             let is_enabled = ecs_system.1;
@@ -117,11 +128,14 @@ where
 
             // save the new value
             ecs_system.1 = should_be_enabled;
+            self.profile
+                .add_child(ProfileSample::since(&ecs_system.0.name(), start));
         }
 
         let this_network_mode = &ledger.network_capabilities.clone().privilege;
 
         // update any timed events to get added to the queu before we pull anything
+        let impulses_start = Instant::now();
         event_queue.update_timed_events();
         //
         let event = event_queue.drain_queued_events::<UIEvents<U>>();
@@ -183,6 +197,8 @@ where
             //     event.insert(0, x);
             // }
         }
+        self.profile
+            .add_child(ProfileSample::since("impulses", impulses_start));
 
         for ecs_system in self.ecs_systems.iter_mut() {
             if !ecs_system.1 {
@@ -196,6 +212,7 @@ where
             if !run_on_network_modes.contains(this_network_mode) {
                 continue;
             }
+            let start = Instant::now();
             // debug
             ecs_system
                 .0
@@ -208,11 +225,15 @@ where
             ecs_system
                 .0
                 .did_tick(ledger, &mut self.context_32, event_queue);
+            self.profile
+                .add_child(ProfileSample::since(&ecs_system.0.name(), start));
         }
 
+        let ui_start = Instant::now();
         for x in self.ui.iter_mut() {
             x.1.tick(ledger, event_queue, &mut self.context_2d);
         }
+        self.profile.add_child(ProfileSample::since("ui", ui_start));
 
         // dequeue events
     }

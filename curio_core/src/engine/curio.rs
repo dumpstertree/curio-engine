@@ -5,10 +5,10 @@ use crate::{engine::metadata::identity::Identity, ButtonCode, ButtonPressed, Com
 use crate::{
     engine::{curio_common::CurioCommon, serialization::plugin_group_state::CurioState},
     input::axis_code::AxisCode,
-    Formation, Ledger, PluginCommon, Portal, Severity, Vector3, Version,
+    Formation, FrameProfile, Ledger, PluginCommon, Portal, ProfileSample, Severity, Vector3, Version,
 };
 use egui_wgpu::wgpu::{Texture, TextureView};
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 
 /// An object that will be imbued with the logic of your application.
 /// You can redesign Curio by implenting CurioCommon and passing it into the CurioCabinet'.
@@ -21,6 +21,8 @@ pub struct Curio {
     /// The current view into this Curio. Updated when Plugins issue window management Commands
     pub portal: Portal,
     command_buffer: Vec<Commands>,
+    frame: u64,
+    profile: FrameProfile,
 }
 
 // impl -Pub Crate fns
@@ -76,6 +78,8 @@ impl Curio {
             nerves: all_nerves,
             formation: builder.gamemode,
             portal: Portal::fullscreen_1080(),
+            frame: 0,
+            profile: FrameProfile::default(),
         }
     }
 }
@@ -138,9 +142,18 @@ impl Curio {
 impl CurioCommon for Curio {
     /// Render the Curio to the provided Texuture. Render will be called on all plugins in order and can be edited/overwritten.
     fn render(&mut self, output_texture: &Texture, output_view: &TextureView, mut encoder: &mut egui_wgpu::wgpu::CommandEncoder) {
+        let render_start = Instant::now();
+        let mut render = ProfileSample::new("render", 0.0);
         for x in self.plugins.iter_mut() {
+            let start = Instant::now();
             x.render(output_texture, output_view, &mut encoder, &mut self.ledgers, &mut self.nerves);
+            render.add_child(ProfileSample::since(&x.name(), start));
         }
+        render.micros = ProfileSample::elapsed_micros(render_start);
+        self.profile.add(render);
+    }
+    fn profile(&self) -> FrameProfile {
+        self.profile.clone()
     }
 
     fn serializable(&self) -> CurioState {
@@ -177,23 +190,43 @@ impl CurioCommon for Curio {
         }
     }
     fn update(&mut self) {
+        // each update starts a new frame in the profile; a render after it adds to the same frame
+        self.frame += 1;
+        self.profile = FrameProfile::new(self.frame);
+
         // clear buffer before use
         self.command_buffer.clear();
 
         // iterate over each component calling refresh and gathering the returned commands and adding them to the buffer
+        let update_start = Instant::now();
+        let mut update = ProfileSample::new("update", 0.0);
         for c in &mut self.plugins {
+            let start = Instant::now();
             self.command_buffer
                 .extend(c.update(&mut self.ledgers, &mut self.nerves));
+            update.add_child(ProfileSample::since(&c.name(), start));
         }
+        update.micros = ProfileSample::elapsed_micros(update_start);
+        self.profile.add(update);
 
         // call fn on each command in the buffer
         for command in &self.command_buffer {
             match command {
                 Commands::Tick => {
                     // iterate over each component
+                    let tick_start = Instant::now();
+                    let mut tick = ProfileSample::new("tick", 0.0);
                     for c in &mut self.plugins {
+                        let start = Instant::now();
                         c.tick(&mut self.ledgers, &mut self.nerves);
+                        let mut sample = ProfileSample::since(&c.name(), start);
+                        for child in c.drain_profile() {
+                            sample.add_child(child);
+                        }
+                        tick.add_child(sample);
                     }
+                    tick.micros = ProfileSample::elapsed_micros(tick_start);
+                    self.profile.add(tick);
                 }
                 Commands::Exit => {
                     // alert each component that the application should exit
