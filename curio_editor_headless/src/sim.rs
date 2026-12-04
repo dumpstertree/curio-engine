@@ -515,6 +515,11 @@ impl Simulation {
 
         readback_buf.unmap();
 
+        // save_buffer does not create parent folders, unlike File::write for the ledger dumps
+        if let Err(e) = std::fs::create_dir_all(&self.capture_dir) {
+            println!("HEADLESS: could not create capture dir {}: {:?}", self.capture_dir, e);
+            return false;
+        }
         let path = format!("{}/shot-{:06}.png", self.capture_dir, frame);
         match save_buffer(&path, &bytes, width, height, ExtendedColorType::Rgba8) {
             Ok(_) => {

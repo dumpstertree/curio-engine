@@ -72,7 +72,8 @@ before `update()`.
 ## What a run produces
 
 Everything is written relative to the working directory; parent
-folders are auto-created (`File::write`).
+folders are auto-created (`File::write` for the ledger, `create_dir_all`
+for the screenshot `capture_dir`).
 
 ```
 out/ledger/ledger-000060.json   # full snapshot: ["mode-guid", PluginState tree]
