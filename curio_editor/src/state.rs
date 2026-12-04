@@ -19,7 +19,7 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc,
     },
     thread::JoinHandle,
@@ -88,6 +88,8 @@ fn timestamp() -> String {
 struct CompileHandle {
     status: Mutex<CompileStatus>,
     child: Mutex<Option<Child>>,
+    // Bumped by every spawn and cancel, so a build thread can tell it was cancelled before storing its child.
+    generation: AtomicU64,
 }
 
 impl Default for CompileHandle {
@@ -95,6 +97,7 @@ impl Default for CompileHandle {
         Self {
             status: Mutex::new(CompileStatus::Idle),
             child: Mutex::new(None),
+            generation: AtomicU64::new(0),
         }
     }
 }
@@ -427,6 +430,7 @@ impl EditorState {
         *self.compile.status.lock() = CompileStatus::Compiling;
         *self.compile.child.lock() = None;
 
+        let generation = self.compile.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let handle = self.compile.clone();
         std::thread::spawn(move || {
             let mut command = Command::new("cargo");
@@ -448,23 +452,55 @@ impl EditorState {
                 }
             };
 
-            if let Some(stderr) = child.stderr.take() {
-                for line in BufReader::new(stderr).lines().flatten() {
+            // Stored before the blocking stderr read so cancel_compile can kill it mid-build.
+            let pid = child.id();
+            let stderr = child.stderr.take();
+            {
+                let mut slot = handle.child.lock();
+                if handle.generation.load(Ordering::SeqCst) != generation {
+                    child.kill().ok();
+                    child.wait().ok();
+                    return;
+                }
+                *slot = Some(child);
+            }
+
+            if let Some(stderr) = stderr {
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                     Curio::log(Severity::Info, &line);
                 }
             }
 
-            *handle.child.lock() = Some(child);
-
-            let status = handle.child.lock().as_mut().unwrap().wait().unwrap();
-            *handle.status.lock() = if status.success() { CompileStatus::Success } else { CompileStatus::Error };
-            *handle.child.lock() = None;
+            // Poll rather than wait() so the lock is never held while cargo runs; a child that is gone or replaced means this build was cancelled.
+            loop {
+                {
+                    let mut slot = handle.child.lock();
+                    let Some(child) = slot.as_mut().filter(|c| c.id() == pid) else { return };
+                    match child.try_wait() {
+                        Ok(Some(status)) => {
+                            *slot = None;
+                            *handle.status.lock() = if status.success() { CompileStatus::Success } else { CompileStatus::Error };
+                            return;
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            *slot = None;
+                            Curio::log(Severity::Error, &format!("Failed to wait for cargo: {e}"));
+                            *handle.status.lock() = CompileStatus::Error;
+                            return;
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
         });
     }
 
     fn cancel_compile(&mut self) {
+        self.compile.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(mut child) = self.compile.child.lock().take() {
             child.kill().ok();
+            child.wait().ok();
         }
         *self.compile.status.lock() = CompileStatus::Idle;
     }
