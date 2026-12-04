@@ -76,6 +76,8 @@ pub use crate::engine::metadata::seat::Seat;
 pub use crate::engine::metadata::version::Version;
 pub use crate::engine::nerve::Nerve;
 pub use crate::engine::plugin_common::PluginCommon;
+pub use crate::engine::profiling::frame_profile::FrameProfile;
+pub use crate::engine::profiling::profile_sample::ProfileSample;
 pub use crate::engine::record_clone::RecordClone;
 pub use crate::engine::record_common::RecordCommon;
 pub use crate::engine::record_network_capabilities::RecordNetworkCapabilities;
@@ -148,6 +150,10 @@ pub mod engine {
     }
     pub mod serialization {
         pub(crate) mod plugin_group_state;
+    }
+    pub mod profiling {
+        pub(crate) mod frame_profile;
+        pub(crate) mod profile_sample;
     }
     pub(crate) mod as_any;
     pub(crate) mod commands;

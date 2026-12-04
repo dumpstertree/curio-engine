@@ -48,6 +48,7 @@ capture_dir: out/shots        # default "shots"
 capture_width: 640            # screenshot texture size (defaults 640x360)
 capture_height: 360
 capture_frames: [30, 60, 120] # frames to render + save as PNG
+profile_path: out/profile.json # CPU profile of the run (omitted = none)
 time_target_frame_rate: 30.0  # SysRecordTime startup injection (see todo.md
                               # for the dlopen-mode limitation)
 events:
@@ -78,6 +79,7 @@ out/ledger/ledger-000060.json   # full snapshot: ["mode-guid", PluginState tree]
 out/ledger/diff-000060.json     # flattened (object path, field value) pairs
                                 #   that differ from the previous dump
 out/shots/shot-000030.png       # one screenshot per capture_frames entry
+out/profile.json                # CPU profile: last step + mean per step
 ```
 
 stdout is a flat line protocol, easy to grep:
@@ -86,6 +88,7 @@ stdout is a flat line protocol, easy to grep:
 ledger: out/ledger/ledger-000060.json
 diff: out/ledger/diff-000060.json
 shot: out/shots/shot-000030.png
+profile: out/profile.json
 HEADLESS DONE: steps=180
 ```
 
@@ -101,6 +104,17 @@ Screenshots use the egui editor's proven `capture.rs` readback pattern
 padding stripped). `Services.gpu.capture_texture` stays **null** on
 contract — the game's swapchain→capture copy step self-skips and this
 runner owns the readback.
+
+`profile.json` holds `steps`, `last` (the last step's `FrameProfile`) and
+`mean` (each sample summed over the run and divided by `steps`, so work
+that runs on some steps only counts at its per-step average). A
+`FrameProfile` is the step's CPU time in microseconds split into
+`update`, `tick` and `render`, each by plugin; the gameplay plugin breaks
+its tick down per habit (type path as the name), `impulses` and `ui`,
+under `seat N` when the formation has several seats. `render` only
+appears on steps that capture a screenshot and measures command
+encoding, not GPU time. It is also written when the plugin panics
+(exit 5), covering the steps that completed.
 
 A missing adapter (pinned wgpu 24.0.5 has no CPU backend) is not an
 error: the run prints `HEADLESS: no adapter — screenshots will be

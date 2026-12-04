@@ -21,6 +21,7 @@ use curio_engine::curio_cabinet::{self, expected_plugin_stem, load_curio, Loaded
 use curio_engine::plugin_loader::lock_process_memory;
 use curio_engine::project::{self, Project};
 
+use crate::profile_report::ProfileReport;
 use crate::scenario::{self, InputEvent, Scenario};
 
 use curio_core::{AssetCache, AssetDatabase, AssetPipeline, AxisCode, ButtonCode, ButtonPressed, ComponentState, Curio, CurioCommon, FieldState, File, Gpu, Logger, ObjectState, PluginState, Services, Severity, Vector3};
@@ -110,6 +111,7 @@ pub struct Simulation {
     dump_dir: String,
     capture_dir: String,
     prev_dump: Vec<(String, Value)>,
+    profile: ProfileReport,
     halted: bool,
 }
 
@@ -135,6 +137,7 @@ impl Simulation {
             dump_dir: "".to_string(),
             capture_dir: "".to_string(),
             prev_dump: vec![],
+            profile: ProfileReport::default(),
             halted: false,
         }
     }
@@ -232,6 +235,7 @@ impl Simulation {
 
             self.update_frame(frame);
             if self.halted {
+                self.write_profile();
                 return 5;
             }
 
@@ -246,8 +250,14 @@ impl Simulation {
                     println!("shot skipped: {} (no adapter)", frame);
                 }
             }
+
+            // after the capture, so a step that renders counts its render too
+            if let Some(loaded) = &self.loaded {
+                self.profile.record(&loaded.curio.profile());
+            }
         }
 
+        self.write_profile();
         println!("HEADLESS DONE: steps={}", self.scenario.steps);
         return 0;
     }
@@ -515,6 +525,21 @@ impl Simulation {
                 println!("HEADLESS: screenshot save failed at {}: {:?}", path, e);
                 return false;
             }
+        }
+    }
+
+    // ── profile dump ──────────────────────────────────────────────────────
+    pub fn write_profile(&mut self) {
+        if self.scenario.profile_path.len() == 0 {
+            return;
+        }
+        let Ok(json) = serde_json::to_string_pretty(&self.profile.finished()) else {
+            return;
+        };
+        if File::write(&self.scenario.profile_path, json.as_bytes()) {
+            println!("profile: {}", self.scenario.profile_path);
+        } else {
+            println!("HEADLESS: profile dump failed at {}", self.scenario.profile_path);
         }
     }
 

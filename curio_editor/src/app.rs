@@ -1,4 +1,4 @@
-use crate::panels::{center_panel, inspector, left_panel, placeholder, status_bar, tab_bar, toolbar};
+use crate::panels::{center_panel, inspector, left_panel, placeholder, profiler, status_bar, tab_bar, toolbar};
 use crate::project::Project;
 use crate::state::{CompileStatus, EditorMode, EditorState, TopTab};
 use crate::theme;
@@ -81,6 +81,15 @@ impl eframe::App for CurioEditorApp {
                     .show(ctx, |ui| {
                         inspector::show(ui, &self.state);
                     });
+                if self.state.profiler_open {
+                    egui::TopBottomPanel::bottom("profiler_panel")
+                        .frame(egui::Frame::NONE.fill(theme::BG_SECONDARY).inner_margin(6))
+                        .default_height(260.0)
+                        .resizable(true)
+                        .show(ctx, |ui| {
+                            profiler::show(ui, &mut self.state);
+                        });
+                }
             }
             TopTab::Asset => {
                 egui::SidePanel::left("asset_tree_panel")

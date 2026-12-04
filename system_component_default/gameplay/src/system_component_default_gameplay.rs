@@ -4,7 +4,7 @@ use crate::{
     static_fns::{register_built_in_facets::register_built_in_component, register_built_in_habits::register_built_in_ecs},
     traits::ui_events::IUIEvent,
 };
-use curio_core::{AxisCode, ButtonCode, ButtonPressed, Formation, ImpulseCommon, Ledger, Nerve, PluginCommon, PluginState, Vector3};
+use curio_core::{AxisCode, ButtonCode, ButtonPressed, Formation, ImpulseCommon, Ledger, Nerve, PluginCommon, PluginState, ProfileSample, Vector3};
 use std::vec;
 
 pub struct SystemComponentDefaultGameplay<T, U>
@@ -66,6 +66,22 @@ where
             // tick the instance
             self.game_instance[i].tick(ledger, event_queue);
         }
+    }
+    fn drain_profile(&mut self) -> Vec<ProfileSample> {
+        // one seat shows its habits directly; several are split per seat
+        if self.game_instance.len() == 1 {
+            return self.game_instance[0].drain_profile();
+        }
+        let mut seats = vec![];
+        for i in 0..self.game_instance.len() {
+            let mut seat = ProfileSample::new(&format!("seat {}", i), 0.0);
+            for child in self.game_instance[i].drain_profile() {
+                seat.micros += child.micros;
+                seat.add_child(child);
+            }
+            seats.push(seat);
+        }
+        seats
     }
     fn peek(&self) -> Vec<curio_core::ComponentState> {
         let reg = COMPONENT_REGISTRY.read().expect("Registry poisoned");

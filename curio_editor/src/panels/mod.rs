@@ -8,6 +8,7 @@ pub mod object_tree;
 pub mod penpot_tab;
 pub mod placeholder;
 pub mod prefab_tab;
+pub mod profiler;
 pub mod status_bar;
 pub mod tab_bar;
 pub mod toolbar;

@@ -6,6 +6,10 @@ use crate::{context_3d::Context3D, traits::scope::Scope};
 
 pub trait Habit: Scope {
     // data
+    /// Name shown in the profiler; the type path unless overridden.
+    fn name(&self) -> String {
+        std::any::type_name::<Self>().to_string()
+    }
     fn order(&self, _: &Ledger, _: &World) -> i32 {
         0
     }
