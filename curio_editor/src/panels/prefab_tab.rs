@@ -1,13 +1,14 @@
-//! Port of `PrefabViewport.tsx` — including the move/rotate/scale gizmo
-//! (`prefab_gizmo.rs`; earlier passes shipped this viewport without it) —
-//! and `PrefabInspectorView.tsx` (tree + component/field editing).
+//! The composition editor: a viewport the preview engine draws (`crate::preview`), with the move/rotate/scale
+//! gizmo (`prefab_gizmo.rs`), grid and selection drawn over it, and the tree + component/field inspector.
 
 use crate::fs_ops;
 use crate::prefab_gizmo::{self, GizmoTarget};
+use crate::prefab_preview;
 use crate::prefab_resolver;
 use crate::prefab_state::{GizmoMode, PrefabAction};
-use crate::prefab_transforms;
+use crate::prefab_transforms::{self, RendererKind};
 use crate::prefab_types::{self, EntryType, FieldDescriptor, PrefabComponentRaw, PrefabGameObjectRaw};
+use crate::preview::PREVIEW_REPORT;
 use crate::state::EditorState;
 use crate::theme;
 use eframe::egui::{self, RichText, Ui};
@@ -31,19 +32,10 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
         return;
     }
 
-    let Some(render_shared) = state.render_shared().cloned() else {
-        ui.centered_and_justified(|ui| ui.label(RichText::new("No GPU device available").color(theme::RED)));
-        return;
-    };
-
     let Some(resolved) = &state.prefab.resolved else {
         ui.centered_and_justified(|ui| ui.label(RichText::new("Loading...").color(theme::TEXT_MUTED)));
         return;
     };
-
-    if state.prefab_scene.is_none() {
-        state.prefab_scene = Some(crate::prefab_viewer::PrefabScene::new(render_shared.device.clone(), render_shared.queue.clone()));
-    }
 
     let full_raw = prefab_resolver::resolved_to_raw_full(resolved);
 
@@ -142,25 +134,27 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             (sel_path.clone(), world_matrix, parent_world_matrix, effective, has_local_transform, next_comp_index)
         });
 
-    let entries = prefab_transforms::collect_render_entries(&project_root, &preview_raw);
+    // ui nodes are laid out in screen pixels by the ui overlay, where the 3D gizmo means nothing
+    let selected_is_ui = selected_path
+        .as_ref()
+        .and_then(|p| prefab_types::get_node_at_path(&preview_raw, p))
+        .is_some_and(|n| n.components.iter().any(|c| c.kind == "UiNode"));
 
-    let scene = state.prefab_scene.as_mut().unwrap();
-    scene.sync(&entries);
+    let entries = prefab_transforms::collect_render_entries(&project_root, &preview_raw);
+    state.prefab_picker.sync(&entries);
     if state.prefab.camera_reset_requested {
-        scene.reset_camera();
+        state.preview.reset_camera();
         state.prefab.camera_reset_requested = false;
     }
+    let scene = prefab_preview::composition_scene(&project_root, &preview_raw);
 
-    // Collected inside the closure below, applied to `state.prefab`
-    // strictly *after* it ends — `scene` stays borrowed from
-    // `state.prefab_scene` for the whole closure, so nothing in here
-    // touches `state.prefab` directly to avoid relying on the borrow
-    // checker's disjoint-field-capture analysis working perfectly through
-    // a closure boundary (same reasoning as `asset_tree.rs`'s action queue).
-    // `gizmo_mode`/`gizmo_drag` are handled the same way — taken out as
-    // locals above, mutated freely inside the closure, written back after.
+    // Collected inside the closure below and applied to `state.prefab` after it
+    // ends, so the closure only borrows the preview and the picker.
     let mut pending_select: Option<Option<Vec<usize>>> = None;
     let mut gizmo_actions: Vec<PrefabAction> = Vec::new();
+    let mut reload_assets = false;
+    let preview = &mut state.preview;
+    let picker = &state.prefab_picker;
 
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
@@ -185,31 +179,43 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button("Reload")
+                    .on_hover_text("Read the project's assets from disk again")
+                    .clicked()
+                {
+                    reload_assets = true;
+                }
                 if ui.small_button("Reset camera").clicked() {
-                    scene.reset_camera();
+                    preview.reset_camera();
                 }
             });
         });
 
-        let avail = ui.available_size();
-        let width = avail.x.max(1.0) as u32;
-        let height = avail.y.max(1.0) as u32;
-        let aspect = width as f32 / height.max(1) as f32;
+        let (rect, response) = preview.show(ui, &project_root, scene, path, false);
+        let view_proj = preview.view_proj(rect);
+        let camera_eye = preview.camera.eye();
+        draw_grid(ui, rect, view_proj);
 
-        let (texture_id, size) = scene.render(&render_shared.render_state, width, height);
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-        ui.painter()
-            .image(texture_id, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-
-        let view_proj = scene.view_proj(aspect);
-        let camera_eye = scene.camera.eye();
+        let (ui_boxes, ui_viewport) = {
+            let report = PREVIEW_REPORT.lock();
+            (report.ui_boxes.clone(), report.viewport)
+        };
+        let ui_to_screen = |p: [f32; 2]| egui::pos2(rect.min.x + p[0] / ui_viewport[0].max(1.0) * rect.width(), rect.min.y + p[1] / ui_viewport[1].max(1.0) * rect.height());
+        if let Some(selected) = &selected_path {
+            if let Some(ui_box) = ui_boxes.iter().find(|b| &b.path == selected) {
+                let points: Vec<egui::Pos2> = ui_box.corners.iter().map(|c| ui_to_screen(*c)).collect();
+                ui.painter_at(rect)
+                    .add(egui::Shape::closed_line(points, egui::Stroke::new(1.5f32, theme::BLUE)));
+            }
+        }
 
         // Gizmo takes priority over camera-drag/ray-pick when it's
         // actively involved (hovering close enough to start a drag, or
         // continuing one already in progress) — it reports back via the
         // `Some(..)` return whether it owns this frame's input.
         let mut gizmo_owns_input = false;
-        if let Some((gpath, world_matrix, parent_world_matrix, effective, has_local_transform, next_comp_index)) = &gizmo_target_info {
+        if let (false, Some((gpath, world_matrix, parent_world_matrix, effective, has_local_transform, next_comp_index))) = (selected_is_ui, &gizmo_target_info) {
             let target = GizmoTarget {
                 path: gpath,
                 world_matrix: *world_matrix,
@@ -223,54 +229,60 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             }
         }
 
-        // Marker overlay for Spine (RendererDynamic) entries — see
-        // prefab_viewer.rs's doc comment on why these aren't fully rendered.
+        // Spine (RendererDynamic) objects have no triangles to pick, so each gets a clickable marker
         let mut marker_click: Option<Vec<usize>> = None;
-        for (world_pos, marker_path, name) in scene.markers() {
-            if let Some(screen_pos) = world_to_screen(*world_pos, view_proj, rect) {
-                let is_selected = selected_path.as_deref() == Some(marker_path.as_slice());
+        for entry in entries
+            .iter()
+            .filter(|e| e.renderer_kind == RendererKind::Dynamic)
+        {
+            let world_pos = entry.world_matrix.transform_point3(Vec3::ZERO);
+            if let Some(screen_pos) = world_to_screen(world_pos, view_proj, rect) {
+                let is_selected = selected_path.as_deref() == Some(entry.path.as_slice());
                 let color = if is_selected { theme::BLUE } else { theme::ORANGE };
                 ui.painter().circle_filled(screen_pos, 5.0, color);
                 ui.painter()
-                    .text(screen_pos + egui::vec2(8.0, -4.0), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(11.0), color);
+                    .text(screen_pos + egui::vec2(8.0, -4.0), egui::Align2::LEFT_CENTER, &entry.name, egui::FontId::proportional(11.0), color);
                 let marker_rect = egui::Rect::from_center_size(screen_pos, egui::vec2(14.0, 14.0));
                 if !gizmo_owns_input && ui.rect_contains_pointer(marker_rect) && ui.input(|i| i.pointer.primary_clicked()) {
-                    marker_click = Some(marker_path.clone());
+                    marker_click = Some(entry.path.clone());
                 }
             }
         }
 
         if !gizmo_owns_input {
-            if response.dragged() {
-                scene.camera.apply_input(response.drag_delta(), 0.0);
-            }
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if response.hovered() && scroll != 0.0 {
-                scene.camera.apply_input(egui::Vec2::ZERO, scroll);
-            }
+            preview.orbit(ui, &response);
 
             if let Some(path) = marker_click {
                 pending_select = Some(Some(path));
             } else if response.clicked() && !response.dragged() {
                 if let Some(pointer) = response.interact_pointer_pos() {
                     let local = pointer - rect.min;
-                    if let Some((origin, dir)) = screen_to_ray(local, rect.size(), view_proj) {
-                        pending_select = Some(scene.pick(origin, dir));
+                    // the ui overlay paints over the 3D scene, so its boxes are hit first, topmost first
+                    let ui_x = local.x / rect.width() * ui_viewport[0];
+                    let ui_y = local.y / rect.height() * ui_viewport[1];
+                    let ui_hit = ui_boxes
+                        .iter()
+                        .filter(|b| b.contains(ui_x, ui_y))
+                        .max_by(|a, b| {
+                            a.depth
+                                .total_cmp(&b.depth)
+                                .then(a.path.len().cmp(&b.path.len()))
+                        })
+                        .map(|b| b.path.clone());
+                    if let Some(path) = ui_hit {
+                        pending_select = Some(Some(path));
+                    } else if let Some((origin, dir)) = screen_to_ray(local, rect.size(), view_proj) {
+                        pending_select = Some(picker.pick(origin, dir));
                     }
                 }
             }
-
-            let scroll_active = response.hovered() && scroll != 0.0;
-            if response.dragged() || scroll_active {
-                ui.ctx().request_repaint();
-            }
-        } else {
-            // Actively dragging a gizmo handle also needs continuous
-            // repaint for smooth visual feedback.
-            ui.ctx().request_repaint();
         }
     });
 
+    if reload_assets {
+        state.preview.reload_assets();
+        state.prefab_picker.clear_cache();
+    }
     state.prefab.gizmo_mode = gizmo_mode;
     state.prefab.gizmo_space = gizmo_space;
     state.prefab.gizmo_drag = gizmo_drag;
@@ -290,6 +302,22 @@ fn mode_of_drag(drag: &crate::prefab_state::GizmoDrag) -> GizmoMode {
         crate::prefab_state::GizmoDragKind::Translate { .. } => GizmoMode::Translate,
         crate::prefab_state::GizmoDragKind::Rotate { .. } => GizmoMode::Rotate,
         crate::prefab_state::GizmoDragKind::Scale { .. } => GizmoMode::Scale,
+    }
+}
+
+// A faint ground grid on y = 0 under the engine's frame, for orientation. It is not depth-tested.
+fn draw_grid(ui: &Ui, rect: egui::Rect, view_proj: glam::Mat4) {
+    const HALF: i32 = 10;
+    let painter = ui.painter_at(rect);
+    for i in -HALF..=HALF {
+        let color = if i == 0 { egui::Color32::from_white_alpha(40) } else { egui::Color32::from_white_alpha(14) };
+        let f = i as f32;
+        let h = HALF as f32;
+        for (a, b) in [(Vec3::new(-h, 0.0, f), Vec3::new(h, 0.0, f)), (Vec3::new(f, 0.0, -h), Vec3::new(f, 0.0, h))] {
+            if let (Some(a), Some(b)) = (world_to_screen(a, view_proj, rect), world_to_screen(b, view_proj, rect)) {
+                painter.line_segment([a, b], egui::Stroke::new(1.0f32, color));
+            }
+        }
     }
 }
 

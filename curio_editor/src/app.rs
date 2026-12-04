@@ -1,6 +1,5 @@
 use crate::panels::{center_panel, inspector, left_panel, placeholder, profiler, status_bar, tab_bar, toolbar};
 use crate::project::Project;
-use crate::render_shared::RenderShared;
 use crate::state::{CompileStatus, EditorMode, EditorState, TopTab};
 use crate::theme;
 use eframe::egui;
@@ -14,31 +13,6 @@ impl CurioEditorApp {
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx);
         let mut state = EditorState::new(project);
-
-        // Grabbed once, up front: the same Device/Queue/Renderer eframe's
-        // own paint pass uses. This is ONLY for the GLB/PNG/Spine/prefab
-        // asset previews (`render_shared.rs`) — the game runner has its own
-        // fully private headless device (see `runner/capture.rs`'s doc
-        // comment for why that's deliberate, not leftover). `RenderState.
-        // device`/`.queue` are plain `wgpu::Device`/`Queue` here (already
-        // cheap-to-clone handles internally, not wrapped in an extra `Arc`
-        // by egui-wgpu) — wrapped in our own `Arc` for API consistency with
-        // how the previews pass them around. `render_state` itself is kept
-        // whole (see `RenderShared`'s doc comment) so nothing here has to
-        // name the exact type of its `renderer` field. Without the "wgpu"
-        // eframe feature (see Cargo.toml) `wgpu_render_state` is `None` —
-        // previews would need a fallback headless device to work without
-        // it, but that path isn't implemented here since it isn't the
-        // configuration this was built for.
-        let render_state = cc
-            .wgpu_render_state
-            .as_ref()
-            .expect("eframe must be built with the \"wgpu\" renderer (Cargo.toml: eframe features = [..., \"wgpu\"])");
-        state.set_render_shared(RenderShared {
-            device: std::sync::Arc::new(render_state.device.clone()),
-            queue: std::sync::Arc::new(render_state.queue.clone()),
-            render_state: render_state.clone(),
-        });
         state.ensure_runner_started();
 
         Self { state }

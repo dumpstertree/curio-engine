@@ -308,7 +308,10 @@ pub fn rebuild_manifest(project_root: &str) -> Result<(), String> {
         yaml.push_str(&format!("  - id: {}\n    name: \"{}\"\n    type: {}\n    uri: \"{}\"\n", e.id, e.name, e.kind, e.uri));
     }
 
-    std::fs::write(format!("{project_root}/asset.manifest"), yaml).map_err(|e| e.to_string())
+    std::fs::write(format!("{project_root}/asset.manifest"), yaml).map_err(|e| e.to_string())?;
+    // assets were added, moved or changed: the preview engine rereads them
+    crate::preview::PREVIEW_REQUEST.lock().reload_assets();
+    Ok(())
 }
 
 pub fn read_manifest(project_root: &str) -> Vec<ManifestEntry> {

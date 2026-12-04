@@ -42,16 +42,30 @@ rfd = { version = "0.15", default-features = false, features = [
     "async-std",
 ] }
 
-# GLB asset preview
+# .glb geometry for click selection (prefab_picker.rs) and the overlay math
 gltf = "1"
 glam = "0.29"
-bytemuck = { version = "1", features = ["derive"] }
 
-# Spine (.anim) asset preview — .anim is a zip of skeleton.atlas +
-# skeleton.json + skeleton.png (Spine 3.8 native JSON export), see
-# anim_viewer.rs for details. The spine runtime lives in rendering_dynamic::spine.
+# The preview runner (src/preview/) is a Curio built from the same plugins and
+# habits a game links, so .glb, .anim and .comp previews draw as in the game.
+# Each optional system's habits self-register through ctor once linked here.
+gameplay = { path = "../system_component_default/gameplay" }
+rendering = { path = "../system_component_default/rendering" }
+time = { path = "../system_component_default/time" }
+input = { path = "../system_component_default/input" }
+habit = { path = "../system_component_default/gameplay_macros/habit" }
+impulse = { path = "../system_component_default/gameplay_macros/impulse" }
+camera = { path = "../optional_systems/camera" }
+lighting = { path = "../optional_systems/lighting" }
+rendering_static = { path = "../optional_systems/rendering_static" }
 rendering_dynamic = { path = "../optional_systems/rendering_dynamic" }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+rendering_image = { path = "../optional_systems/rendering_image" }
+rendering_text = { path = "../optional_systems/rendering_text" }
+ui_overlay = { path = "../optional_systems/ui_overlay" }
+tween = { path = "../optional_systems/tween" }
+animators = { path = "../optional_systems/animators" }
+# the #[habit] macro registers through ctor
+ctor = "0.8.0"
 
 # Concurrency / misc
 parking_lot = "0.12"

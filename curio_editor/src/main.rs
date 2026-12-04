@@ -1,12 +1,10 @@
 // Prevents an additional console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod anim_viewer;
 mod app;
 mod asset_state;
 mod figma;
 mod fs_ops;
-mod glb_viewer;
 mod icons;
 mod input_codes;
 mod panels;
@@ -14,13 +12,14 @@ mod penpot;
 mod png_viewer;
 mod prefab_facets;
 mod prefab_gizmo;
+mod prefab_picker;
+mod prefab_preview;
 mod prefab_resolver;
 mod prefab_state;
 mod prefab_transforms;
 mod prefab_types;
-mod prefab_viewer;
+mod preview;
 mod project;
-mod render_shared;
 mod runner;
 mod state;
 mod theme;
