@@ -12,42 +12,45 @@ impl Random {
         //     .collect()
         Self::range_int(0, 999999)
     }
-    pub fn range_u8(a_inclusive: u8, b_inclusive: u8) -> u8 {
-        if a_inclusive == b_inclusive {
-            return a_inclusive;
+    /// Returns a value in `min_inclusive..max_exclusive`; reversed bounds are swapped, so the lower one is always the inclusive end.
+    pub fn range_u8(min_inclusive: u8, max_exclusive: u8) -> u8 {
+        if min_inclusive == max_exclusive {
+            return min_inclusive;
         }
 
         let mut rng = rand::rng();
 
-        if a_inclusive < b_inclusive {
-            rng.random_range(a_inclusive..b_inclusive)
+        if min_inclusive < max_exclusive {
+            rng.random_range(min_inclusive..max_exclusive)
         } else {
-            rng.random_range(b_inclusive..a_inclusive)
+            rng.random_range(max_exclusive..min_inclusive)
         }
     }
-    pub fn range_float(a_inclusive: f32, b_inclusive: f32) -> f32 {
-        if a_inclusive == b_inclusive {
-            return a_inclusive;
+    /// Returns a value in `min_inclusive..max_exclusive`; reversed bounds are swapped, so the lower one is always the inclusive end.
+    pub fn range_float(min_inclusive: f32, max_exclusive: f32) -> f32 {
+        if min_inclusive == max_exclusive {
+            return min_inclusive;
         }
 
         let mut rng = rand::rng();
 
-        if a_inclusive < b_inclusive {
-            rng.random_range(a_inclusive..b_inclusive)
+        if min_inclusive < max_exclusive {
+            rng.random_range(min_inclusive..max_exclusive)
         } else {
-            rng.random_range(b_inclusive..a_inclusive)
+            rng.random_range(max_exclusive..min_inclusive)
         }
     }
-    pub fn range_int(a_inclusive: i32, b_inclusive: i32) -> i32 {
-        if a_inclusive == b_inclusive {
-            return a_inclusive;
+    /// Returns a value in `min_inclusive..max_exclusive`; reversed bounds are swapped, so the lower one is always the inclusive end.
+    pub fn range_int(min_inclusive: i32, max_exclusive: i32) -> i32 {
+        if min_inclusive == max_exclusive {
+            return min_inclusive;
         }
 
         let mut rng = rand::rng();
-        if a_inclusive < b_inclusive {
-            rng.random_range(a_inclusive..b_inclusive)
+        if min_inclusive < max_exclusive {
+            rng.random_range(min_inclusive..max_exclusive)
         } else {
-            rng.random_range(b_inclusive..a_inclusive)
+            rng.random_range(max_exclusive..min_inclusive)
         }
     }
     pub fn random_bool() -> bool {
