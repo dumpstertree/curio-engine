@@ -64,15 +64,17 @@ where
         if x.has_facet::<T>() {
             x.edit_facet::<T>(|f| {
                 for e in y {
-                    let mut s = e.split(":");
-                    f.apply(s.next().unwrap(), s.next().unwrap());
+                    if let Some((field, value)) = split_field_line::<T>(e) {
+                        f.apply(field, value);
+                    }
                 }
             });
         } else {
             let mut val = T::default();
             for e in y {
-                let mut s = e.split(":");
-                val.apply(s.next().unwrap(), s.next().unwrap());
+                if let Some((field, value)) = split_field_line::<T>(e) {
+                    val.apply(field, value);
+                }
             }
             // let asset = serde_yaml::from_str::<T>(&serialized);
             // if let Err(e) = asset {
@@ -84,6 +86,14 @@ where
 
         return true;
     });
+}
+// Splits on the first ':' only, so a value may itself hold colons.
+fn split_field_line<T>(line: &str) -> Option<(&str, &str)> {
+    let split = line.split_once(':');
+    if split.is_none() {
+        Curio::log(Severity::Warning, &format!("Skipped field line '{}' on {}: expected 'field:value'", line, type_name::<T>()));
+    }
+    split
 }
 pub fn get_global_ecs_instances(name: &str) -> Option<AddComponentFn>
 where {
