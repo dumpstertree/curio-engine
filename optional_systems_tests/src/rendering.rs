@@ -2,7 +2,7 @@
 mod tests {
     use curio_core::{AssetCommon, FieldState, RecordOverride};
     use ext_rendering::data::material::ShaderDesc;
-    use ext_rendering::SysRecordRendering;
+    use ext_rendering::{BloomSettings, SysRecordBloom, SysRecordRendering};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -52,5 +52,46 @@ mod tests {
         let record = SysRecordRendering::default();
         let fields = record.get_state();
         assert_eq!(state(&fields, "num_calls").as_u64(), Some(0));
+    }
+
+    // ---------- bloom record ----------
+
+    #[test]
+    fn bloom_starts_off_with_visible_settings() {
+        let record = SysRecordBloom::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings must still glow
+        assert_eq!(record.settings, BloomSettings::default());
+        assert!(record.settings.intensity > 0.0 && record.settings.radius > 0.0);
+        assert!(record.settings.threshold > 0.0 && record.settings.threshold < 1.0);
+    }
+
+    #[test]
+    fn bloom_state_lists_every_setting() {
+        let mut record = SysRecordBloom::default();
+        record.enabled = true;
+        record.settings.intensity = 2.5;
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "intensity").as_f64(), Some(2.5));
+        assert!(state(&fields, "threshold").is_number());
+        assert!(state(&fields, "radius").is_number());
+    }
+
+    #[test]
+    fn bloom_set_state_edits_fields_and_ignores_bad_values() {
+        let mut record = SysRecordBloom::default();
+        record.set_state("enabled", "true");
+        record.set_state("threshold", "0.5");
+        record.set_state("intensity", "3");
+        record.set_state("radius", "2.25");
+        assert!(record.enabled);
+        assert_eq!(record.settings, BloomSettings { threshold: 0.5, intensity: 3.0, radius: 2.25 });
+
+        record.set_state("intensity", "lots");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings.intensity, 3.0);
     }
 }
