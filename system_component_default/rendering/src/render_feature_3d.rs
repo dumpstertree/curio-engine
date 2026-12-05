@@ -98,7 +98,7 @@ impl RenderFeature3DHelper {
                     let material = Arc::new(mat);
 
                     x.draw_calls
-                        .push(DrawCall::draw_mesh_single(self.skybox_mesh.clone(), material, Matrix4x4::new(Vector3::zero(), Quaternion::identity(), Vector3::one()), Color::clear(), false));
+                        .push(DrawCall::draw_mesh_single(self.skybox_mesh.clone(), material, Matrix4x4::new(Vector3::zero(), Quaternion::identity(), Vector3::one()), Color::white(), false));
                 });
                 egui_wgpu::wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
             }

@@ -22,6 +22,7 @@ struct InstanceInput {
     @location(6) model_matrix_1: vec4<f32>,
     @location(7) model_matrix_2: vec4<f32>,
     @location(8) model_matrix_3: vec4<f32>,
+    @location(9) tint: vec4<f32>,
 }
 
 // ----------------- Vertex Output -----------------
@@ -31,6 +32,7 @@ struct VSOut {
     @location(1) normal: vec3<f32>,
     @location(2) world_pos: vec3<f32>,
     @location(3) shadow_pos: vec4<f32>,
+    @location(4) tint: vec4<f32>,
 }
 
 // ----------------- Shadow Uniform -----------------
@@ -65,6 +67,7 @@ fn vs_main(model: VertexInput, instance: InstanceInput) -> VSOut {
     out.tex_coords = model.uv0;
     out.world_pos = world_position.xyz;
     out.normal = normalize(normal_matrix * model.normal);
+    out.tint = instance.tint;
 
     // transform vertex into light clip space
     out.shadow_pos = shadow_camera.light_view_proj * world_position;
@@ -180,6 +183,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     let shadow_factor = compute_shadow_factor(in.shadow_pos) * SHADOW_STRENGTH;
     let light_color = compute_forward_lighting(N, V, in.world_pos, shadow_factor);
 
-    let tinted_color = albedo * tint_data.color.rgb;
-    return vec4<f32>(tinted_color * light_color, tex_sample.a * tint_data.color.a);
+    let tint = tint_data.color * in.tint;
+    let tinted_color = albedo * tint.rgb;
+    return vec4<f32>(tinted_color * light_color, tex_sample.a * tint.a);
 }

@@ -11,3 +11,4 @@ rendering = { workspace = true }
 # the frame test renders on a real device, so it needs the same wgpu rendering is built against
 egui-wgpu = { version = "0.31.1" }
 pollster = "0.3"
+ext_rendering = { workspace = true }
