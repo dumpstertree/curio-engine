@@ -4,7 +4,8 @@ use std::sync::Arc;
 use egui_wgpu::wgpu::{AddressMode, CompareFunction, Device, Extent3d, FilterMode, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
 
 use crate::render_feature_post_processes::{
-    render_feature_post_process_bloom::RenderFeaturePostProcessBloom, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
+    render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_bloom::RenderFeaturePostProcessBloom, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara,
+    render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
 };
 
 pub trait RenderFeaturePostProcess {
@@ -30,7 +31,7 @@ pub struct RenderFeaturePostProcessHelper {
 }
 
 impl RenderFeaturePostProcessHelper {
-    pub fn new(offscreen_view: &TextureView, (width, height): (u32, u32)) -> RenderFeaturePostProcessHelper {
+    pub fn new(offscreen_view: &TextureView, scene_depth_view: &TextureView, (width, height): (u32, u32)) -> RenderFeaturePostProcessHelper {
         println!("pp");
         let s = Services::get();
         let device = Arc::new(s.gpu.device().clone());
@@ -44,6 +45,8 @@ impl RenderFeaturePostProcessHelper {
         let pp_resource = PostProcessResources::new(device.clone(), width, height, format);
 
         let features: Vec<Box<dyn RenderFeaturePostProcess>> = vec![
+            // first, so the outline and fog draw over the darkened frame rather than being darkened
+            RenderFeaturePostProcessAmbientOcclusion::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view, (width, height)),
             // RenderFeaturePostProcessKuwahara::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
             RenderFeaturePostProcessOutline::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
             RenderFeaturePostProcessFog::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),

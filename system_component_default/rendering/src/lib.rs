@@ -14,6 +14,7 @@ mod render_feature_3ds {
 }
 mod render_feature_post_process;
 mod render_feature_post_processes {
+    pub mod render_feature_post_process_ambient_occlusion;
     pub mod render_feature_post_process_bloom;
     pub mod render_feature_post_process_fog;
     pub mod render_feature_post_process_kuwahara;
@@ -26,7 +27,7 @@ use crate::shadow_system::ShadowSystem;
 use curio_core::{Nerve, Services};
 // use curio_core::built_in::record::sys_record_rendering::SysRecordRendering;
 use curio_core::{Formation, GraphicsMapping, Matrix4x4};
-use curio_core::{Ledger, PluginCommon};
+use curio_core::{Ledger, PluginCommon, TextureAsset};
 use egui_wgpu::wgpu::{Texture, TextureView};
 use ext_rendering::SysRecordRendering;
 use lighting::SysRecordSun;
@@ -37,6 +38,8 @@ pub struct SystemComponentDefaultGraphics {
     shadow_system: ShadowSystem,
     // offscreen_texture: Texture,
     offscreen_view: TextureView,
+    // written by the 3D pass and read by ambient occlusion, so it lives beside offscreen_view
+    scene_depth: TextureAsset,
     // size of offscreen_view and the post-process targets; follows the capture size
     target_size: (u32, u32),
     // render_feature_2d_helper: RenderFeature2DHelper,
@@ -76,7 +79,7 @@ impl PluginCommon for SystemComponentDefaultGraphics {
         }
 
         self.render_feature_3d_helper
-            .draw_3d_features(&mut self.graphics_mappings, ledger, &mut encoder, &mut self.offscreen_view, self.target_size, &self.shadow_system);
+            .draw_3d_features(&mut self.graphics_mappings, ledger, &mut encoder, &mut self.offscreen_view, &self.scene_depth, self.target_size, &self.shadow_system);
 
         // post-process offscreen → swapchain
         self.render_feature_pp_helper
@@ -215,16 +218,18 @@ impl SystemComponentDefaultGraphics {
         // generate a texture to pass between RenderDrivers that can be written to
         let target_size = Self::capture_size();
         let (_offscreen_texture, offscreen_view) = Self::generate_render_texture(target_size);
+        let scene_depth = Self::generate_depth_texture(target_size);
         let x = Box::new(SystemComponentDefaultGraphics {
             is_dirty: true,
             graphics_mappings: Vec::new(),
             shadow_system: ShadowSystem::new(Matrix4x4::default(), 1),
             // render_feature_2d_helper: RenderFeature2DHelper::new(),
             render_feature_3d_helper: RenderFeature3DHelper::new(),
-            render_feature_pp_helper: RenderFeaturePostProcessHelper::new(&offscreen_view, target_size),
+            render_feature_pp_helper: RenderFeaturePostProcessHelper::new(&offscreen_view, &scene_depth.view, target_size),
             ui_overlay_pass: UiOverlayPass::new(),
             // offscreen_texture,
             offscreen_view,
+            scene_depth,
             target_size,
         });
 
@@ -273,12 +278,17 @@ impl SystemComponentDefaultGraphics {
             return;
         }
         let (_offscreen_texture, offscreen_view) = Self::generate_render_texture(size);
-        self.render_feature_pp_helper = RenderFeaturePostProcessHelper::new(&offscreen_view, size);
+        let scene_depth = Self::generate_depth_texture(size);
+        self.render_feature_pp_helper = RenderFeaturePostProcessHelper::new(&offscreen_view, &scene_depth.view, size);
         self.offscreen_view = offscreen_view;
+        self.scene_depth = scene_depth;
         self.target_size = size;
     }
 
     // dependency
+    fn generate_depth_texture((width, height): (u32, u32)) -> TextureAsset {
+        RenderFeature3DHelper::create_depth_texture(Services::get().gpu.device(), width, height)
+    }
     pub fn generate_render_texture((width, height): (u32, u32)) -> (egui_wgpu::wgpu::Texture, TextureView) {
         let s = Services::get();
         // let surface_config = s.gpu.config();
