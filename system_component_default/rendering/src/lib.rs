@@ -16,6 +16,7 @@ mod render_feature_post_process;
 mod render_feature_post_processes {
     pub mod render_feature_post_process_ambient_occlusion;
     pub mod render_feature_post_process_bloom;
+    pub mod render_feature_post_process_color;
     pub mod render_feature_post_process_fog;
     pub mod render_feature_post_process_kuwahara;
     pub mod render_feature_post_process_sobel_outline;

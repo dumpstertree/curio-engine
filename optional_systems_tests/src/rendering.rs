@@ -2,7 +2,7 @@
 mod tests {
     use curio_core::{AssetCommon, FieldState, RecordOverride};
     use ext_rendering::data::material::ShaderDesc;
-    use ext_rendering::{AmbientOcclusionSettings, BloomSettings, SysRecordAmbientOcclusion, SysRecordBloom, SysRecordRendering};
+    use ext_rendering::{AmbientOcclusionSettings, BloomSettings, ColorGradingSettings, SysRecordAmbientOcclusion, SysRecordBloom, SysRecordColorGrading, SysRecordRendering, SysRecordToneMapping, ToneMappingOperator, ToneMappingSettings};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -134,5 +134,108 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings.radius, 2.0);
+    }
+
+    // ---------- tone mapping record ----------
+
+    #[test]
+    fn tone_mapping_starts_off_with_a_filmic_curve() {
+        let record = SysRecordToneMapping::default();
+        assert!(!record.enabled);
+        assert_eq!(record.settings, ToneMappingSettings::default());
+        assert_eq!(record.settings.operator, ToneMappingOperator::Aces);
+        assert_eq!(record.settings.exposure, 0.0);
+    }
+
+    #[test]
+    fn tone_mapping_state_lists_every_setting() {
+        let record = SysRecordToneMapping {
+            enabled: true,
+            settings: ToneMappingSettings {
+                operator: ToneMappingOperator::Reinhard,
+                exposure: -1.5,
+            },
+        };
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "operator").as_str(), Some("Reinhard"));
+        assert_eq!(state(&fields, "exposure").as_f64(), Some(-1.5));
+    }
+
+    #[test]
+    fn tone_mapping_set_state_edits_fields_and_ignores_bad_values() {
+        let mut record = SysRecordToneMapping::default();
+        record.set_state("enabled", "true");
+        record.set_state("operator", "reinhard");
+        record.set_state("exposure", "1.25");
+        assert!(record.enabled);
+        assert_eq!(
+            record.settings,
+            ToneMappingSettings {
+                operator: ToneMappingOperator::Reinhard,
+                exposure: 1.25
+            }
+        );
+        // the name get_state writes reads back
+        record.set_state("operator", "None");
+        assert_eq!(record.settings.operator, ToneMappingOperator::None);
+
+        record.set_state("operator", "filmic");
+        record.set_state("exposure", "bright");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings, ToneMappingSettings { operator: ToneMappingOperator::None, exposure: 1.25 });
+    }
+
+    // ---------- color grading record ----------
+
+    #[test]
+    fn color_grading_starts_off_and_neutral() {
+        let record = SysRecordColorGrading::default();
+        assert!(!record.enabled);
+        let s = record.settings;
+        assert_eq!(s, ColorGradingSettings::default());
+        assert_eq!((s.contrast, s.saturation, s.gamma, s.gain), (1.0, 1.0, 1.0, 1.0));
+        assert_eq!((s.temperature, s.tint, s.lift), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn color_grading_state_lists_every_setting() {
+        let record = SysRecordColorGrading {
+            enabled: true,
+            settings: ColorGradingSettings { saturation: 0.5, ..Default::default() },
+        };
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "saturation").as_f64(), Some(0.5));
+        for name in ["contrast", "temperature", "tint", "lift", "gamma", "gain"] {
+            assert!(state(&fields, name).is_number(), "{name} is missing");
+        }
+    }
+
+    #[test]
+    fn color_grading_set_state_edits_fields_and_ignores_bad_values() {
+        let mut record = SysRecordColorGrading::default();
+        for (field, value) in [("enabled", "true"), ("contrast", "1.5"), ("saturation", "0"), ("temperature", "0.5"), ("tint", "-0.25"), ("lift", "0.125"), ("gamma", "2"), ("gain", "0.75")] {
+            record.set_state(field, value);
+        }
+        assert!(record.enabled);
+        let graded = ColorGradingSettings {
+            contrast: 1.5,
+            saturation: 0.0,
+            temperature: 0.5,
+            tint: -0.25,
+            lift: 0.125,
+            gamma: 2.0,
+            gain: 0.75,
+        };
+        assert_eq!(record.settings, graded);
+
+        record.set_state("gamma", "steep");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings, graded);
     }
 }
