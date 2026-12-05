@@ -148,3 +148,77 @@ mod tests {
         assert_eq!(state(&fields, "align_vertical").as_str(), Some("bottom"));
     }
 }
+
+#[cfg(test)]
+mod habit_tests {
+    use curio_core::{AssetCache, AssetDatabase, AssetPipeline, CurioNetwork, CurioNetworkParticipant, Gpu, Ledger, Logger, Nerve, NetworkModes, Services, Severity};
+    use ext_rendering::SysRecordRendering;
+    use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, static_data::global_ecs::get_global_ecs_instances};
+    use rendering_text::RendererText;
+
+    // the ledger logs through the Services singleton
+    fn stand_up_services() {
+        static SERVICES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            let null_void: *const () = std::ptr::null();
+            let services: *mut Services = Box::into_raw(Box::new(Services {
+                logger: Box::into_raw(Box::new(Logger::new(Severity::Info))),
+                assets: Box::into_raw(Box::new(AssetPipeline::new(AssetCache::new(10), AssetDatabase::new()))),
+                gpu: Gpu {
+                    device: null_void,
+                    queue: null_void,
+                    capture_texture: null_void,
+                    capture_width: 0,
+                    capture_height: 0,
+                },
+            }));
+            Services::set(services);
+            true
+        });
+        assert!(*SERVICES);
+    }
+
+    fn new_context() -> Context3D {
+        stand_up_services();
+        Context3D::new(std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new())))
+    }
+
+    fn text_form(context: &mut Context3D) -> Form {
+        context
+            .spawner("label")
+            .facet(Transform3D::default())
+            .facet(RendererText::builder().contents("x").build())
+            .spawn()
+    }
+
+    // drawing an enabled label needs the font asset and a gpu, so only the skip path is covered here
+    fn draw_calls_after_one_tick(context: &mut Context3D) -> usize {
+        let network = CurioNetwork::new(vec![CurioNetworkParticipant::new(0, NetworkModes::LocalHost)], 0);
+        let mut ledger = Ledger::new(network.clone());
+        let mut nerve = Nerve::new(network);
+        let mut habits: Vec<_> = get_global_ecs_instances()
+            .into_iter()
+            .filter(|h| h.name() == "rendering_text::habit::habit_update::Instance")
+            .collect();
+        assert_eq!(habits.len(), 1, "text habit not registered");
+        habits[0].did_tick(&mut ledger, context, &mut nerve);
+        ledger.read::<SysRecordRendering>().draw_calls.len()
+    }
+
+    #[test]
+    fn disabled_form_draws_no_text() {
+        let mut context = new_context();
+        let mut form = text_form(&mut context);
+        form.set_enabled(false);
+        assert_eq!(draw_calls_after_one_tick(&mut context), 0);
+    }
+
+    #[test]
+    fn form_under_disabled_parent_draws_no_text() {
+        let mut context = new_context();
+        let mut parent = context.spawner("group").spawn();
+        let child = text_form(&mut context);
+        child.set_parent(Some(parent.clone()));
+        parent.set_enabled(false);
+        assert_eq!(draw_calls_after_one_tick(&mut context), 0);
+    }
+}
