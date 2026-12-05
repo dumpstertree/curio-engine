@@ -1,11 +1,17 @@
-use curio_core::{Services, TextureAsset};
+use curio_core::{Ledger, Services, TextureAsset};
 use std::sync::Arc;
 
 use egui_wgpu::wgpu::{AddressMode, CompareFunction, Device, Extent3d, FilterMode, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
 
-use crate::render_feature_post_processes::{render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline};
+use crate::render_feature_post_processes::{
+    render_feature_post_process_bloom::RenderFeaturePostProcessBloom, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
+};
 
 pub trait RenderFeaturePostProcess {
+    /// Reads this frame's settings from the first seat's ledger; false skips the feature this frame.
+    fn prepare(&mut self, _ledger: Option<&Ledger>) -> bool {
+        true
+    }
     fn render(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, source: PostProcessSource);
 }
 
@@ -41,6 +47,8 @@ impl RenderFeaturePostProcessHelper {
             // RenderFeaturePostProcessKuwahara::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
             RenderFeaturePostProcessOutline::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
             RenderFeaturePostProcessFog::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
+            // last, so its glow also spreads over the fog
+            RenderFeaturePostProcessBloom::new(device.clone(), format, &pp_resource, offscreen_view, (width, height)),
         ];
 
         RenderFeaturePostProcessHelper { pp_resource, features /*depth_texture*/ }
@@ -76,14 +84,19 @@ impl RenderFeaturePostProcessHelper {
         TextureAsset { texture, view, sampler }
     }
 
-    pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView) {
+    pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, ledger: Option<&Ledger>) {
         let mut src = input_view;
         let mut ping = &self.pp_resource.view_a;
         let mut pong = &self.pp_resource.view_b;
         let mut current_source = PostProcessSource::Offscreen;
-        let post_features_len = self.features.len();
+        let mut active: Vec<&mut Box<dyn RenderFeaturePostProcess>> = self
+            .features
+            .iter_mut()
+            .filter_map(|f| if f.prepare(ledger) { Some(f) } else { None })
+            .collect();
+        let post_features_len = active.len();
 
-        for (i, feature) in self.features.iter_mut().enumerate() {
+        for (i, feature) in active.iter_mut().enumerate() {
             let is_last = i == post_features_len - 1;
             let target = if is_last { output_view } else { ping };
 

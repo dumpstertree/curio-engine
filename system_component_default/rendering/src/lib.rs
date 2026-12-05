@@ -14,6 +14,7 @@ mod render_feature_3ds {
 }
 mod render_feature_post_process;
 mod render_feature_post_processes {
+    pub mod render_feature_post_process_bloom;
     pub mod render_feature_post_process_fog;
     pub mod render_feature_post_process_kuwahara;
     pub mod render_feature_post_process_sobel_outline;
@@ -79,7 +80,7 @@ impl PluginCommon for SystemComponentDefaultGraphics {
 
         // post-process offscreen → swapchain
         self.render_feature_pp_helper
-            .draw_post_features(&mut encoder, &self.offscreen_view, &output_view);
+            .draw_post_features(&mut encoder, &self.offscreen_view, &output_view, ledger.first());
 
         // UI overlay: taffy-resolved boxes over the finished frame
         self.ui_overlay_pass
