@@ -2,7 +2,7 @@
 mod tests {
     use curio_core::{AssetCommon, FieldState, RecordOverride};
     use ext_rendering::data::material::ShaderDesc;
-    use ext_rendering::{BloomSettings, SysRecordBloom, SysRecordRendering};
+    use ext_rendering::{AmbientOcclusionSettings, BloomSettings, SysRecordAmbientOcclusion, SysRecordBloom, SysRecordRendering};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -93,5 +93,46 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings.intensity, 3.0);
+    }
+
+    // ---------- ambient occlusion record ----------
+
+    #[test]
+    fn ambient_occlusion_starts_off_with_visible_settings() {
+        let record = SysRecordAmbientOcclusion::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings must still shade creases
+        assert_eq!(record.settings, AmbientOcclusionSettings::default());
+        assert!(record.settings.radius > 0.0 && record.settings.intensity > 0.0);
+        assert!(record.settings.bias >= 0.0 && record.settings.bias < record.settings.radius);
+    }
+
+    #[test]
+    fn ambient_occlusion_state_lists_every_setting() {
+        let mut record = SysRecordAmbientOcclusion::default();
+        record.enabled = true;
+        record.settings.radius = 1.5;
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "radius").as_f64(), Some(1.5));
+        assert!(state(&fields, "intensity").is_number());
+        assert!(state(&fields, "bias").is_number());
+    }
+
+    #[test]
+    fn ambient_occlusion_set_state_edits_fields_and_ignores_bad_values() {
+        let mut record = SysRecordAmbientOcclusion::default();
+        record.set_state("enabled", "true");
+        record.set_state("radius", "2");
+        record.set_state("intensity", "0.5");
+        record.set_state("bias", "0.125");
+        assert!(record.enabled);
+        assert_eq!(record.settings, AmbientOcclusionSettings { radius: 2.0, intensity: 0.5, bias: 0.125 });
+
+        record.set_state("radius", "far");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings.radius, 2.0);
     }
 }

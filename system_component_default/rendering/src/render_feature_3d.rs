@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use camera::SysRecordCamera;
-use curio_core::{ASSET_UID_SHADER_UNLIT, Assets, Color, GraphicsMapping, Ledger, Matrix4x4, Quaternion, Services, TextureAsset, Vector2, Vector3};
+use curio_core::{ASSET_UID_SHADER_UNLIT, Assets, Color, GraphicsMapping, Ledger, Matrix4x4, Quaternion, TextureAsset, Vector2, Vector3};
 use egui_wgpu::wgpu::{AddressMode, BindGroup, BindGroupLayout, CompareFunction, Device, Extent3d, FilterMode, RenderPass, RenderPassDepthStencilAttachment, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureViewDescriptor};
 use ext_rendering::{
     DrawCall, Material, Mesh, SysRecordRendering,
@@ -20,8 +20,6 @@ pub struct RenderFeature3DHelper {
     camera_rendering: CameraRenderingComponents,
     features: Vec<Box<dyn RenderFeature3D>>,
     skybox_mesh: Arc<Mesh>,
-    // kept between frames and rebuilt only when the colour target changes size
-    depth: Option<TextureAsset>,
 }
 impl RenderFeature3DHelper {
     pub fn new() -> RenderFeature3DHelper {
@@ -31,13 +29,13 @@ impl RenderFeature3DHelper {
             camera_rendering: CameraRenderingComponents::new(1),
             features: vec![RenderFeatureDrawMesh::new()],
             skybox_mesh: Arc::new(skybox_mesh()),
-            depth: None,
         }
     }
     pub fn set_graphics_mappings(&mut self, graphics_mappings: &[GraphicsMapping]) {
         self.camera_rendering = CameraRenderingComponents::new(graphics_mappings.len());
     }
-    fn create_depth_texture(device: &Device, width: u32, height: u32) -> TextureAsset {
+    /// The 3D pass's depth target; the graphics plugin owns it so ambient occlusion can read it after the pass.
+    pub fn create_depth_texture(device: &Device, width: u32, height: u32) -> TextureAsset {
         let texture = device.create_texture(&TextureDescriptor {
             label: Some("depth_texture"),
             size: Extent3d { width, height, depth_or_array_layers: 1 },
@@ -66,20 +64,7 @@ impl RenderFeature3DHelper {
 
         TextureAsset { texture, view, sampler }
     }
-    pub fn draw_3d_features(&mut self, graphics_mappings: &mut Vec<GraphicsMapping>, ledger: &mut Vec<Ledger>, encoder: &mut egui_wgpu::wgpu::CommandEncoder, target_view: &mut egui_wgpu::wgpu::TextureView, (width, height): (u32, u32), shadow_system: &ShadowSystem) {
-        let s = Services::get();
-        // generate a render pass for this instance
-        // let depth = s.gpu.depth();
-        let device = s.gpu.device();
-        let depth_fits = self
-            .depth
-            .as_ref()
-            .is_some_and(|d| d.texture.width() == width && d.texture.height() == height);
-        if !depth_fits {
-            self.depth = Some(Self::create_depth_texture(device, width, height));
-        }
-        let depth = self.depth.as_ref().unwrap();
-
+    pub fn draw_3d_features(&mut self, graphics_mappings: &mut Vec<GraphicsMapping>, ledger: &mut Vec<Ledger>, encoder: &mut egui_wgpu::wgpu::CommandEncoder, target_view: &mut egui_wgpu::wgpu::TextureView, depth: &TextureAsset, (width, height): (u32, u32), shadow_system: &ShadowSystem) {
         //
         let state_skybox = ledger[0].read::<SysRecordSkybox>();
         let clear_color = match &state_skybox.skybox {
