@@ -2,7 +2,7 @@ use curio_core::{Ledger, Nerve, NetworkModes};
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
-    traits::{habit::Habit, scope::Scope},
+    traits::{facet_common::FacetCommon, habit::Habit, scope::Scope},
     traits_internal::world_context_common::ContextCommon,
 };
 use habit::habit;
@@ -25,6 +25,10 @@ impl Habit for Instance {
         world.edit::<(&Transform3D, &Light)>(|q| {
             // update records to match cameras in context
             for (_entity, (transform, light)) in q {
+                // guard - not enabled
+                if !light.form().enabled_in_hierachy() {
+                    continue;
+                }
                 state.write::<SysRecordLights>(|x| {
                     let mut l = DrawCallLight::default();
                     l.color = [light.color.as_r_01(), light.color.as_g_01(), light.color.as_b_01()];

@@ -3,7 +3,7 @@ use ext_rendering::{DrawCall, SysRecordRendering};
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
-    traits::{habit::Habit, scope::Scope},
+    traits::{facet_common::FacetCommon, habit::Habit, scope::Scope},
     traits_internal::world_context_common::ContextCommon,
 };
 use habit::habit;
@@ -28,6 +28,9 @@ impl Habit for Instance {
                 for (_, (renderer, transform)) in query {
                     // guard - disabled
                     if !renderer.enabled {
+                        continue;
+                    }
+                    if !renderer.form().enabled_in_hierachy() {
                         continue;
                     }
 
