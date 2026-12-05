@@ -21,12 +21,14 @@ struct InstanceInput {
     @location(6) model_matrix_1: vec4<f32>,
     @location(7) model_matrix_2: vec4<f32>,
     @location(8) model_matrix_3: vec4<f32>,
+    @location(9) tint: vec4<f32>,
 }
 
 // ----------------- Vertex Output -----------------
 struct VSOut {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) tex_coords: vec2<f32>,
+    @location(1) tint: vec4<f32>,
 }
 
 // ----------------- Color Uniform -----------------
@@ -58,6 +60,7 @@ fn vs_main(model: VertexInput, instance: InstanceInput) -> VSOut {
     var out: VSOut;
     out.clip_position = camera.view_proj * world_position;
     out.tex_coords = model.uv0;
+    out.tint = instance.tint;
 
     return out;
 }
@@ -70,7 +73,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    // Simple unlit shading: texture * tint
-    let tinted_color = tex_sample * tint_data.color;
+    // Simple unlit shading: texture * material colour * renderer tint
+    let tinted_color = tex_sample * tint_data.color * in.tint;
     return tinted_color;
 }

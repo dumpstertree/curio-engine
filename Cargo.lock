@@ -3830,6 +3830,7 @@ version = "0.1.0"
 dependencies = [
  "curio_core",
  "egui-wgpu",
+ "ext_rendering",
  "pollster 0.3.0",
  "rendering",
 ]

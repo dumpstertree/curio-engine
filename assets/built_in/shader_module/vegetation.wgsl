@@ -21,6 +21,7 @@ struct InstanceInput {
     @location(6) model_matrix_1: vec4<f32>,
     @location(7) model_matrix_2: vec4<f32>,
     @location(8) model_matrix_3: vec4<f32>,
+    @location(9) tint: vec4<f32>,
 }
 
 // ----------------- Vertex Output -----------------
@@ -30,6 +31,7 @@ struct VSOut {
     @location(1) world_pos: vec3<f32>,
     @location(2) local_height: f32,
     @location(3) ao: f32,
+    @location(4) tint: vec4<f32>,
 }
 
 // ----------------- Color Uniform -----------------
@@ -70,6 +72,7 @@ fn vs_main(model: VertexInput, instance: InstanceInput) -> VSOut {
     out.clip_position = camera.view_proj * world_position;
     out.tex_coords = model.uv0;
     out.world_pos = world_position.xyz;
+    out.tint = instance.tint;
 
     // Tip brightening uses the model-space height
     out.local_height = clamp(model.position.y, 0.0, 1.0);
@@ -88,7 +91,8 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    var color = tex_sample.rgb * tint_data.color.rgb;
+    let tint = tint_data.color * in.tint;
+    var color = tex_sample.rgb * tint.rgb;
 
     // Soft patches of color variation
     color *= mix(0.88, 1.06, world_variation(in.world_pos) + 0.5);
@@ -109,5 +113,5 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     color = pow(color, vec3<f32>(0.92));
     color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
 
-    return vec4<f32>(color, tex_sample.a * tint_data.color.a);
+    return vec4<f32>(color, tex_sample.a * tint.a);
 }

@@ -1,6 +1,6 @@
 use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D};
 use curio_core::{Ledger, Matrix4x4, Services, TextureAsset};
-use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, TextureFormat};
+use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, TextureFormat, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
 use ext_rendering::{Material, Mesh, SysRecordRendering, data::mesh::Vertex};
 use lighting::{LightSystem, SysRecordLights, SysRecordSun};
 use std::{collections::HashMap, sync::Arc};
@@ -9,7 +9,25 @@ pub struct RenderFeatureDrawMesh {
     light_system: Vec<LightSystem>,
     pipeline_cache: HashMap<PipelineCacheKey, RenderPipeline>,
     instance_buffer: Option<Buffer>,
+    tint_buffer: Option<Buffer>,
     instance_buffer_capacity: usize,
+}
+
+// one rgba tint per instance, beside the matrix buffer; the material shaders read it at location 9
+type InstanceTint = [f32; 4];
+
+const INSTANCE_TINT_ATTRIBUTES: [VertexAttribute; 1] = [VertexAttribute {
+    offset: 0,
+    shader_location: 9,
+    format: VertexFormat::Float32x4,
+}];
+
+fn instance_tint_desc() -> VertexBufferLayout<'static> {
+    VertexBufferLayout {
+        array_stride: std::mem::size_of::<InstanceTint>() as BufferAddress,
+        step_mode: VertexStepMode::Instance,
+        attributes: &INSTANCE_TINT_ATTRIBUTES,
+    }
 }
 
 #[derive(Hash, PartialEq, Eq)]
@@ -24,6 +42,7 @@ impl RenderFeatureDrawMesh {
             light_system: Vec::new(),
             pipeline_cache: HashMap::default(),
             instance_buffer: None,
+            tint_buffer: None,
             instance_buffer_capacity: 0,
         });
 
@@ -35,26 +54,29 @@ impl RenderFeatureDrawMesh {
 
         let state_draws = ledger.read::<SysRecordRendering>();
         let mut draw_calls = state_draws.draw_calls.clone();
-        let mut batching: HashMap<(Arc<Mesh>, Arc<Material>), Vec<Matrix4x4>> = HashMap::new();
+        let mut batching: HashMap<(Arc<Mesh>, Arc<Material>), (Vec<Matrix4x4>, Vec<InstanceTint>)> = HashMap::new();
 
         for draw_call in draw_calls.drain(..) {
-            let mesh = draw_call.mesh;
-            let material = draw_call.materials;
-            let mut matrix = draw_call.matrix;
-
-            if let Some(x) = batching.get_mut(&(mesh.clone(), material.clone())) {
-                x.append(&mut matrix);
-            } else {
-                batching.insert((mesh, material), matrix);
-            }
+            let tint = [draw_call.tint.as_r_01(), draw_call.tint.as_g_01(), draw_call.tint.as_b_01(), draw_call.tint.as_a_01()];
+            let (matrices, tints) = batching
+                .entry((draw_call.mesh, draw_call.materials))
+                .or_default();
+            tints.extend(std::iter::repeat_n(tint, draw_call.matrix.len()));
+            matrices.extend(draw_call.matrix);
         }
 
-        let total_instances: usize = batching.values().map(|v| v.len()).sum();
+        let total_instances: usize = batching.values().map(|(matrices, _)| matrices.len()).sum();
 
-        if self.instance_buffer.is_none() || self.instance_buffer_capacity < total_instances {
+        if self.instance_buffer.is_none() || self.tint_buffer.is_none() || self.instance_buffer_capacity < total_instances {
             self.instance_buffer = Some(device.create_buffer(&BufferDescriptor {
                 label: Some("Instance Buffer"),
                 size: (total_instances * std::mem::size_of::<Matrix4x4>()) as u64,
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            self.tint_buffer = Some(device.create_buffer(&BufferDescriptor {
+                label: Some("Instance Tint Buffer"),
+                size: (total_instances * std::mem::size_of::<InstanceTint>()) as u64,
                 usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
@@ -65,10 +87,12 @@ impl RenderFeatureDrawMesh {
         let mut offset = 0;
         let mut batches_with_offsets: Vec<(Arc<Mesh>, Arc<Material>, Vec<Matrix4x4>, usize)> = Vec::new();
 
-        for ((mesh, material), matrix) in &batching {
-            queue.write_buffer(self.instance_buffer.as_ref().unwrap(), (offset * std::mem::size_of::<Matrix4x4>()) as u64, bytemuck::cast_slice(matrix));
-            batches_with_offsets.push((mesh.clone(), material.clone(), matrix.clone(), offset));
-            offset += matrix.len();
+        for ((mesh, material), (matrix, tints)) in batching {
+            queue.write_buffer(self.instance_buffer.as_ref().unwrap(), (offset * std::mem::size_of::<Matrix4x4>()) as u64, bytemuck::cast_slice(&matrix));
+            queue.write_buffer(self.tint_buffer.as_ref().unwrap(), (offset * std::mem::size_of::<InstanceTint>()) as u64, bytemuck::cast_slice(&tints));
+            let len = matrix.len();
+            batches_with_offsets.push((mesh, material, matrix, offset));
+            offset += len;
         }
 
         // Sort by shader_id to minimize set_pipeline calls
@@ -120,10 +144,12 @@ impl RenderFeatureDrawMesh {
 
         let n_buffer = self.instance_buffer.as_ref().unwrap();
         let byte_offset = (instance_offset * std::mem::size_of::<Matrix4x4>()) as u64;
+        let tint_byte_offset = (instance_offset * std::mem::size_of::<InstanceTint>()) as u64;
 
         let buffers = (mesh.get_vertex_buffer_for_device(), mesh.get_index_buffer_for_device());
         render_pass.set_vertex_buffer(0, buffers.0.slice(..));
         render_pass.set_vertex_buffer(1, n_buffer.slice(byte_offset..));
+        render_pass.set_vertex_buffer(2, self.tint_buffer.as_ref().unwrap().slice(tint_byte_offset..));
         render_pass.set_index_buffer(buffers.1.slice(..), egui_wgpu::wgpu::IndexFormat::Uint32);
 
         render_pass.set_bind_group(0, &diffuse_bind_group.0, &[]);
@@ -162,7 +188,7 @@ impl RenderFeatureDrawMesh {
             vertex: egui_wgpu::wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Vertex::desc(), Matrix4x4::desc()],
+                buffers: &[Vertex::desc(), Matrix4x4::desc(), instance_tint_desc()],
                 compilation_options: Default::default(),
             },
             fragment: Some(FragmentState {

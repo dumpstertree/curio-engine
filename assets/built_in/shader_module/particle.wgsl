@@ -21,6 +21,7 @@ struct InstanceInput {
     @location(6) model_matrix_1: vec4<f32>,
     @location(7) model_matrix_2: vec4<f32>,
     @location(8) model_matrix_3: vec4<f32>,
+    @location(9) tint: vec4<f32>,
 }
 
 // ----------------- Vertex Output -----------------
@@ -28,6 +29,7 @@ struct VSOut {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) tex_coords: vec2<f32>,
     @location(1) fade: f32,
+    @location(2) tint: vec4<f32>,
 }
 
 // ----------------- Color Uniform -----------------
@@ -59,6 +61,7 @@ fn vs_main(model: VertexInput, instance: InstanceInput) -> VSOut {
     var out: VSOut;
     out.clip_position = camera.view_proj * world_position;
     out.tex_coords = model.uv0;
+    out.tint = instance.tint;
 
     // Vertex color red channel can fade a particle in/out
     out.fade = clamp(model.color.r, 0.0, 1.0);
@@ -79,10 +82,11 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 
     let tex_sample = textureSample(t_diffuse, s_diffuse, in.tex_coords);
 
-    var color = tint_data.color.rgb * tex_sample.rgb;
+    let tint = tint_data.color * in.tint;
+    var color = tint.rgb * tex_sample.rgb;
     color += vec3<f32>(glow * 0.35);
 
-    let alpha = shape * tint_data.color.a * tex_sample.a * in.fade;
+    let alpha = shape * tint.a * tex_sample.a * in.fade;
     if (alpha < 0.01) {
         discard;
     }
