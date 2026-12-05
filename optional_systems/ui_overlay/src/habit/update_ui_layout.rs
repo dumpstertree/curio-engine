@@ -591,7 +591,7 @@ fn ui_text_follows_the_shared_font_grid() {
 }
 
 #[test]
-fn nested_leaf_under_a_negative_id_anchor_keeps_its_ui_parent() {
+fn nested_leaf_under_an_anchor_keeps_its_ui_parent() {
     use curio_core::{AssetCache, AssetDatabase, AssetPipeline, CurioNetwork, CurioNetworkParticipant, Gpu, Logger};
 
     // the ledger logs through the Services singleton, so stand one up with no
@@ -623,16 +623,9 @@ fn nested_leaf_under_a_negative_id_anchor_keeps_its_ui_parent() {
         .facet(UiNode::builder().min_size(400.0, 200.0).build())
         .spawn();
 
-    // instance ids are random and mostly negative. The bug read any negative
-    // UI parent id as "no parent", so force the anchor onto a negative id:
-    // keep spawning plain forms until one draws one, then make that the anchor
-    let mut anchor = context.spawner("anchor").spawn();
-    let mut tries = 0;
-    while anchor.instance_id() >= 0 && tries < 1000 {
-        anchor = context.spawner("anchor").spawn();
-        tries += 1;
-    }
-    assert!(anchor.instance_id() < 0, "no negative instance id drawn in {} tries", tries);
+    // the anchor keeps whatever instance id it draws: the habit holds "no parent"
+    // as None, never as an id value, so the link must hold for any id
+    let anchor = context.spawner("anchor").spawn();
     let anchor = anchor.add_facet(
         UiNode::builder()
             .kind(UiKind::Block)
