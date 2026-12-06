@@ -20,6 +20,7 @@ members = [
     "system_component_default/rendering_tests",
     "system_component_default/rendering_macros/macro_render_feature_driver",
     "system_component_default/time",
+    "system_component_default/time_tests",
     "system_component_default/physics",
     "system_component_default/networking",
     # "system_component_default/animation",

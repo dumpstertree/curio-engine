@@ -30,6 +30,9 @@ fn main() {
         default_hook(info);
     }));
 
+    // one tick per scenario step, whatever the wall clock does; set before the game plugin builds its time plugin
+    std::env::set_var(time::FIXED_STEP_ENV, "1");
+
     // scenario path from argv, default `scenario.yaml` in the working dir
     let path = std::env::args()
         .skip(1)
