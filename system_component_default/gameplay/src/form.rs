@@ -333,6 +333,12 @@ impl FormBuilder3D {
             add_facet(&form);
         }
 
+        let mut form = form;
+        form.set_enabled(self.enabled);
+        for child in self.children {
+            child.set_parent(Some(form.clone()));
+        }
+
         // return our new form
         form
     }

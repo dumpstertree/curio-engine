@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use gameplay::context_3d::Context3D;
     use gameplay::form::Form;
     use gameplay::form_ref::FormRef;
     use hecs::World;
@@ -49,5 +50,27 @@ mod tests {
         FormRef::set_parent(child.clone(), Some(parent));
 
         assert!(child.enabled_in_hierachy());
+    }
+
+    #[test]
+    fn spawner_applies_enabled_and_children() {
+        let world = Rc::new(RefCell::new(World::new()));
+        let mut ctx = Context3D::new(world);
+        let kid = ctx.spawner("kid").spawn();
+        let parent = ctx.spawner("p").enabled(false).child(kid.clone()).spawn();
+
+        assert!(!parent.enabled());
+        assert!(parent.children() == vec![kid.clone()]);
+        assert!(kid.parent() == Some(parent));
+    }
+
+    #[test]
+    fn spawner_defaults_to_enabled_without_children() {
+        let world = Rc::new(RefCell::new(World::new()));
+        let mut ctx = Context3D::new(world);
+        let form = ctx.spawner("solo").spawn();
+
+        assert!(form.enabled());
+        assert!(form.children().is_empty());
     }
 }
