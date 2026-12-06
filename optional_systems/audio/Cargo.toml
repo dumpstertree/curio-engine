@@ -1,0 +1,16 @@
+[package]
+name = "ext_audio"
+version = "0.1.0"
+edition = "2024"
+
+
+[dependencies]
+habit = { workspace = true }
+facet = { workspace = true }
+gameplay = { workspace = true }
+curio_core = { workspace = true }
+record = { workspace = true }
+camera = { workspace = true }
+serde = { version = "1.0.104", features = ["derive"] }
+serde_yaml = "0.9.34"
+ctor = "0.8.0"

@@ -1,0 +1,12 @@
+[package]
+name = "audio"
+version = "0.1.0"
+edition = "2024"
+
+
+[dependencies]
+curio_core = { workspace = true }
+ext_audio = { workspace = true }
+kira = { version = "0.12.6", default-features = false, features = ["cpal", "mp3", "ogg", "vorbis", "flac", "wav", "pcm"] }
+mint = "0.5.9"
+time = { workspace = true }

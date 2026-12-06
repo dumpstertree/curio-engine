@@ -1,4 +1,5 @@
 pub mod animators;
+pub mod audio;
 pub mod camera;
 pub mod collision;
 pub mod impulse;
