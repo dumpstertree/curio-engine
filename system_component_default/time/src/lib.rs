@@ -4,6 +4,7 @@ use curio_core::Commands;
 use curio_core::Ledger;
 use curio_core::Nerve;
 use curio_core::PluginCommon;
+use curio_core::Services;
 // use curio_core::built_in::record::sys_record_time::SysRecordTime;
 
 pub use sys_record_time::ExtensionsLedger;
@@ -47,7 +48,10 @@ impl PluginCommon for SystemComponentDefaultTime {
         for ledger in ledger {
             // let state_debug = ledger.read::<SysRecordDebug>();
 
-            let cur_time = self.instant.elapsed().as_secs_f64();
+            let cur_time = match fixed_delta_time() {
+                Some(dt) => ledger.read::<SysRecordTime>().unscaled_time + dt,
+                None => self.instant.elapsed().as_secs_f64(),
+            };
 
             let fps = 1.0 / (cur_time - ledger.read::<SysRecordTime>().unscaled_time);
             self.fps_average.push(fps);
@@ -81,6 +85,11 @@ impl PluginCommon for SystemComponentDefaultTime {
     }
 
     fn update(&mut self, ledger: &mut Vec<Ledger>, _: &mut Vec<Nerve>) -> Vec<Commands> {
+        // fixed step: every update is exactly one tick of game time
+        if fixed_delta_time().is_some() {
+            return vec![Commands::Tick];
+        }
+
         // get state
         let state_time = ledger[0].read::<SysRecordTime>();
 
@@ -100,4 +109,10 @@ impl PluginCommon for SystemComponentDefaultTime {
         // defualt
         return vec![];
     }
+}
+
+/// The host's fixed step in seconds, if it asked for one through Services.
+fn fixed_delta_time() -> Option<f64> {
+    let dt = Services::try_get()?.fixed_delta_time;
+    if dt > 0.0 { Some(dt) } else { None }
 }

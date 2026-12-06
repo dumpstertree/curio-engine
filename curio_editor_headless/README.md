@@ -49,8 +49,8 @@ capture_width: 640            # screenshot texture size (defaults 640x360)
 capture_height: 360
 capture_frames: [30, 60, 120] # frames to render + save as PNG
 profile_path: out/profile.json # CPU profile of the run (omitted = none)
-time_target_frame_rate: 30.0  # SysRecordTime startup injection (see todo.md
-                              # for the dlopen-mode limitation)
+time_target_frame_rate: 30.0  # each step advances game time by exactly
+                              # 1/rate s (omitted = 60)
 events:
   - frame: 10
     button: MousePrimary      # any ButtonCode variant name
@@ -152,6 +152,8 @@ A game plugin that dies mid-run doesn't leave bare panic noise:
   `HEADLESS: time injection skipped … (see todo.md)`. Item 1 in
   [todo.md](./todo.md) is the small core change that makes arbitrary
   record seeding work for every game.
-- **No timing/replay determinism yet** — delayed Nerve impulses fire on
-  wall time and `Random` is unseeded today; todo.md items 2/5 give the
-  core changes that make scenario replays bit-reproducible.
+- **Game time is a fixed step**: the runner sets `Services::fixed_delta_time`
+  to `1/time_target_frame_rate` (default 1/60), so the time plugin's dt and
+  `scaled_time` at frame N are the same on every run. Not yet reproducible:
+  delayed Nerve impulses fire on wall time and `Random` is unseeded today;
+  todo.md items 2/5 give the core changes that make scenario replays bit-reproducible.

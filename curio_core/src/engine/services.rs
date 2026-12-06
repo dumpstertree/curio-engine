@@ -13,6 +13,8 @@ pub struct Services {
     pub logger: *mut Logger,
     pub assets: *mut AssetPipeline,
     pub gpu: Gpu,
+    /// Seconds each tick advances game time by; 0 means wall-clock time. Hosts that need reproducible frames (headless) set it.
+    pub fixed_delta_time: f64,
 }
 impl Services {
     pub fn set(ptr: *const Services) {
@@ -22,6 +24,15 @@ impl Services {
         let ptr = SERVICES.load(Ordering::SeqCst);
         assert!(!ptr.is_null(), "EngineServices not initialised — was curio_init called?");
         unsafe { &*ptr }
+    }
+    /// Like `get`, but `None` before the host has set Services.
+    pub fn try_get() -> Option<&'static Services> {
+        let ptr = SERVICES.load(Ordering::SeqCst);
+        if ptr.is_null() {
+            None
+        } else {
+            Some(unsafe { &*ptr })
+        }
     }
 }
 impl Services {

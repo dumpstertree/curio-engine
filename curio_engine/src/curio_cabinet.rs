@@ -269,6 +269,7 @@ impl ApplicationHandler for CabinetWindowOwner {
                 capture_width: config.width,
                 capture_height: config.height,
             },
+            fixed_delta_time: 0.0,
         }));
 
         // get a raw pointer to the Boxed services — stable as long as the Box

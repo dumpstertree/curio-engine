@@ -23,6 +23,7 @@ pub fn ensure_services() {
                 capture_width: 0,
                 capture_height: 0,
             },
+            fixed_delta_time: 0.0,
         }));
         Services::set(services);
         true
@@ -53,5 +54,13 @@ mod tests {
                 .any(|entry| entry.1.contains("services initialised")),
             "Curio::log must buffer into the shared Logger",
         );
+    }
+
+    #[test]
+    fn try_get_returns_the_set_services() {
+        ensure_services();
+        let services = Services::try_get().expect("try_get must see Services once set");
+        assert!(std::ptr::eq(services, Services::get()));
+        assert_eq!(services.fixed_delta_time, 0.0);
     }
 }

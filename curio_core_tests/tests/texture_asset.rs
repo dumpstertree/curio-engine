@@ -23,6 +23,7 @@ fn stand_up_services() -> bool {
                 capture_width: 1,
                 capture_height: 1,
             },
+            fixed_delta_time: 0.0,
         }));
         Services::set(services);
         true
