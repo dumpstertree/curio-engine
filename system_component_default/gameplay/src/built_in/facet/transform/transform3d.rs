@@ -47,7 +47,7 @@ impl Default for Transform3D {
             position: Vector3::zero(),
             rotation: Quaternion::from_look_rotation(Vector3::forward(), Vector3::up()),
             scale: Vector3::one(),
-            ws_matrix: Matrix4x4::default(),
+            ws_matrix: Matrix4x4::new(Vector3::zero(), Quaternion::identity(), Vector3::one()),
             owner: None,
         }
     }
@@ -113,14 +113,26 @@ pub fn update_transform3d(world: &mut Context3D) {
         let form = transform.form();
         let matrix = transform.get_matrix();
 
-        // if we are at root store it as a starting point
-        if form.parent().is_none() {
-            root_transforms.push(form.clone());
-        }
-
         // insert into stored data
         all_local_matrix.insert(form, matrix);
     }
+
+    // a root is a transform with no transformed ancestor; ancestors without a Transform3D count as identity
+    for form in all_local_matrix.keys() {
+        let mut ancestor = form.parent();
+        let mut is_root = true;
+        while let Some(cur) = ancestor {
+            if all_local_matrix.contains_key(&cur) {
+                is_root = false;
+                break;
+            }
+            ancestor = cur.parent();
+        }
+        if is_root {
+            root_transforms.push(form.clone());
+        }
+    }
+
     // iterate over each transform in root recursively going deeper
     for form in root_transforms {
         // get matrix for this entry
@@ -137,10 +149,11 @@ pub fn update_transform3d(world: &mut Context3D) {
 
         // while there are children still in the queue
         while let Some((cur_form, parent_ws)) = child_queue.pop_front() {
-            // calculate this matrix
-            let matrix_parent = parent_ws;
-            let matrix_self = all_local_matrix[&cur_form];
-            let ws_matrix = Matrix4x4::multiply(&matrix_parent, &matrix_self);
+            // a child without a Transform3D passes its parent's matrix through to its own children
+            let ws_matrix = match all_local_matrix.get(&cur_form) {
+                Some(matrix_self) => Matrix4x4::multiply(&parent_ws, matrix_self),
+                None => parent_ws,
+            };
 
             // add all children to the queue
             let children = cur_form.children();
@@ -149,7 +162,9 @@ pub fn update_transform3d(world: &mut Context3D) {
             }
 
             // add this to the output
-            output.insert(cur_form, ws_matrix);
+            if all_local_matrix.contains_key(&cur_form) {
+                output.insert(cur_form, ws_matrix);
+            }
         }
     }
 
