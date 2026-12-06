@@ -1,0 +1,3 @@
+pub use system_component_default_particles::SystemComponentDefaultParticles;
+
+mod system_component_default_particles;

@@ -52,6 +52,7 @@ pub fn curio() -> Curio {
         .plugin(SystemComponentDefaultInput::new())
         .plugin(SystemComponentDefaultNetworking::new())
         .plugin(SystemComponentDefaultAudio::new())
+        .plugin(SystemComponentDefaultParticles::new())
         // gameplay is generic over your game events (stimulants) and ui events
         .plugin(SystemComponentDefaultGameplay::<MyStimulant, MyUIEvent>::new())
         // game modes dictate the number of game instances running, their privilege levels
@@ -343,6 +344,64 @@ clips:
 For sound that belongs to an object, add an `AudioSource` facet (`AudioSource::builder().group(FOOTSTEPS).looping(true).play_on_spawn(true).build()`, or `clip`, `group`, `play_on_spawn`, `looping`, `spatial`, `volume`, `pitch`, `min_distance`, `max_distance` and `bus` in a composition). It plays from the Form's position and pauses while the Form is disabled. 3D sounds are heard from an `AudioListener` facet, or from the camera if there is none.
 
 Only peer instances make sound. Hosts never do, so a listen server does not play every sound twice. Audio is never sent over the network: to have every player hear something, send a stimulant and play it on each peer.
+
+### Particle Effects
+
+Add `SystemComponentDefaultParticles::new()` (crate `particles`) to your Curio and use the `ext_particles` crate in your gameplay. An effect is a `.particles` file, registered in `asset.manifest` like any other asset. The graphics plugin draws the particles after the opaque meshes: they are hidden behind nearer meshes, alpha particles are sorted far to near, and additive ones add light.
+
+Play, pause and stop through the ledger, just like audio. `play` returns a `ParticleHandle`:
+
+```rust
+use ext_particles::{Effect, ExtensionsLedger, ParticleState};
+
+let smoke = ledger.particles().play(Effect::asset(SMOKE).at(position));            // at a point
+let flame = ledger.particles().play(Effect::asset(FLAME).looping(true).follow(&form)); // moves and turns with the Form
+ledger.particles().burst(flame, 20);           // extra particles right now
+ledger.particles().set_tint(flame, Color::blue());
+ledger.particles().pause(smoke);               // freezes the particles where they are
+ledger.particles().resume(smoke);
+ledger.particles().stop(flame);                // stops emitting; live particles play out
+ledger.particles().clear(smoke);               // removes everything at once
+if ledger.particles().state(smoke) == ParticleState::Finished { /* done */ }
+ledger.particles().set_max_particles(5000);    // the cap across every effect (default 10,000)
+```
+
+`Effect` also takes `rotation`, `rate_scale`, `scale` (size, speed and shape) and `seed`. Without a seed the random sequence comes from the handle, so a run plays out the same every time.
+
+Every field of a `.particles` file is optional. Ranges are `[min, max]`, rolled per particle; angles are in degrees:
+
+```yaml
+duration: 2              # seconds per cycle
+looping: true
+prewarm: true            # a looping effect starts as if it had run one cycle
+rate: 40                 # particles per second
+bursts: [{time: 0, count: 20}]
+max_particles: 500
+space: world             # world: particles stay behind as it moves | local: they move with it
+shape: {type: cone, angle: 20, radius: 0.2}   # point | sphere {radius} | box {size: [x, y, z]} | cone {angle, radius}
+lifetime: [0.8, 1.2]
+speed: [2, 3]
+size: [0.2, 0.4]
+rotation: [0, 360]
+spin: [-90, 90]          # degrees per second
+gravity: [0, 1, 0]
+drag: 0.5                # fraction of velocity lost per second
+color:                   # rgba over life (t 0 at birth, 1 at death)
+  - {t: 0, color: [1, 0.8, 0.3, 1]}
+  - {t: 1, color: [1, 0.1, 0, 0]}
+size_over_life: [{t: 0, value: 0.5}, {t: 1, value: 1.5}]
+texture: 1301            # no texture draws a soft round dot
+blend: additive          # alpha | additive
+billboard: camera        # camera | velocity (stretched along travel, see stretch) | flat (lies in the XZ plane)
+stretch: 0.1
+sheet: {columns: 4, rows: 4, fps: 0, random_start: false}   # flipbook; fps 0 spans each particle's life
+```
+
+A file that fails to parse logs an error and emits nothing.
+
+For effects that belong to an object, add a `ParticleEmitter` facet (`ParticleEmitter::builder().effect(FLAME).play_on_spawn(true).build()`, or `effect`, `play_on_spawn`, `looping`, `follow` and `scale` in a composition). It follows its Form unless `follow` is false, and has `play`, `pause`, `resume`, `stop` and `clear`. Disabling the Form clears the effect; enabling it again restarts it.
+
+Particles are simulated on the CPU on each machine and never sent over the network: to have every player see something, send a stimulant and play it on each peer. Hosts run each effect's clock without particles, so one-shot effects still finish and report their state.
 
 ### Compositions (prefabs)
 

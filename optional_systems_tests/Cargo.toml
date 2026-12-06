@@ -20,6 +20,7 @@ rendering_text = { workspace = true }
 skybox = { workspace = true }
 tween = { workspace = true }
 ext_audio = { workspace = true }
+ext_particles = { workspace = true }
 time = { workspace = true }
 hecs = "0.10.5" # same pin as gameplay; the tween habit tests build a world
 serde_json = "1"
