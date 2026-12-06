@@ -83,10 +83,21 @@ mod tests {
         let q = Quaternion::from_euler(original);
         let result = q.to_euler();
 
-        // to_euler() returns pitch,yaw,roll ordering
-        assert!(approx_eq(result.x, original.y));
-        assert!(approx_eq(result.y, original.z));
-        assert!(approx_eq(result.z, original.x));
+        assert!(approx_eq(result.x, original.x));
+        assert!(approx_eq(result.y, original.y));
+        assert!(approx_eq(result.z, original.z));
+    }
+
+    #[test]
+    fn from_euler_of_to_euler_rotates_vectors_the_same() {
+        for original in [Vector3::new(30.0, 0.0, 0.0), Vector3::new(0.0, 30.0, 0.0), Vector3::new(0.0, 0.0, 30.0), Vector3::new(-20.0, 35.0, 110.0)] {
+            let q = Quaternion::from_euler(original);
+            let back = Quaternion::from_euler(q.to_euler());
+
+            for v in [Vector3::up(), Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0)] {
+                assert_vec3_eq(back * v, q * v);
+            }
+        }
     }
 
     // =========================================================

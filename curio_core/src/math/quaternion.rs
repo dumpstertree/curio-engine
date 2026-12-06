@@ -194,7 +194,7 @@ impl Quaternion {
 }
 
 impl Quaternion {
-    /// Returns a new instance of Vector3 with the Quaternion converted to euler angles
+    /// Returns the Quaternion as euler angles in degrees, in the order `from_euler` takes them: (x roll, y pitch, z yaw)
     pub fn to_euler(&self) -> Vector3 {
         let sinr_cosp = 2.0 * (self.w * self.x + self.y * self.z);
         let cosr_cosp = 1.0 - 2.0 * (self.x * self.x + self.y * self.y);
@@ -212,7 +212,7 @@ impl Quaternion {
         let cosy_cosp = 1.0 - 2.0 * (self.y * self.y + self.z * self.z);
         let yaw = siny_cosp.atan2(cosy_cosp);
 
-        Vector3::new(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees())
+        Vector3::new(roll.to_degrees(), pitch.to_degrees(), yaw.to_degrees())
     }
 }
 // whole num mult
