@@ -9,7 +9,11 @@ use ext_rendering::{
 };
 use skybox::{SkyboxTypes, SysRecordSkybox};
 
-use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3ds::render_feature_draw_mesh::RenderFeatureDrawMesh, shadow_system::ShadowSystem};
+use crate::{
+    camera_rendering_components::CameraRenderingComponents,
+    render_feature_3ds::{render_feature_draw_mesh::RenderFeatureDrawMesh, render_feature_draw_particles::RenderFeatureDrawParticles},
+    shadow_system::ShadowSystem,
+};
 
 pub trait RenderFeature3D {
     fn render(&mut self, ledger: &mut Ledger, render_pass: &mut RenderPass, camera: &CameraRenderingComponents, camera_index: usize, shadow_system_bind_group_layout: &BindGroupLayout, shadow_system_bind_group: &BindGroup);
@@ -27,7 +31,7 @@ impl RenderFeature3DHelper {
 
         RenderFeature3DHelper {
             camera_rendering: CameraRenderingComponents::new(1),
-            features: vec![RenderFeatureDrawMesh::new()],
+            features: vec![RenderFeatureDrawMesh::new(), RenderFeatureDrawParticles::new()],
             skybox_mesh: Arc::new(skybox_mesh()),
         }
     }

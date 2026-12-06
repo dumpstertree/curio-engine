@@ -9,8 +9,10 @@ mod render_feature_2ds {
 }
 mod render_feature_3d;
 mod render_feature_3ds {
+    pub mod particle_gpu_instance;
     pub mod render_feature_draw_gizmos;
     pub mod render_feature_draw_mesh;
+    pub mod render_feature_draw_particles;
 }
 mod render_feature_post_process;
 mod render_feature_post_processes {

@@ -12,3 +12,4 @@ rendering = { workspace = true }
 egui-wgpu = { version = "0.31.1" }
 pollster = "0.3"
 ext_rendering = { workspace = true }
+ext_particles = { workspace = true }

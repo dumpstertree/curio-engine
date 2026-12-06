@@ -1511,6 +1511,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ext_particles"
+version = "0.1.0"
+dependencies = [
+ "ctor",
+ "curio_core",
+ "facet",
+ "gameplay",
+ "habit",
+ "record",
+ "serde",
+ "serde_yaml",
+]
+
+[[package]]
 name = "ext_rendering"
 version = "0.1.0"
 dependencies = [
@@ -3468,6 +3482,7 @@ dependencies = [
  "collision",
  "curio_core",
  "ext_audio",
+ "ext_particles",
  "ext_rendering",
  "gameplay",
  "hecs",
@@ -3583,6 +3598,25 @@ dependencies = [
  "slab",
  "spade",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "particles"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "ext_particles",
+ "time 0.1.0",
+]
+
+[[package]]
+name = "particles_tests"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "ext_particles",
+ "particles",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -4039,6 +4073,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "ext_particles",
  "ext_rendering",
  "lighting",
  "skybox",
@@ -4052,6 +4087,7 @@ version = "0.1.0"
 dependencies = [
  "curio_core",
  "egui-wgpu",
+ "ext_particles",
  "ext_rendering",
  "pollster 0.3.0",
  "rendering",

@@ -1,0 +1,11 @@
+[package]
+name = "particles_tests"
+version = "0.1.0"
+edition = "2024"
+
+
+[dependencies]
+particles = { workspace = true }
+ext_particles = { workspace = true }
+curio_core = { workspace = true }
+time = { workspace = true }
