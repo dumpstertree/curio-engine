@@ -36,6 +36,7 @@ pub fn setup() -> MutexGuard<'static, ()> {
                 capture_width: 0,
                 capture_height: 0,
             },
+            fixed_delta_time: 0.0,
         }));
         Services::set(services);
         let listing = |name: &str, uid: i16, yaml: &str| Assets::append_listing(name.to_string(), uid, AssetDatabaseListing::Embedded(yaml.as_bytes().to_vec()));

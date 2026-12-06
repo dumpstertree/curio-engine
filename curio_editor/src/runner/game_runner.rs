@@ -267,6 +267,7 @@ impl GameRunner {
                 capture_width: CAPTURE_WIDTH,
                 capture_height: CAPTURE_HEIGHT,
             },
+            fixed_delta_time: 0.0,
         }));
 
         // only the game's own copy of curio_core gets this Services (through curio_init); the

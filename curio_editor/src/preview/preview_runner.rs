@@ -47,6 +47,7 @@ impl PreviewRunner {
                 capture_width: 1,
                 capture_height: 1,
             },
+            fixed_delta_time: 0.0,
         });
         Services::set(services.as_ref() as *const Services);
         let readback = ReadbackBuffers::new_for_slot(device.clone(), 1, 1, &PREVIEW_FRAME);

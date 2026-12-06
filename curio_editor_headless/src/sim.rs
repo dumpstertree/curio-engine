@@ -42,6 +42,9 @@ use pollster::FutureExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{collections::HashMap, path::Path, ptr, sync::Arc};
 
+/// Frame rate a scenario's fixed step uses when it sets no `time_target_frame_rate`.
+pub const DEFAULT_FRAME_RATE: f32 = 60.0;
+
 // ── Readback geometry (capture.rs utility, same padding rule) ───────────────
 
 pub fn align_to(value: u32, alignment: u32) -> u32 {
@@ -163,6 +166,12 @@ impl Simulation {
             println!("HEADLESS: steps missing in scenario");
             return 2;
         }
+        if let Some(rate) = self.scenario.time_target_frame_rate {
+            if !(rate > 0.0 && rate.is_finite()) {
+                println!("HEADLESS: time_target_frame_rate must be a positive number");
+                return 2;
+            }
+        }
 
         // ── project ───────────────────────────────────────────────────────
         let Ok(project) = catch_unwind(AssertUnwindSafe(|| Project::load_local())) else {
@@ -191,6 +200,12 @@ impl Simulation {
                 capture_width: width,
                 capture_height: height,
             },
+            // a fixed step makes frame N the same game time on every run and machine
+            fixed_delta_time: 1.0
+                / self
+                    .scenario
+                    .time_target_frame_rate
+                    .unwrap_or(DEFAULT_FRAME_RATE) as f64,
         }));
 
         let services_ptr: *const Services = self.services.as_deref().unwrap();

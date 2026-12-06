@@ -608,6 +608,7 @@ fn nested_leaf_under_an_anchor_keeps_its_ui_parent() {
                 capture_width: 0,
                 capture_height: 0,
             },
+            fixed_delta_time: 0.0,
         }));
         Services::set(services);
         true

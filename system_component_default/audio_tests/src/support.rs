@@ -30,6 +30,7 @@ pub fn setup() -> MutexGuard<'static, ()> {
                 capture_width: 0,
                 capture_height: 0,
             },
+            fixed_delta_time: 0.0,
         }));
         Services::set(services);
         Assets::append_listing("short.wav".to_string(), CLIP_SHORT, AssetDatabaseListing::Embedded(wav(0.2)));

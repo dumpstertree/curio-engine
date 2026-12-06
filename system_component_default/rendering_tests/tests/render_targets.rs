@@ -44,6 +44,7 @@ fn stand_up_services(device: &'static Device, queue: &'static Queue, (width, hei
             capture_width: width,
             capture_height: height,
         },
+        fixed_delta_time: 0.0,
     }));
     Services::set(services);
     services

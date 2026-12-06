@@ -12,8 +12,8 @@
 //! capture_frames: [30, 60, 120]
 //! profile_path: out/profile.json  # CPU profile of the last step plus the
 //!                                  # per-frame mean over the run (unset = off)
-//! time_target_frame_rate: 30.0   # SysRecordTime injection (see todo.md for
-//!                                # its dlopen-mode limitations)
+//! time_target_frame_rate: 30.0   # each step advances game time by exactly
+//!                                # 1/rate seconds (unset = 60)
 //! events:
 //!   - frame: 10
 //!     button: MousePrimary   # any ButtonCode variant name
