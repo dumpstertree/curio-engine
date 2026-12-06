@@ -18,7 +18,6 @@ const FOG_NEAR: f32          = 15.0;  // start applying fog
 const FOG_FAR: f32           = 100.0; // fully fogged
 const CAMERA_NEAR: f32       = 0.1;  // must match your camera near
 const CAMERA_FAR: f32        = 512.0; // must match your camera far
-const DEPTH_EPSILON: f32     = 0.999; // threshold for "no object" (far plane)
 
 // --- Vertex output ---
 struct VSOut {
@@ -48,8 +47,8 @@ fn vs_fullscreen(@builtin(vertex_index) i: u32) -> VSOut {
 
 // --- Linearize depth ---
 fn linearizeDepth(depth: f32, near: f32, far: f32) -> f32 {
-    let z_ndc: f32 = depth * 2.0 - 1.0;
-    return (2.0 * near * far) / (far + near - z_ndc * (far - near));
+    // wgpu depth is already 0..1 (OPENGL_TO_WGPU_MATRIX), not -1..1
+    return near * far / (far - depth * (far - near));
 }
 
 // --- Fragment shader: apply fog only if object exists ---
@@ -63,10 +62,10 @@ fn fs_fullscreen(in: VSOut) -> @location(0) vec4<f32> {
     let coord: vec2<i32> = vec2<i32>(i32(in.uv.x * f32(dims_u.x)), i32(in.uv.y * f32(dims_u.y)));
     let depthRaw: f32 = textureLoad(myDepthTex, clamp(coord, vec2<i32>(0,0), vec2<i32>(i32(dims_u.x)-1, i32(dims_u.y)-1)), 0);
 
-    // skip fog if depth is at far plane (no geometry)
-    // if (depthRaw >= DEPTH_EPSILON) {
-    //     return color;
-    // }
+    // cleared depth: no geometry (sky or skybox), left unfogged
+    if (depthRaw >= 1.0) {
+        return color;
+    }
 
     // linearize depth
     let linearDepth: f32 = linearizeDepth(depthRaw, CAMERA_NEAR, CAMERA_FAR);

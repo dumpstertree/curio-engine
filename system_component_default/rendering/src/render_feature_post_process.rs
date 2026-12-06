@@ -1,7 +1,7 @@
-use curio_core::{Ledger, Services, TextureAsset};
+use curio_core::{Ledger, Services};
 use std::sync::Arc;
 
-use egui_wgpu::wgpu::{AddressMode, CompareFunction, Device, Extent3d, FilterMode, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
+use egui_wgpu::wgpu::{Device, Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
 
 use crate::render_feature_post_processes::{
     render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_bloom::RenderFeaturePostProcessBloom, render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_fog::RenderFeaturePostProcessFog,
@@ -26,8 +26,6 @@ pub enum PostProcessSource {
 pub struct RenderFeaturePostProcessHelper {
     pp_resource: PostProcessResources,
     features: Vec<Box<dyn RenderFeaturePostProcess>>,
-    // Owned depth texture — written by 3D pass, read by post-process features
-    // pub depth_texture: TextureAsset,
 }
 
 impl RenderFeaturePostProcessHelper {
@@ -38,55 +36,21 @@ impl RenderFeaturePostProcessHelper {
 
         let format = TextureFormat::Rgba8UnormSrgb; // TextureFormat added to GpuHandle
 
-        // Generate depth texture locally — no longer pulled from services
-        let depth_texture = Self::create_depth_texture(&device, width, height);
-        let depth_view = &depth_texture.view;
-
         let pp_resource = PostProcessResources::new(device.clone(), width, height, format);
 
         let features: Vec<Box<dyn RenderFeaturePostProcess>> = vec![
             // first, so the outline and fog draw over the darkened frame rather than being darkened
             RenderFeaturePostProcessAmbientOcclusion::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view, (width, height)),
-            // RenderFeaturePostProcessKuwahara::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
-            RenderFeaturePostProcessOutline::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
-            RenderFeaturePostProcessFog::new(device.clone(), format, &pp_resource, depth_view, offscreen_view),
+            // RenderFeaturePostProcessKuwahara::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view),
+            RenderFeaturePostProcessOutline::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view),
+            RenderFeaturePostProcessFog::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view),
             // last, so its glow also spreads over the fog
             RenderFeaturePostProcessBloom::new(device.clone(), format, &pp_resource, offscreen_view, (width, height)),
             // after every effect that adds light, so the grade sees the whole frame
             RenderFeaturePostProcessColor::new(device.clone(), format, &pp_resource, offscreen_view),
         ];
 
-        RenderFeaturePostProcessHelper { pp_resource, features /*depth_texture*/ }
-    }
-
-    fn create_depth_texture(device: &Device, width: u32, height: u32) -> TextureAsset {
-        let texture = device.create_texture(&TextureDescriptor {
-            label: Some("depth_texture"),
-            size: Extent3d { width, height, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format: TextureAsset::DEPTH_FORMAT,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-
-        let view = texture.create_view(&TextureViewDescriptor::default());
-
-        let sampler = device.create_sampler(&SamplerDescriptor {
-            address_mode_u: AddressMode::ClampToEdge,
-            address_mode_v: AddressMode::ClampToEdge,
-            address_mode_w: AddressMode::ClampToEdge,
-            mag_filter: FilterMode::Linear,
-            min_filter: FilterMode::Linear,
-            mipmap_filter: FilterMode::Nearest,
-            compare: Some(CompareFunction::LessEqual),
-            lod_min_clamp: 0.0,
-            lod_max_clamp: 100.0,
-            ..Default::default()
-        });
-
-        TextureAsset { texture, view, sampler }
+        RenderFeaturePostProcessHelper { pp_resource, features }
     }
 
     pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, ledger: Option<&Ledger>) {

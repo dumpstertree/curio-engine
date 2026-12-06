@@ -19,7 +19,7 @@ const EDGE_THRESHOLD: f32          = 0.25;   // discard below this combined stre
 const DEPTH_EDGE_SCALE: f32        = 25.0;   // scales depth-edge visibility
 const DEPTH_THRESHOLD: f32         = 0.1;    // min linear depth diff considered an edge
 const CAMERA_NEAR: f32             = 0.1;    // MUST match your camera near
-const CAMERA_FAR: f32              = 100.0;  // MUST match your camera far
+const CAMERA_FAR: f32              = 512.0;  // MUST match your camera far
 
 // --- vertex output ---
 struct VSOut {
@@ -50,8 +50,8 @@ fn vs_fullscreen(@builtin(vertex_index) i: u32) -> VSOut {
 
 // --- Linearize depth (depth in [0,1] -> linear view-space depth) ---
 fn linearizeDepth(depth: f32, near: f32, far: f32) -> f32 {
-    let z_ndc: f32 = depth * 2.0 - 1.0;
-    return (2.0 * near * far) / (far + near - z_ndc * (far - near));
+    // wgpu depth is already 0..1 (OPENGL_TO_WGPU_MATRIX), not -1..1
+    return near * far / (far - depth * (far - near));
 }
 
 // --- Sobel edge detection (color-based) ---
