@@ -36,6 +36,7 @@ pub mod input {
 }
 
 pub mod math {
+    pub mod color;
     pub mod quaternion;
     pub mod random;
     pub mod vector2;

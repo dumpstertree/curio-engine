@@ -38,6 +38,10 @@ impl FromStr for Color {
 
         // ---------- HEX ----------
         if let Some(hex) = s.strip_prefix('#').or_else(|| s.strip_prefix("0x")) {
+            // The slices below are by byte, so a multi-byte character would panic.
+            if !hex.is_ascii() {
+                return Err(ParseError);
+            }
             let bytes = match hex.len() {
                 6 => {
                     let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| ParseError)?;
