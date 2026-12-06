@@ -21,7 +21,7 @@ Rather than chasing maximum theoretical performance, Curio Engine prioritizes **
 ## Backing Tech
 - **ECS:**         `hecs`
 - **Rendering:**   `wgpu`
-- **Audio**        `tbd`
+- **Audio**        `kira`
 - **Animations**   `Spine2D`
 ---
 
@@ -51,6 +51,7 @@ pub fn curio() -> Curio {
         .plugin(SystemComponentDefaultGraphics::new())
         .plugin(SystemComponentDefaultInput::new())
         .plugin(SystemComponentDefaultNetworking::new())
+        .plugin(SystemComponentDefaultAudio::new())
         // gameplay is generic over your game events (stimulants) and ui events
         .plugin(SystemComponentDefaultGameplay::<MyStimulant, MyUIEvent>::new())
         // game modes dictate the number of game instances running, their privilege levels
@@ -307,6 +308,41 @@ Names can be looked up too: `Assets::try_lookup_key_for_name("assets/mesh/Cube.g
 The engine also registers built in assets you can rely on, such as `ASSET_UID_FONT_ASSET_DEFAULT` (the default font) and built in textures/shaders.
 
 > Note: `build.rs` will fail the build if an embedded asset is missing or empty, and if any id or uri is duplicated — these would otherwise become confusing runtime errors.
+
+### Playing Audio
+
+Add `SystemComponentDefaultAudio::new()` (crate `audio`) to your Curio and use the `ext_audio` crate in your gameplay. Clips (wav, ogg, flac, mp3) go in `asset.manifest` like any other asset and are loaded as `AudioClipAsset`. If no output device is found the plugin runs silent: sounds still play, finish and report their state. `SystemComponentDefaultAudio::new_silent()` does the same on purpose (for headless runs and tests).
+
+Play, pause and stop through the ledger. `play` returns an `AudioHandle`:
+
+```rust
+use ext_audio::{AudioState, ExtensionsLedger, Sound};
+
+let music = ledger.audio().play(Sound::clip(MUSIC).looping().volume(0.6).bus("music")); // 2D
+let step = ledger.audio().play(Sound::group(FOOTSTEPS).at(position));                   // 3D at a point
+let hum = ledger.audio().play(Sound::clip(HUM).looping().follow(&form));                // 3D, moves with the Form
+ledger.audio().pause(music);
+ledger.audio().resume(music);
+ledger.audio().stop_fade(hum, 0.5);
+if ledger.audio().state(step) == AudioState::Stopped { /* finished */ }
+ledger.audio().set_bus_volume("music", 0.3);
+```
+
+An audio group is a `.audiogroup` file. It plays exactly like a clip, but picks a clip each time it plays. A looping group picks again every time round:
+
+```yaml
+pick: random_no_repeat   # random | random_no_repeat | shuffle
+volume: [0.9, 1.0]       # random multiplier per pick (optional)
+pitch: [0.95, 1.05]
+clips:
+  - clip: 1201
+  - clip: 1202
+    weight: 2
+```
+
+For sound that belongs to an object, add an `AudioSource` facet (`AudioSource::builder().group(FOOTSTEPS).looping(true).play_on_spawn(true).build()`, or `clip`, `group`, `play_on_spawn`, `looping`, `spatial`, `volume`, `pitch`, `min_distance`, `max_distance` and `bus` in a composition). It plays from the Form's position and pauses while the Form is disabled. 3D sounds are heard from an `AudioListener` facet, or from the camera if there is none.
+
+Only peer instances make sound. Hosts never do, so a listen server does not play every sound twice. Audio is never sent over the network: to have every player hear something, send a stimulant and play it on each peer.
 
 ### Compositions (prefabs)
 

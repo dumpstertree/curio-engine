@@ -24,6 +24,8 @@ members = [
     "system_component_default/networking",
     # "system_component_default/animation",
     "system_component_default/input",
+    "system_component_default/audio",
+    "system_component_default/audio_tests",
     "curio_editor",
     "optional_systems/camera",
     "optional_systems/rendering_static",
@@ -38,6 +40,7 @@ members = [
     "optional_systems/ui_overlay",
     "optional_systems/ui_overlay_tests",
     "optional_systems/animators",
+    "optional_systems/audio",
 
 ]
 
@@ -59,6 +62,7 @@ networking = { path = "system_component_default/networking" }
 physics = { path = "system_component_default/physics" }
 input = { path = "system_component_default/input" }
 time = { path = "system_component_default/time" }
+audio = { path = "system_component_default/audio" }
 
 # animation = { path = "system_component_default/animation" }
 
@@ -74,6 +78,7 @@ skybox = { path = "optional_systems/skybox" }
 tween = { path = "optional_systems/tween" }
 animators = { path = "optional_systems/animators" }
 ui_overlay = { path = "optional_systems/ui_overlay" }
+ext_audio = { path = "optional_systems/audio" }
 curio_editor = { path = "curio_editor" }
 
 
