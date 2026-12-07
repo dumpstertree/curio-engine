@@ -32,6 +32,8 @@ members = [
     "curio_editor",
     "optional_systems/camera",
     "optional_systems/rendering_static",
+    "optional_systems/spine",
+    "optional_systems/spine_tests",
     "optional_systems/rendering_dynamic",
     "optional_systems/rendering_image",
     "optional_systems/rendering_text",
@@ -74,6 +76,7 @@ particles = { path = "system_component_default/particles" }
 camera = { path = "optional_systems/camera" }
 ext_rendering = { path = "optional_systems/rendering" }
 rendering_static = { path = "optional_systems/rendering_static" }
+spine = { path = "optional_systems/spine" }
 rendering_dynamic = { path = "optional_systems/rendering_dynamic" }
 rendering_image = { path = "optional_systems/rendering_image" }
 rendering_text = { path = "optional_systems/rendering_text" }

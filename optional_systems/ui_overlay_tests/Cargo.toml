@@ -10,6 +10,7 @@ camera = { workspace = true }
 gameplay = { workspace = true }
 hecs = "0.10.5" # same pin as gameplay — the habit tests build a world
 input = { workspace = true }
+time = { workspace = true } # the habit test sets the scaled delta time Spine playback advances by
 serde_json = "1" # FieldState carries a serde_json::Value
 
 [dev-dependencies]
@@ -18,3 +19,5 @@ egui-wgpu = { version = "0.31.1" }
 pollster = "0.3"
 # encodes the test textures the image tests register; same version and features curio_core decodes with
 image = { version = "0.24", default-features = false, features = ["png"] }
+# packs the spine test export the way an exported spine asset arrives
+zip = { version = "0.6", default-features = false, features = ["deflate"] }

@@ -4101,19 +4101,16 @@ dependencies = [
  "camera",
  "ctor",
  "curio_core",
- "egui",
  "ext_rendering",
  "facet",
  "gameplay",
  "habit",
  "image 0.24.9",
- "mint",
- "rayon",
  "record",
  "rendering_static",
  "serde",
+ "spine",
  "time 0.1.0",
- "zip",
 ]
 
 [[package]]
@@ -4768,6 +4765,23 @@ name = "spin"
 version = "0.9.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6980e8d7511241f8acf4aebddbb1ff938df5eebe98691418c4468d0b72a96a67"
+
+[[package]]
+name = "spine"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "mint",
+ "rayon",
+ "zip",
+]
+
+[[package]]
+name = "spine_tests"
+version = "0.1.0"
+dependencies = [
+ "spine",
+]
 
 [[package]]
 name = "spirv"
@@ -5472,11 +5486,14 @@ dependencies = [
  "gameplay",
  "habit",
  "hecs",
+ "image 0.24.9",
  "input",
  "record",
  "serde",
  "serde_json",
+ "spine",
  "taffy",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -5492,7 +5509,9 @@ dependencies = [
  "input",
  "pollster 0.3.0",
  "serde_json",
+ "time 0.1.0",
  "ui_overlay",
+ "zip",
 ]
 
 [[package]]

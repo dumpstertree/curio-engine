@@ -13,6 +13,9 @@ facet = { workspace = true }
 habit = { workspace = true }
 record = { workspace = true }
 camera = { workspace = true } # CameraSnapshot for UiScreen::place_in_world
+time = { workspace = true } # scaled delta time advances Spine playback
+spine = { workspace = true } # SpineAsset frames the pass paints
+image = { version = "0.24", default-features = false, features = ["png"] } # decodes a SpineAsset's atlas page
 ctor = "0.8.0"
 
 # layout solver (CSS flexbox/grid as a standalone crate — powers bevy_ui, gpui, floem)

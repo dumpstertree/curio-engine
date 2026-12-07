@@ -14,13 +14,10 @@ curio_core = { workspace = true }
 ext_rendering = { workspace = true }
 rendering_static = { workspace = true }
 record = { workspace = true }
+spine = { workspace = true }
 serde = { version = "1.0.104", features = ["derive"] }
 bytemuck = { version = "1.16", features = ["derive"] }
 ctor = "0.8.0"
-mint = "0.5"
-zip = { version = "0.6", default-features = false, features = ["deflate"] }
-rayon = "1.11.0"
-egui = "0.31.1"
 
 [dependencies.image]
 version = "0.24"

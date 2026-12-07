@@ -3,7 +3,8 @@
 /// A Panel is a flex container: taffy sizes it and arranges its children in
 /// flow. Every other kind is a leaf — its `Transform3D.position` places it in
 /// pixels (relative to the nearest UI ancestor), z is its paint layer, its
-/// rotation (about z) and scale turn it about its centre, and it paints one quad.
+/// rotation (about z) and scale turn it about its centre, and it paints one quad
+/// (a Spine leaf paints its animation's triangles, fitted inside the box).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum UiKind {
     #[default]
@@ -12,6 +13,7 @@ pub enum UiKind {
     Image,
     Button,
     Text,
+    Spine,
 }
 
 // composition fields arrive as strings, so the enum needs its own hooks
@@ -23,6 +25,7 @@ impl UiKind {
             "image" => Some(UiKind::Image),
             "button" => Some(UiKind::Button),
             "text" => Some(UiKind::Text),
+            "spine" => Some(UiKind::Spine),
             _ => None,
         }
     }
@@ -33,6 +36,7 @@ impl UiKind {
             UiKind::Image => "image",
             UiKind::Button => "button",
             UiKind::Text => "text",
+            UiKind::Spine => "spine",
         }
         .to_owned()
     }
