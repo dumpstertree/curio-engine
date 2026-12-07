@@ -1,0 +1,10 @@
+[package]
+name = "spine"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+curio_core = { workspace = true }
+mint = "0.5"
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+rayon = "1.11.0"

@@ -1,5 +1,6 @@
 use crate::UiKind;
 use crate::UiRect;
+use crate::UiSpine;
 use curio_core::{Color, Vector2};
 
 /// One painted box in the UI overlay, produced every frame by the
@@ -25,6 +26,8 @@ pub struct UiDrawCall {
     pub font_size: f32,
     /// texture asset uid an Image box paints, tinted by `color`; None paints it flat
     pub image: Option<i16>,
+    /// the animation a Spine box plays; None paints nothing
+    pub spine: Option<UiSpine>,
     /// which taffy node produced this, for hit-test/debug tooling
     pub instance_id: i32,
     /// taffy's own paint order — the tie-breaker when depth matches
@@ -43,6 +46,7 @@ impl UiDrawCall {
             text,
             font_size,
             image: None,
+            spine: None,
             instance_id,
             order,
         }
@@ -54,6 +58,10 @@ impl UiDrawCall {
     }
     pub fn with_image(mut self, image: Option<i16>) -> UiDrawCall {
         self.image = image;
+        self
+    }
+    pub fn with_spine(mut self, spine: Option<UiSpine>) -> UiDrawCall {
+        self.spine = spine;
         self
     }
     /// The box's four on-screen corners in pixels: top-left, top-right, bottom-right, bottom-left.

@@ -5,10 +5,12 @@ use egui_wgpu::wgpu::{
     MultisampleState, Operations, PipelineLayout, PipelineLayoutDescriptor, PrimitiveState, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TextureFormat, TextureSampleType,
     TextureView, TextureViewDimension, VertexAttribute, VertexBufferLayout, VertexFormat, VertexState, VertexStepMode,
 };
-use std::collections::HashMap;
+use spine::{SpineAsset, SpineFrame};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{DEFAULT_FONT, SysRecordUi, UiFontDesc, UiFontGrid, UiKind, UiScreen};
+use crate::data::ui_texture::UiTexture;
+use crate::{DEFAULT_FONT, SysRecordUi, UiFontDesc, UiFontGrid, UiKind, UiScreen, UiSpine};
 
 /// A painted corner of a UI quad, in normalized device coordinates.
 ///
@@ -86,6 +88,10 @@ pub struct UiOverlayPass {
     font_bind_group: Option<BindGroup>,
     // one bind group per image texture, on the font layout; None marks a uid that failed to load (logged once)
     images: HashMap<i16, Option<(Arc<TextureAsset>, BindGroup)>>,
+    // each spine asset with its atlas page's texture and bind group; None marks one that failed to load (logged once)
+    spines: HashMap<i16, Option<(Arc<SpineAsset>, Arc<TextureAsset>, BindGroup)>>,
+    // (asset, animation) pairs already logged as missing, so a bad name warns once instead of every frame
+    missing_animations: HashSet<(i16, String)>,
     // the pipeline references this by handle — it must outlive the frame
     pipeline_layout: Option<PipelineLayout>,
 }
@@ -101,6 +107,8 @@ impl UiOverlayPass {
             font_layout: None,
             font_bind_group: None,
             images: HashMap::new(),
+            spines: HashMap::new(),
+            missing_animations: HashSet::new(),
             pipeline_layout: None,
         }
     }
@@ -119,8 +127,8 @@ impl UiOverlayPass {
 
         // gather every screen's boxes into one vertex list
         let mut vertices: Vec<UiVertex> = Vec::new();
-        // runs of vertices sharing one texture, in paint order: (image uid or None for the font atlas, first vertex)
-        let mut batches: Vec<(Option<i16>, usize)> = vec![(None, 0)];
+        // runs of vertices sharing one texture, in paint order: (texture, first vertex)
+        let mut batches: Vec<(UiTexture, usize)> = vec![(UiTexture::Font, 0)];
         let gpu = &Services::get().gpu;
         let capture = Vector2::new(gpu.capture_width as f32, gpu.capture_height as f32);
         for screen_index in 0..screens {
@@ -166,9 +174,25 @@ impl UiOverlayPass {
                     Some(uid) if draw_call.kind == UiKind::Image && self.image_ready(uid, &ledger[screen_index]) => Some(uid),
                     _ => None,
                 };
-                if let Some(uid) = image {
+                if draw_call.kind == UiKind::Spine {
+                    // the frame's triangles fitted in the box, turned and scaled with it; nothing when it cannot load
+                    if let Some(spine) = &draw_call.spine
+                        && let Some((frame, bounds)) = self.spine_frame(spine, &ledger[screen_index])
+                    {
+                        switch_texture(&mut batches, UiTexture::Spine(spine.asset), vertices.len());
+                        for mesh in frame.meshes() {
+                            for &index in &mesh.indices {
+                                let (Some(position), Some(uv)) = (mesh.positions.get(index as usize), mesh.uvs.get(index as usize)) else {
+                                    continue;
+                                };
+                                let fitted = UiSpine::fit(rect, bounds, position[0], position[1]);
+                                vertices.push(UiVertex::new(place(fitted.x, fitted.y), *uv, tint));
+                            }
+                        }
+                    }
+                } else if let Some(uid) = image {
                     // the whole texture stretched over the box, v down like ui y
-                    switch_texture(&mut batches, Some(uid), vertices.len());
+                    switch_texture(&mut batches, UiTexture::Image(uid), vertices.len());
                     vertices.push(UiVertex::new(bottom_left, [0.0, 1.0], tint));
                     vertices.push(UiVertex::new(bottom_right, [1.0, 1.0], tint));
                     vertices.push(UiVertex::new(top_left, [0.0, 0.0], tint));
@@ -195,7 +219,7 @@ impl UiOverlayPass {
                 if !draw_call.text.is_empty() && draw_call.font_size > 0.0 {
                     match &self.font_grid {
                         Some(grid) => {
-                            switch_texture(&mut batches, None, vertices.len());
+                            switch_texture(&mut batches, UiTexture::Font, vertices.len());
                             let size = draw_call.font_size;
                             let line_width = (draw_call.text.chars().count() as f32) * size;
                             let pen_y = if size > rect.height { rect.y } else { rect.y + (rect.height - size) * 0.5 };
@@ -245,23 +269,7 @@ impl UiOverlayPass {
     fn image_ready(&mut self, uid: i16, ledger: &Ledger) -> bool {
         if !self.images.contains_key(&uid) {
             let loaded = Assets::try_load_asset::<TextureAsset>(&uid).map(|texture| {
-                let bind_group = Services::get()
-                    .gpu
-                    .device()
-                    .create_bind_group(&BindGroupDescriptor {
-                        label: Some("ui image"),
-                        layout: self.font_layout.as_ref().unwrap(),
-                        entries: &[
-                            BindGroupEntry {
-                                binding: 0,
-                                resource: BindingResource::TextureView(&texture.view),
-                            },
-                            BindGroupEntry {
-                                binding: 1,
-                                resource: BindingResource::Sampler(&texture.sampler),
-                            },
-                        ],
-                    });
+                let bind_group = self.texture_bind_group(&texture, "ui image");
                 (texture, bind_group)
             });
             if loaded.is_none() {
@@ -270,6 +278,60 @@ impl UiOverlayPass {
             self.images.insert(uid, loaded);
         }
         matches!(self.images.get(&uid), Some(Some(_)))
+    }
+
+    // the frame `spine` shows now and its animation's bounds, loading the asset on first use; None (logged once) when it cannot be drawn
+    fn spine_frame(&mut self, spine: &UiSpine, ledger: &Ledger) -> Option<(Arc<SpineFrame>, [f32; 4])> {
+        if !self.spines.contains_key(&spine.asset) {
+            let loaded = Assets::try_load_asset::<SpineAsset>(&spine.asset).and_then(|asset| {
+                let image = image::load_from_memory_with_format(asset.texture_png(), image::ImageFormat::Png).ok()?;
+                let texture = Arc::new(TextureAsset::new_from_image(Some("ui spine"), &image));
+                let bind_group = self.texture_bind_group(&texture, "ui spine");
+                Some((asset, texture, bind_group))
+            });
+            if loaded.is_none() {
+                ledger.log(Severity::Warning, &format!("ui_overlay: spine asset {} is not registered or its atlas page is not a png, so it paints nothing", spine.asset));
+            }
+            self.spines.insert(spine.asset, loaded);
+        }
+        let (asset, _, _) = self.spines.get(&spine.asset)?.as_ref()?;
+        let name = if spine.animation.is_empty() {
+            asset
+                .animation_names()
+                .into_iter()
+                .next()
+                .unwrap_or_default()
+        } else {
+            spine.animation.clone()
+        };
+        let Some(animation) = asset.animation(&name) else {
+            if self.missing_animations.insert((spine.asset, name.clone())) {
+                ledger.log(Severity::Warning, &format!("ui_overlay: spine asset {} has no animation '{}', so it paints nothing", spine.asset, name));
+            }
+            return None;
+        };
+        let frame = animation.frame(animation.frame_index_for_time(spine.time, spine.looping))?;
+        Some((frame, animation.bounds()?))
+    }
+
+    fn texture_bind_group(&self, texture: &TextureAsset, label: &str) -> BindGroup {
+        Services::get()
+            .gpu
+            .device()
+            .create_bind_group(&BindGroupDescriptor {
+                label: Some(label),
+                layout: self.font_layout.as_ref().unwrap(),
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::TextureView(&texture.view),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::Sampler(&texture.sampler),
+                    },
+                ],
+            })
     }
 
     // the shared atlas, its font grid and bind group, and the pipeline; built once
@@ -381,7 +443,7 @@ impl UiOverlayPass {
         }
     }
 
-    fn submit(&mut self, vertices: &[UiVertex], batches: &[(Option<i16>, usize)], encoder: &mut CommandEncoder, output_view: &TextureView) {
+    fn submit(&mut self, vertices: &[UiVertex], batches: &[(UiTexture, usize)], encoder: &mut CommandEncoder, output_view: &TextureView) {
         let device = Services::get().gpu.device();
         let queue = Services::get().gpu.queue();
 
@@ -420,12 +482,17 @@ impl UiOverlayPass {
                 continue;
             }
             let bind_group = match texture {
-                Some(uid) => self
+                UiTexture::Image(uid) => self
                     .images
                     .get(uid)
                     .and_then(|slot| slot.as_ref())
                     .map(|(_, bind_group)| bind_group),
-                None => None,
+                UiTexture::Spine(uid) => self
+                    .spines
+                    .get(uid)
+                    .and_then(|slot| slot.as_ref())
+                    .map(|(_, _, bind_group)| bind_group),
+                UiTexture::Font => None,
             };
             pass.set_bind_group(0, bind_group.unwrap_or(self.font_bind_group.as_ref().unwrap()), &[]);
             pass.draw((*start as u32)..(end as u32), 0..1);
@@ -433,8 +500,8 @@ impl UiOverlayPass {
     }
 }
 
-// flat quads sample nothing, so only image quads and glyphs switch textures
-fn switch_texture(batches: &mut Vec<(Option<i16>, usize)>, texture: Option<i16>, at: usize) {
+// flat quads sample nothing, so only image quads, spine triangles and glyphs switch textures
+fn switch_texture(batches: &mut Vec<(UiTexture, usize)>, texture: UiTexture, at: usize) {
     let last = batches.last_mut().unwrap();
     if last.0 == texture {
         return;

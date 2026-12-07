@@ -40,6 +40,13 @@ pub struct UiNode {
     pub font_size: f32,
     /// texture asset uid an Image leaf paints, multiplied by `color`. None paints the flat quad
     pub image: Option<i16>,
+    /// `spine::SpineAsset` uid a Spine leaf plays, fitted inside its box and multiplied by `color`
+    pub spine: Option<i16>,
+    /// the Spine animation to play; empty plays the asset's first one. Use `play` to restart it
+    pub animation: String,
+    pub looping: bool,
+    /// seconds the animation has played, advanced by update_ui_layout with scaled time
+    pub spine_time: f32,
     /// free-form placement: when set, this node hangs at its own `Transform3D`
     /// offset (pixels, below-right of the nearest UI ancestor) instead of
     /// floating in the parent panel's flex flow. Leaves are always absolute;
@@ -78,16 +85,14 @@ impl FieldOverride for UiNode {
             "text" => self.text = value.to_string(),
             "font_size" => self.font_size = value.parse().unwrap_or(self.font_size),
             "absolute" => self.absolute = value.parse().unwrap_or(self.absolute),
-            // a uid or an asset name; empty clears it, an unknown name keeps the current one
-            "image" => {
-                if value.is_empty() {
-                    self.image = None;
-                } else if let Ok(uid) = value.parse::<i16>() {
-                    self.image = Some(uid);
-                } else if let Some(uid) = Assets::try_lookup_key_for_name(value) {
-                    self.image = Some(uid);
+            "image" => self.image = asset_field(value, self.image),
+            "spine" => self.spine = asset_field(value, self.spine),
+            "animation" => {
+                if self.animation != value {
+                    self.play(value, self.looping);
                 }
             }
+            "looping" => self.looping = value.parse().unwrap_or(self.looping),
             _ => {}
         }
     }
@@ -105,11 +110,31 @@ impl FieldOverride for UiNode {
             FieldState::new("font_size", self.font_size),
             FieldState::new("absolute", self.absolute),
             FieldState::new("image", self.image.map(|uid| uid.to_string()).unwrap_or_default()),
+            FieldState::new("spine", self.spine.map(|uid| uid.to_string()).unwrap_or_default()),
+            FieldState::new("animation", self.animation.clone()),
+            FieldState::new("looping", self.looping),
         ]
     }
 }
 
+// a uid or an asset name; empty clears it, an unknown name keeps the current one
+fn asset_field(value: &str, current: Option<i16>) -> Option<i16> {
+    if value.is_empty() {
+        None
+    } else if let Ok(uid) = value.parse::<i16>() {
+        Some(uid)
+    } else {
+        Assets::try_lookup_key_for_name(value).or(current)
+    }
+}
+
 impl UiNode {
+    /// Starts `animation` from its first frame.
+    pub fn play(&mut self, animation: &str, looping: bool) {
+        self.animation = animation.to_string();
+        self.looping = looping;
+        self.spine_time = 0.0;
+    }
     pub fn builder() -> UiNodeBuilder {
         UiNodeBuilder {
             kind: UiKind::Panel,
@@ -123,6 +148,9 @@ impl UiNode {
             text: String::new(),
             font_size: 12.0,
             image: None,
+            spine: None,
+            animation: String::new(),
+            looping: true,
             absolute: false,
         }
     }
@@ -148,6 +176,9 @@ pub struct UiNodeBuilder {
     text: String,
     font_size: f32,
     image: Option<i16>,
+    spine: Option<i16>,
+    animation: String,
+    looping: bool,
     absolute: bool,
 }
 impl UiNodeBuilder {
@@ -197,6 +228,13 @@ impl UiNodeBuilder {
         self.image = Some(uid);
         self
     }
+    /// Plays `animation` (empty for the first one) of the `SpineAsset` `uid`.
+    pub fn spine(mut self, uid: i16, animation: &str, looping: bool) -> Self {
+        self.spine = Some(uid);
+        self.animation = String::from(animation);
+        self.looping = looping;
+        self
+    }
     pub fn absolute(mut self, absolute: bool) -> Self {
         self.absolute = absolute;
         self
@@ -214,6 +252,10 @@ impl UiNodeBuilder {
             text: self.text,
             font_size: self.font_size,
             image: self.image,
+            spine: self.spine,
+            animation: self.animation,
+            looping: self.looping,
+            spine_time: 0.0,
             absolute: self.absolute,
             rect: UiRect::zero(),
             rotation: 0.0,

@@ -42,4 +42,50 @@ mod tests {
         node.apply("image", "");
         assert_eq!(node.image, None);
     }
+
+    #[test]
+    fn a_spine_node_takes_its_asset_animation_and_looping() {
+        assert_eq!(UiKind::parse("Spine"), Some(UiKind::Spine));
+        assert_eq!(UiKind::Spine.serialize(), "spine");
+        let built = UiNode::builder()
+            .kind(UiKind::Spine)
+            .spine(7, "walk", false)
+            .build();
+        assert_eq!((built.spine, built.animation.as_str(), built.looping, built.spine_time), (Some(7), "walk", false, 0.0));
+
+        let mut node = UiNode::builder().kind(UiKind::Spine).build();
+        assert!(node.looping, "ui animations loop unless told otherwise");
+        node.apply("spine", "12");
+        node.apply("animation", "run");
+        node.apply("looping", "false");
+        let state = node.get_state();
+        let field = |name: &str| {
+            state
+                .iter()
+                .find(|field| field.field_name == name)
+                .map(|field| field.data.clone())
+        };
+        assert_eq!(field("spine"), Some(serde_json::Value::String("12".to_string())));
+        assert_eq!(field("animation"), Some(serde_json::Value::String("run".to_string())));
+        assert_eq!(field("looping"), Some(serde_json::Value::Bool(false)));
+        node.apply("spine", "");
+        assert_eq!(node.spine, None);
+    }
+
+    #[test]
+    fn a_new_animation_restarts_but_reapplying_the_same_one_does_not() {
+        let mut node = UiNode::builder()
+            .kind(UiKind::Spine)
+            .spine(7, "walk", true)
+            .build();
+        node.spine_time = 2.0;
+        // FormBuilder re-applies every field onto an existing facet, which must not rewind it
+        node.apply("animation", "walk");
+        assert_eq!(node.spine_time, 2.0);
+        node.apply("animation", "jump");
+        assert_eq!((node.animation.as_str(), node.spine_time), ("jump", 0.0));
+        node.spine_time = 1.0;
+        node.play("land", false);
+        assert_eq!((node.animation.as_str(), node.looping, node.spine_time), ("land", false, 0.0));
+    }
 }

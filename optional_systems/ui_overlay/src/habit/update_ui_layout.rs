@@ -17,7 +17,8 @@ use taffy::{
     tree::{NodeId, TaffyTree},
 };
 
-use crate::{SysRecordUi, UiDrawCall, UiKind, UiNode, UiRect};
+use crate::{SysRecordUi, UiDrawCall, UiKind, UiNode, UiRect, UiSpine};
+use time::ExtensionsLedger;
 
 // one UI node's bookkeeping for this frame, keyed by the instance id of
 // the form that owns it
@@ -226,6 +227,7 @@ impl Habit for Instance {
             cursor_space = viewport;
         }
         let cursor = Vector2::new(cursor_raw.x * (viewport.x / cursor_space.x), cursor_raw.y * (viewport.y / cursor_space.y));
+        let delta_time = finite(ledger.time().scaled_delta_time).max(0.0);
 
         // snapshot every UI node. taffy runs against the snapshot because
         // the world cannot stay borrowed while the tree builds
@@ -437,6 +439,9 @@ impl Habit for Instance {
                                 facet.depth = depth;
                                 facet.hovered = hovered;
                                 facet.clicked = clicked && hovered;
+                                if facet.kind == UiKind::Spine {
+                                    facet.spine_time += delta_time;
+                                }
                             });
                         }
                         Err(error) => {
@@ -471,10 +476,15 @@ impl Habit for Instance {
                     if let Some(found) = orders.get(id) {
                         order = *found;
                     }
+                    let spine = match facet.spine {
+                        Some(asset) if facet.kind == UiKind::Spine => Some(UiSpine::new(asset, &facet.animation, facet.spine_time, facet.looping)),
+                        _ => None,
+                    };
                     screen.draw_calls.push(
                         UiDrawCall::new(facet.rect, color, facet.kind, facet.depth, facet.text.clone(), facet.font_size, *id, order)
                             .turned(facet.rotation, facet.scale)
-                            .with_image(facet.image),
+                            .with_image(facet.image)
+                            .with_spine(spine),
                     );
                 }
             }

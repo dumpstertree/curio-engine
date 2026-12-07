@@ -2,6 +2,7 @@ pub mod data {
     pub mod ui_draw_call;
     pub mod ui_rect;
     pub mod ui_screen;
+    pub mod ui_spine;
 }
 
 pub mod facet {

@@ -4,7 +4,8 @@ mod tests {
     use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, static_data::global_ecs::get_global_ecs_instances};
     use input::SysRecordInput;
     use std::{collections::HashMap, f32::consts::FRAC_PI_2};
-    use ui_overlay::{SysRecordUi, UiKind, UiNode};
+    use time::SysRecordTime;
+    use ui_overlay::{SysRecordUi, UiKind, UiNode, UiSpine};
 
     // the ledger logs through the Services singleton; the habit never touches the gpu while the record has a viewport
     fn stand_up_services() {
@@ -280,5 +281,55 @@ mod tests {
         let calls = ledger.read::<SysRecordUi>().draw_calls.clone();
         assert_eq!(calls.len(), 1);
         assert_eq!((calls[0].kind, calls[0].image), (UiKind::Image, Some(42)));
+    }
+
+    #[test]
+    fn a_spine_leaf_plays_on_scaled_time_and_hands_its_animation_to_the_pass() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let dancer = context
+            .spawner("dancer")
+            .facet(
+                UiNode::builder()
+                    .kind(UiKind::Spine)
+                    .size(64.0, 64.0)
+                    .spine(31, "dance", true)
+                    .build(),
+            )
+            .spawn();
+        let plain = context
+            .spawner("plain")
+            .facet(
+                UiNode::builder()
+                    .kind(UiKind::Block)
+                    .size(10.0, 10.0)
+                    .spine(31, "dance", true)
+                    .build(),
+            )
+            .spawn();
+
+        let network = CurioNetwork::new(vec![CurioNetworkParticipant::new(0, NetworkModes::LocalHost)], 0);
+        let mut ledger = Ledger::new(network.clone());
+        let mut nerve = Nerve::new(network);
+        ledger.write::<SysRecordUi>(|screen| screen.viewport = Vector2::new(1280.0, 720.0));
+        ledger.write::<SysRecordTime>(|time| time.scaled_delta_time = 0.25);
+        for _ in 0..2 {
+            for mut habit in get_global_ecs_instances() {
+                habit.tick(&mut ledger, &mut context, &mut nerve);
+            }
+        }
+
+        assert_eq!(node(&dancer).spine_time, 0.5);
+        assert_eq!(node(&plain).spine_time, 0.0, "only a Spine leaf plays");
+        let calls = ledger.read::<SysRecordUi>().draw_calls.clone();
+        let spine_of = |form: &Form| {
+            calls
+                .iter()
+                .find(|call| call.instance_id == form.instance_id())
+                .map(|call| call.spine.clone())
+        };
+        assert_eq!(spine_of(&dancer), Some(Some(UiSpine::new(31, "dance", 0.5, true))));
+        assert_eq!(spine_of(&plain), Some(None), "a Block never hands the pass an animation");
     }
 }

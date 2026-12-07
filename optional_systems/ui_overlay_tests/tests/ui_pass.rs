@@ -7,8 +7,9 @@ use egui_wgpu::wgpu::{
     RequestAdapterOptions, StoreOp, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
 };
 use pollster::FutureExt;
+use std::io::Write;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use ui_overlay::{SysRecordUi, UiDrawCall, UiKind, UiOverlayPass, UiRect};
+use ui_overlay::{SysRecordUi, UiDrawCall, UiKind, UiOverlayPass, UiRect, UiSpine};
 
 const WIDTH: u32 = 128;
 const HEIGHT: u32 = 32;
@@ -268,4 +269,96 @@ fn images_and_boxes_keep_their_paint_order() {
     assert_eq!(pixel(&bytes, 40, 16), BLUE, "the second image should cover the first");
     assert_eq!(pixel(&bytes, 64, 16), RED, "the third image should cover the second");
     assert_eq!(pixel(&bytes, 110, 16), WHITE, "the box should cover the images");
+}
+
+// a spine-c 3.8 export zipped like a project asset: one 20x10 px box on the root bone, its atlas page all `color`
+fn register_spine(uid: i16, color: [u8; 4]) {
+    let json = r#"{
+        "skeleton": { "hash": "fixture", "spine": "3.8.99", "width": 20, "height": 10 },
+        "bones": [ { "name": "root" } ],
+        "slots": [ { "name": "box", "bone": "root", "attachment": "box" } ],
+        "skins": [ { "name": "default", "attachments": { "box": { "box": { "width": 20, "height": 10 } } } } ],
+        "animations": { "idle": { "bones": { "root": { "translate": [ { "time": 0, "x": 0, "y": 0 } ] } } } }
+    }"#;
+    let atlas = "box.png\nsize: 32,32\nformat: RGBA8888\nfilter: Linear,Linear\nrepeat: none\nbox\n  rotate: false\n  xy: 0, 0\n  size: 20, 10\n  orig: 20, 10\n  offset: 0, 0\n  index: -1\n";
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(32, 32, image::Rgba(color)))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageOutputFormat::Png)
+        .unwrap();
+    let mut zipped = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut zipped);
+        let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in [("box.json", json.as_bytes()), ("box.atlas", atlas.as_bytes()), ("box.png", png.as_slice())] {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+    Assets::append_listing(format!("ui test spine {}", uid), uid, AssetDatabaseListing::Embedded(zipped.into_inner()));
+}
+
+fn spine_call(rect: UiRect, uid: i16, animation: &str) -> UiDrawCall {
+    UiDrawCall::new(rect, Color::white(), UiKind::Spine, 0.0, String::new(), 12.0, 1, 0).with_spine(Some(UiSpine::new(uid, animation, 0.0, true)))
+}
+
+#[test]
+fn a_spine_leaf_paints_its_skeleton_fitted_in_the_box() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    register_spine(9301, RED);
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+    // the 2:1 box fits 48x24 in the middle of the 120x24 rect, x 40..88; an empty name plays the first animation
+    let mut ledgers = screen(vec![spine_call(UiRect::new(4.0, 4.0, 120.0, 24.0), 9301, "")]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    assert_eq!(pixel(&bytes, 64, 16), RED);
+    assert_eq!(pixel(&bytes, 44, 8), RED);
+    let grey = pixel(&bytes, 0, 0);
+    assert_eq!(pixel(&bytes, 20, 16), grey, "the box is fitted, not stretched over the rect");
+    assert_eq!(pixel(&bytes, 100, 16), grey, "the box is fitted, not stretched over the rect");
+}
+
+#[test]
+fn a_spine_leaf_that_cannot_play_paints_nothing_and_logs_once() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    register_spine(9302, RED);
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+    Services::get().logger().drain();
+    let rect = UiRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32);
+    let mut ledgers = screen(vec![spine_call(rect, 9302, "no such animation"), spine_call(rect, 9399, "")]);
+    assert_eq!(changed_pixels(&mut pass, &mut ledgers, device, queue, &target), 0);
+    assert_eq!(changed_pixels(&mut pass, &mut ledgers, device, queue, &target), 0);
+    let lines: Vec<String> = Services::get()
+        .logger()
+        .drain()
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.contains("no animation 'no such animation'"))
+            .count(),
+        1,
+        "{:?}",
+        lines
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.contains("spine asset 9399"))
+            .count(),
+        1,
+        "{:?}",
+        lines
+    );
 }
