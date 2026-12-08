@@ -3,6 +3,7 @@
 //! both importers produce the same ui_overlay output. Runs on a job thread like the Figma import.
 
 pub mod http;
+pub mod outline;
 pub mod parent_box;
 pub mod parse;
 pub mod parse_ctx;
@@ -96,6 +97,7 @@ fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, fil
         images: Vec::new(),
         warnings: Vec::new(),
         vector_boxes: Vec::new(),
+        stroked: Vec::new(),
     };
     let mut roots = Vec::new();
     for id in &page_ids {
@@ -115,12 +117,10 @@ fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, fil
 
     let mut warnings = ctx.warnings;
     if !ctx.vector_boxes.is_empty() {
-        let mut names = ctx.vector_boxes.clone();
-        names.sort();
-        names.dedup();
-        let shown = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
-        let more = if names.len() > 8 { ", ..." } else { "" };
-        warnings.push(format!("{} vector shape(s) imported as their bounding boxes, not their outlines: {shown}{more}", ctx.vector_boxes.len()));
+        warnings.push(format!("{} vector shape(s) imported as their bounding boxes, not their outlines: {}", ctx.vector_boxes.len(), name_list(&ctx.vector_boxes)));
+    }
+    if !ctx.stroked.is_empty() {
+        warnings.push(format!("{} vector shape(s) have strokes, which are not imported (only fills): {}", ctx.stroked.len(), name_list(&ctx.stroked)));
     }
     let mut written_comps = 0;
     for (order, root) in roots.into_iter().enumerate() {
@@ -145,6 +145,16 @@ fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, fil
         let _ = tx.send(FigmaEvent::Progress(format!("warning: {warning}")));
     }
     let _ = tx.send(FigmaEvent::Done(format!("Imported {written_comps} comp(s), {written_images} image(s) into {dir}; {warn_count} warning(s)")));
+}
+
+// up to 8 distinct names, sorted, for a summary warning
+fn name_list(names: &[String]) -> String {
+    let mut names = names.to_vec();
+    names.sort();
+    names.dedup();
+    let shown = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+    let more = if names.len() > 8 { ", ..." } else { "" };
+    format!("{shown}{more}")
 }
 
 /// Downloads each referenced media object once as a texture, named after the first shape using it.

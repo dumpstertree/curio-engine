@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::data::ui_texture::UiTexture;
-use crate::{DEFAULT_FONT, SysRecordUi, UiFontDesc, UiFontGrid, UiKind, UiScreen, UiSpine};
+use crate::{DEFAULT_FONT, SysRecordUi, UiFontDesc, UiFontGrid, UiKind, UiPath, UiScreen, UiSpine, UiVector, UiVectorMesh};
 
 /// A painted corner of a UI quad, in normalized device coordinates.
 ///
@@ -92,6 +92,8 @@ pub struct UiOverlayPass {
     spines: HashMap<i16, Option<(Arc<SpineAsset>, Arc<TextureAsset>, BindGroup)>>,
     // (asset, animation) pairs already logged as missing, so a bad name warns once instead of every frame
     missing_animations: HashSet<(i16, String)>,
+    // triangulated Vector paths by (path, even-odd, detail level); None marks one with nothing to fill
+    vectors: HashMap<(String, bool, i32), Option<Arc<UiVectorMesh>>>,
     // the pipeline references this by handle — it must outlive the frame
     pipeline_layout: Option<PipelineLayout>,
 }
@@ -109,6 +111,7 @@ impl UiOverlayPass {
             images: HashMap::new(),
             spines: HashMap::new(),
             missing_animations: HashSet::new(),
+            vectors: HashMap::new(),
             pipeline_layout: None,
         }
     }
@@ -175,7 +178,46 @@ impl UiOverlayPass {
                     Some(uid) if draw_call.kind == UiKind::Image && self.image_ready(uid, &ledger[screen_index]) => Some(uid),
                     _ => None,
                 };
-                if draw_call.kind == UiKind::Spine {
+                if draw_call.kind == UiKind::Vector {
+                    // the path's triangles stretched from its view over the box, then a 1 px feather
+                    // outside each outline edge fading to clear, since the target has no multisampling
+                    if let Some(vector) = &draw_call.vector
+                        && vector.view.x > 0.0
+                        && vector.view.y > 0.0
+                    {
+                        let stretch = Vector2::new(rect.width / vector.view.x, rect.height / vector.view.y);
+                        let zoom = stretch.x.max(stretch.y) * draw_call.scale.x.abs().max(draw_call.scale.y.abs());
+                        if let Some(mesh) = self.vector_mesh(vector, zoom) {
+                            let to_pixels = |p: Vector2| rect.turn_point(rect.x + p.x * stretch.x, rect.y + p.y * stretch.y, draw_call.rotation, draw_call.scale);
+                            let pixels: Vec<Vector2> = mesh.points.iter().map(|p| to_pixels(*p)).collect();
+                            let flat_uv = [-1.0, -1.0];
+                            for triangle in &mesh.triangles {
+                                for &corner in triangle {
+                                    let p = pixels[corner as usize];
+                                    vertices.push(UiVertex::new(screen.to_ndc(p.x, p.y), flat_uv, tint));
+                                }
+                            }
+                            let clear = [tint[0], tint[1], tint[2], 0.0];
+                            for [from, to, corner] in &mesh.edges {
+                                let (a, b, inside) = (pixels[*from as usize], pixels[*to as usize], pixels[*corner as usize]);
+                                let along = b - a;
+                                let length = along.magnitude();
+                                if length <= 0.0 {
+                                    continue;
+                                }
+                                let mut out = Vector2::new(along.y / length, -along.x / length);
+                                let to_inside = inside - a;
+                                if out.x * to_inside.x + out.y * to_inside.y > 0.0 {
+                                    out = out * -1.0;
+                                }
+                                let (a_out, b_out) = (a + out, b + out);
+                                for (p, color) in [(a, tint), (b, tint), (a_out, clear), (a_out, clear), (b, tint), (b_out, clear)] {
+                                    vertices.push(UiVertex::new(screen.to_ndc(p.x, p.y), flat_uv, color));
+                                }
+                            }
+                        }
+                    }
+                } else if draw_call.kind == UiKind::Spine {
                     // the frame's triangles fitted in the box, turned and scaled with it; nothing when it cannot load
                     if let Some(spine) = &draw_call.spine
                         && let Some((frame, bounds)) = self.spine_frame(spine, &ledger[screen_index])
@@ -264,6 +306,25 @@ impl UiOverlayPass {
             return;
         }
         self.submit(&vertices, &batches, encoder, output_view);
+    }
+
+    // `vector`'s triangles, cut finely enough for curves drawn `zoom` times their path size; built once per detail level
+    fn vector_mesh(&mut self, vector: &UiVector, zoom: f32) -> Option<Arc<UiVectorMesh>> {
+        let level = if zoom > 0.0 && zoom.is_finite() { zoom.log2().ceil().clamp(-4.0, 8.0) as i32 } else { 0 };
+        let key = (vector.path.clone(), vector.even_odd, level);
+        if let Some(mesh) = self.vectors.get(&key) {
+            return mesh.clone();
+        }
+        // a quarter pixel on screen at this level, in path units
+        let tolerance = 0.25 / 2f32.powi(level);
+        let mesh = UiVectorMesh::fill(&UiPath::parse(&vector.path).flatten(tolerance), vector.even_odd);
+        let mesh = if mesh.triangles.is_empty() { None } else { Some(Arc::new(mesh)) };
+        // a path that changes every frame should not grow the cache without bound
+        if self.vectors.len() >= 4096 {
+            self.vectors.clear();
+        }
+        self.vectors.insert(key, mesh.clone());
+        mesh
     }
 
     // loads `uid` and its bind group on first use; false (and one log line) when it cannot be loaded

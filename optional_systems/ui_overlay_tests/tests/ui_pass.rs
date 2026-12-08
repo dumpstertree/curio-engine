@@ -9,7 +9,7 @@ use egui_wgpu::wgpu::{
 use pollster::FutureExt;
 use std::io::Write;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use ui_overlay::{SysRecordUi, UiDrawCall, UiKind, UiOverlayPass, UiRect, UiSpine};
+use ui_overlay::{SysRecordUi, UiDrawCall, UiKind, UiOverlayPass, UiRect, UiSpine, UiVector};
 
 const WIDTH: u32 = 128;
 const HEIGHT: u32 = 32;
@@ -361,4 +361,48 @@ fn a_spine_leaf_that_cannot_play_paints_nothing_and_logs_once() {
         "{:?}",
         lines
     );
+}
+
+#[test]
+fn a_vector_leaf_fills_its_path_stretched_over_the_box_with_holes_and_soft_edges() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+    // a square ring in a 32x32 view, drawn twice as wide: outer x 4..60 y 2..30, hole x 20..44 y 10..22
+    let ring = UiVector::new("M2 2 H30 V30 H2 Z M10 10 H22 V22 H10 Z", true, Vector2::new(32.0, 32.0));
+    let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, 1, 0).with_vector(Some(ring));
+    let mut ledgers = screen(vec![call]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    let grey = pixel(&bytes, 127, 0);
+    assert_eq!(pixel(&bytes, 8, 16), WHITE, "the ring itself should be filled");
+    assert_eq!(pixel(&bytes, 56, 6), WHITE, "the ring should stretch to the box's width");
+    assert_eq!(pixel(&bytes, 32, 16), grey, "the even-odd hole should stay clear");
+    assert_eq!(pixel(&bytes, 100, 16), grey, "nothing should paint outside the path");
+    let edge = pixel(&bytes, 3, 16);
+    assert!(edge != WHITE && edge != grey && edge[0] > grey[0], "the outline should fade over one pixel, got {:?}", edge);
+
+    // the same ring filled nonzero: both squares wind the same way, so the hole fills
+    let solid = UiVector::new("M2 2 H30 V30 H2 Z M10 10 H22 V22 H10 Z", false, Vector2::new(32.0, 32.0));
+    let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, 1, 0).with_vector(Some(solid));
+    let mut ledgers = screen(vec![call]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    assert_eq!(pixel(&bytes, 32, 16), WHITE);
+}
+
+#[test]
+fn a_vector_leaf_without_a_path_paints_nothing() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+    let empty = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, 1, 0);
+    let mut ledgers = screen(vec![empty]);
+    assert_eq!(changed_pixels(&mut pass, &mut ledgers, device, queue, &target), 0);
 }

@@ -28,6 +28,25 @@ mod tests {
     }
 
     #[test]
+    fn the_vector_kind_path_and_fill_rule_round_trip() {
+        let mut node = UiNode::builder().build();
+        node.apply("kind", "vector");
+        node.apply("path", "M0 0 H10 V10 Z");
+        node.apply("even_odd", "true");
+        assert_eq!((node.kind, node.path.as_str(), node.even_odd), (UiKind::Vector, "M0 0 H10 V10 Z", true));
+        let state = node.get_state();
+        let field = |name: &str| {
+            state
+                .iter()
+                .find(|f| f.field_name == name)
+                .map(|f| f.data.clone())
+        };
+        assert_eq!(field("kind"), Some(serde_json::Value::String("vector".to_string())));
+        assert_eq!(field("path"), Some(serde_json::Value::String("M0 0 H10 V10 Z".to_string())));
+        assert_eq!(field("even_odd"), Some(serde_json::Value::Bool(true)));
+    }
+
+    #[test]
     fn the_image_field_takes_a_uid_and_round_trips() {
         let mut node = UiNode::builder().kind(UiKind::Image).build();
         assert_eq!(node.image, None);

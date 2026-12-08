@@ -5490,6 +5490,7 @@ dependencies = [
  "record",
  "serde",
  "serde_json",
+ "spade",
  "spine",
  "taffy",
  "time 0.1.0",

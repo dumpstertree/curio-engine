@@ -14,6 +14,8 @@ pub enum UiKind {
     Button,
     Text,
     Spine,
+    /// fills `UiNode.path`, stretched from its authored width and height over the box
+    Vector,
 }
 
 // composition fields arrive as strings, so the enum needs its own hooks
@@ -26,6 +28,7 @@ impl UiKind {
             "button" => Some(UiKind::Button),
             "text" => Some(UiKind::Text),
             "spine" => Some(UiKind::Spine),
+            "vector" => Some(UiKind::Vector),
             _ => None,
         }
     }
@@ -37,6 +40,7 @@ impl UiKind {
             UiKind::Button => "button",
             UiKind::Text => "text",
             UiKind::Spine => "spine",
+            UiKind::Vector => "vector",
         }
         .to_owned()
     }

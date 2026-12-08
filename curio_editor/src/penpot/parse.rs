@@ -3,6 +3,7 @@
 //! tree, makes positions parent-relative and renames types to the Figma spellings `convert` reads.
 
 use crate::figma::FigmaNode;
+use crate::penpot::outline::local_outline;
 use crate::penpot::parent_box::ParentBox;
 use crate::penpot::parse_ctx::ParseCtx;
 
@@ -45,7 +46,7 @@ pub fn str_of(v: &Value, key: &str) -> Option<String> {
 }
 
 /// Numbers, also accepting numeric strings (text styles store `font-size` as `"14"`).
-fn num_of(v: &Value, key: &str) -> Option<f64> {
+pub fn num_of(v: &Value, key: &str) -> Option<f64> {
     match field(v, key)? {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse::<f64>().ok(),
@@ -57,7 +58,7 @@ fn bool_of(v: &Value, key: &str) -> bool {
     matches!(field(v, key), Some(Value::Bool(true)))
 }
 
-fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+pub fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     match field(v, key) {
         Some(Value::Array(list)) => list.as_slice(),
         _ => &[],
@@ -160,7 +161,7 @@ fn collect_text(node: &Value, paragraphs: &mut Vec<String>, font_size: &mut f32,
 }
 
 /// Box of a shape: `x/y/width/height`, falling back to `selrect` (paths and bools may leave them nil).
-fn read_box(shape: &Value) -> (f64, f64, f64, f64) {
+pub fn read_box(shape: &Value) -> (f64, f64, f64, f64) {
     let sel = field(shape, "selrect");
     let pick = |key: &str| {
         num_of(shape, key)
@@ -211,9 +212,6 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, parent: ParentBox, depth: usize
         ctx.warnings
             .push(format!("'{name}' uses blend mode '{mode}': imported as a normal blend"));
     }
-    if kind_raw == "path" || kind_raw == "circle" {
-        ctx.vector_boxes.push(name.clone());
-    }
 
     let mut text = None;
     let mut font_size = 0.0;
@@ -262,7 +260,28 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, parent: ParentBox, depth: usize
         }
     }
 
+    // Paths, ellipses and booleans (not component copies) become vector leaves with their outline.
+    let mut path = None;
+    let mut even_odd = false;
+    let is_vector = kind_raw == "path" || kind_raw == "circle" || (kind_raw == "bool" && base.is_none());
+    if is_vector {
+        match local_outline(ctx.objects, shape) {
+            Some((outline, rule)) => {
+                path = Some(outline.to_svg());
+                even_odd = rule;
+            }
+            None => ctx.vector_boxes.push(name.clone()),
+        }
+        let stroked = items(shape, "strokes")
+            .iter()
+            .any(|stroke| !bool_of(stroke, "hidden") && num_of(stroke, "stroke-width").unwrap_or(1.0) > 0.0);
+        if stroked {
+            ctx.stroked.push(name.clone());
+        }
+    }
+
     let kind = match kind_raw.as_str() {
+        "bool" if path.is_some() => "BOOL".to_string(),
         "frame" | "group" | "bool" if base.is_some() => "INSTANCE".to_string(),
         "frame" => "FRAME".to_string(),
         "group" | "bool" => "GROUP".to_string(),
@@ -277,7 +296,8 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, parent: ParentBox, depth: usize
     }
 
     let mut children = Vec::new();
-    if depth < 256 {
+    // a boolean's children are the operands its outline already combines
+    if depth < 256 && !(kind_raw == "bool" && path.is_some()) {
         for child in items(shape, "shapes") {
             let Some(child_id) = child.as_str() else { continue };
             let me = ParentBox { center, size: (width, height), rotation };
@@ -310,6 +330,8 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, parent: ParentBox, depth: usize
         fill_hex,
         font_size,
         image_fill: image.is_some(),
+        path,
+        even_odd,
         text,
         base,
         children,
