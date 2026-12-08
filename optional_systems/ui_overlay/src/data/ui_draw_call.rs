@@ -1,3 +1,4 @@
+use crate::UiClip;
 use crate::UiKind;
 use crate::UiRect;
 use crate::UiSpine;
@@ -31,6 +32,8 @@ pub struct UiDrawCall {
     pub spine: Option<UiSpine>,
     /// the path a Vector box fills; None paints nothing
     pub vector: Option<UiVector>,
+    /// the region it may paint in, from its clipping ancestors; None paints it whole
+    pub clip: Option<UiClip>,
     /// which taffy node produced this, for hit-test/debug tooling
     pub instance_id: i32,
     /// taffy's own paint order — the tie-breaker when depth matches
@@ -51,6 +54,7 @@ impl UiDrawCall {
             image: None,
             spine: None,
             vector: None,
+            clip: None,
             instance_id,
             order,
         }
@@ -72,12 +76,16 @@ impl UiDrawCall {
         self.vector = vector;
         self
     }
+    pub fn with_clip(mut self, clip: Option<UiClip>) -> UiDrawCall {
+        self.clip = clip;
+        self
+    }
     /// The box's four on-screen corners in pixels: top-left, top-right, bottom-right, bottom-left.
     pub fn corners(&self) -> [Vector2; 4] {
         self.rect.turned_corners(self.rotation, self.scale)
     }
-    /// Is a screen-space point inside the box as it is drawn?
+    /// Is a screen-space point inside the box as it is drawn, and not clipped away?
     pub fn contains(&self, x: f32, y: f32) -> bool {
-        self.rect.contains_turned(x, y, self.rotation, self.scale)
+        self.rect.contains_turned(x, y, self.rotation, self.scale) && self.clip.as_ref().is_none_or(|clip| clip.contains(x, y))
     }
 }
