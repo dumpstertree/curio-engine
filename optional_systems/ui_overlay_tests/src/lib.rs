@@ -1,4 +1,5 @@
 pub mod data {
+    pub mod ui_clip;
     pub mod ui_draw_call;
     pub mod ui_path;
     pub mod ui_rect;

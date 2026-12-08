@@ -56,6 +56,8 @@ pub struct UiNode {
     /// floating in the parent panel's flex flow. Leaves are always absolute;
     /// this lets a Panel keep a Figma-like arbitrary position
     pub absolute: bool,
+    /// cut every ui node below this one (any depth) to this node's box as drawn, turned and scaled
+    pub clip: bool,
     /// filled in by update_ui_layout each tick. `rect` is the upright box; `rotation`
     /// (radians, counter-clockwise) and `scale` turn it about its centre on screen
     pub rect: UiRect,
@@ -89,6 +91,7 @@ impl FieldOverride for UiNode {
             "text" => self.text = value.to_string(),
             "font_size" => self.font_size = value.parse().unwrap_or(self.font_size),
             "absolute" => self.absolute = value.parse().unwrap_or(self.absolute),
+            "clip" => self.clip = value.parse().unwrap_or(self.clip),
             "image" => self.image = asset_field(value, self.image),
             "spine" => self.spine = asset_field(value, self.spine),
             "animation" => {
@@ -115,6 +118,7 @@ impl FieldOverride for UiNode {
             FieldState::new("text", self.text.clone()),
             FieldState::new("font_size", self.font_size),
             FieldState::new("absolute", self.absolute),
+            FieldState::new("clip", self.clip),
             FieldState::new("image", self.image.map(|uid| uid.to_string()).unwrap_or_default()),
             FieldState::new("spine", self.spine.map(|uid| uid.to_string()).unwrap_or_default()),
             FieldState::new("animation", self.animation.clone()),
@@ -162,6 +166,7 @@ impl UiNode {
             path: String::new(),
             even_odd: false,
             absolute: false,
+            clip: false,
         }
     }
     /// Is a screen point inside this node's box as it was drawn, turned and scaled?
@@ -192,6 +197,7 @@ pub struct UiNodeBuilder {
     path: String,
     even_odd: bool,
     absolute: bool,
+    clip: bool,
 }
 impl UiNodeBuilder {
     pub fn kind(mut self, kind: UiKind) -> Self {
@@ -257,6 +263,11 @@ impl UiNodeBuilder {
         self.absolute = absolute;
         self
     }
+    /// Cuts every ui node below this one to this node's box.
+    pub fn clip(mut self, clip: bool) -> Self {
+        self.clip = clip;
+        self
+    }
     pub fn build(self) -> UiNode {
         UiNode {
             kind: self.kind,
@@ -277,6 +288,7 @@ impl UiNodeBuilder {
             even_odd: self.even_odd,
             spine_time: 0.0,
             absolute: self.absolute,
+            clip: self.clip,
             rect: UiRect::zero(),
             rotation: 0.0,
             scale: Vector2::one(),

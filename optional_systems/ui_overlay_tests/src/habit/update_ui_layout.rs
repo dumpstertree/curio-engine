@@ -5,7 +5,7 @@ mod tests {
     use input::SysRecordInput;
     use std::{collections::HashMap, f32::consts::FRAC_PI_2};
     use time::SysRecordTime;
-    use ui_overlay::{SysRecordUi, UiKind, UiNode, UiSpine, UiVector};
+    use ui_overlay::{SysRecordUi, UiClip, UiDrawCall, UiKind, UiNode, UiSpine, UiVector};
 
     // the ledger logs through the Services singleton; the habit never touches the gpu while the record has a viewport
     fn stand_up_services() {
@@ -354,5 +354,110 @@ mod tests {
         };
         assert_eq!(spine_of(&dancer), Some(Some(UiSpine::new(31, "dance", 0.5, true))));
         assert_eq!(spine_of(&plain), Some(None), "a Block never hands the pass an animation");
+    }
+
+    // a ui form under `parent` at `position` (pixels), turned `degrees`
+    fn child(context: &mut Context3D, name: &str, node: UiNode, parent: &Form, position: Vector3, degrees: f32) -> Form {
+        let form = context.spawner(name).facet(node).spawn();
+        form.set_parent(Some(parent.clone()));
+        placed(form, position, degrees, Vector3::one())
+    }
+
+    fn frame(clip: bool, width: f32, height: f32) -> UiNode {
+        UiNode::builder()
+            .size(width, height)
+            .absolute(true)
+            .clip(clip)
+            .build()
+    }
+
+    fn bar() -> UiNode {
+        UiNode::builder()
+            .kind(UiKind::Button)
+            .size(300.0, 20.0)
+            .build()
+    }
+
+    fn call_of(ledger: &Ledger, form: &Form) -> UiDrawCall {
+        let calls = ledger.read::<SysRecordUi>().draw_calls.clone();
+        match calls
+            .into_iter()
+            .find(|call| call.instance_id == form.instance_id())
+        {
+            Some(call) => call,
+            None => panic!("no draw call for {}", form.instance_id()),
+        }
+    }
+
+    // a root panel holding a 100 x 50 frame at (100, 100), with a bar hanging out past its left and right edges
+    fn clip_scene(context: &mut Context3D, clip: bool, degrees: f32) -> (Form, Form) {
+        let root = context
+            .spawner("hud")
+            .facet(UiNode::builder().min_size(1280.0, 720.0).build())
+            .spawn();
+        let root = placed(root, Vector3::zero(), 0.0, Vector3::one());
+        let board = child(context, "board", frame(clip, 100.0, 50.0), &root, Vector3::new(100.0, 100.0, 0.0), degrees);
+        let bar = child(context, "bar", bar(), &board, Vector3::new(-100.0, 15.0, 1.0), 0.0);
+        (board, bar)
+    }
+
+    #[test]
+    fn a_panel_that_does_not_clip_lets_its_children_spill() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let (_, bar) = clip_scene(&mut context, false, 0.0);
+        let ledger = tick(&mut context, Vector2::new(20.0, 125.0));
+        assert_eq!(call_of(&ledger, &bar).clip, None);
+        assert!(node(&bar).hovered, "the part outside the board is still there");
+    }
+
+    #[test]
+    fn a_clipping_panel_cuts_its_leaves_to_its_box() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let (_, bar) = clip_scene(&mut context, true, 0.0);
+        let ledger = tick(&mut context, Vector2::new(20.0, 125.0));
+        let clip = call_of(&ledger, &bar).clip;
+        assert_eq!(clip, Some(UiClip::of_box(ui_overlay::UiRect::new(100.0, 100.0, 100.0, 50.0), 0.0, Vector2::one())));
+        assert!(!node(&bar).hovered, "the bar's part past the board's left edge is cut away, so it is not hit");
+        tick(&mut context, Vector2::new(150.0, 125.0));
+        assert!(node(&bar).hovered, "inside the board the bar is hit as before");
+    }
+
+    #[test]
+    fn the_clip_follows_a_turned_panel_down_every_depth() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        // the board turned a quarter about (150, 125) stands 50 wide and 100 tall: x 125..175, y 75..175
+        let (board, _) = clip_scene(&mut context, true, 90.0);
+        let holder = child(&mut context, "holder", frame(false, 10.0, 10.0), &board, Vector3::new(0.0, 0.0, 0.0), 0.0);
+        let deep = child(&mut context, "deep", bar(), &holder, Vector3::new(-100.0, 15.0, 1.0), 0.0);
+        let ledger = tick(&mut context, Vector2::new(-10.0, -10.0));
+        let Some(clip) = call_of(&ledger, &deep).clip else {
+            panic!("a leaf two panels down lost the board's clip");
+        };
+        assert!(clip.contains(150.0, 170.0), "inside the turned board, below the upright one");
+        assert!(!clip.contains(110.0, 125.0), "inside the upright board, outside the turned one");
+    }
+
+    #[test]
+    fn nested_clipping_panels_intersect() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let (board, _) = clip_scene(&mut context, true, 0.0);
+        // a second clipping frame hanging half out of the board's right edge: x 160..240
+        let inner = child(&mut context, "inner", frame(true, 80.0, 50.0), &board, Vector3::new(60.0, 0.0, 0.0), 0.0);
+        let leaf = child(&mut context, "leaf", bar(), &inner, Vector3::new(-100.0, 15.0, 1.0), 0.0);
+        let ledger = tick(&mut context, Vector2::new(-10.0, -10.0));
+        let Some(clip) = call_of(&ledger, &leaf).clip else {
+            panic!("the leaf lost its clip");
+        };
+        assert!(clip.contains(180.0, 125.0), "inside both frames");
+        assert!(!clip.contains(120.0, 125.0), "inside the board only");
+        assert!(!clip.contains(220.0, 125.0), "inside the inner frame only");
     }
 }

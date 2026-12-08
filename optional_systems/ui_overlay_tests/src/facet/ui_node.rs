@@ -107,4 +107,21 @@ mod tests {
         node.play("land", false);
         assert_eq!((node.animation.as_str(), node.looping, node.spine_time), ("land", false, 0.0));
     }
+
+    #[test]
+    fn the_clip_flag_defaults_off_and_round_trips() {
+        let mut node = UiNode::builder().build();
+        assert!(!node.clip, "a panel clips nothing unless asked");
+        assert!(UiNode::builder().clip(true).build().clip);
+        node.apply("clip", "true");
+        assert!(node.clip);
+        node.apply("clip", "maybe");
+        assert!(node.clip, "a bad value keeps the current one");
+        let state = node.get_state();
+        assert!(
+            state
+                .iter()
+                .any(|field| field.field_name == "clip" && field.data == serde_json::Value::Bool(true))
+        );
+    }
 }

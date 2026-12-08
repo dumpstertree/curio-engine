@@ -144,6 +144,8 @@ pub struct FigmaNode {
     // auto-layout: "HORIZONTAL"/"VERTICAL"/"" + itemSpacing -> UiNode gap.
     pub layout_mode: String,
     pub item_spacing: f32,
+    // the frame cuts its children to its box (Figma `clipsContent`, Penpot `show-content` off)
+    pub clips: bool,
     // first SOLID fill as "#rrggbb" (ui_overlay quads take a Color, parsed from hex).
     pub fill_hex: String,
     // TEXT style fontSize in px (0 -> UiNode default 12).
@@ -332,6 +334,7 @@ pub fn parse_node(v: &Value) -> FigmaNode {
     // only today, VERTICAL frames keep child order and warn).
     let layout_mode = get_str(v, "layoutMode");
     let item_spacing = get_num_flat(v, "itemSpacing", 0.0);
+    let clips = get_bool(v, "clipsContent", false);
 
     // TEXT style fontSize in px; UiNode's own default is the atlas's 12.
     let font_size = get_num(v, "style", "fontSize", 0.0);
@@ -362,6 +365,7 @@ pub fn parse_node(v: &Value) -> FigmaNode {
         height: height as f32,
         layout_mode: layout_mode,
         item_spacing: item_spacing as f32,
+        clips: clips,
         fill_hex: fill_hex,
         font_size: font_size as f32,
         image_fill: image_fill,
@@ -469,6 +473,9 @@ fn convert_node(node: FigmaNode, layer: f32, index: i32, painted: &mut i32, text
         let free_form = node.layout_mode.is_empty() || node.layout_mode == "NONE";
         if free_form {
             fields.push(join_field("absolute", "true"));
+        }
+        if node.clips {
+            fields.push(join_field("clip", "true"));
         }
         components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
         components.push(if free_form { place(node.tx, node.ty) } else { place(0.0, 0.0) });
@@ -1103,6 +1110,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         height: 16.0,
         layout_mode: String::new(),
         item_spacing: 0.0,
+        clips: false,
         fill_hex: "#ff0000".to_string(),
         font_size: 16.0,
         image_fill: false,
@@ -1125,6 +1133,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         height: 64.0,
         layout_mode: String::new(),
         item_spacing: 0.0,
+        clips: false,
         fill_hex: String::new(),
         font_size: 0.0,
         image_fill: true,
@@ -1147,6 +1156,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         height: 40.0,
         layout_mode: "NONE".to_string(),
         item_spacing: 0.0,
+        clips: false,
         fill_hex: String::new(),
         font_size: 0.0,
         image_fill: false,
@@ -1169,6 +1179,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         height: 240.0,
         layout_mode: "HORIZONTAL".to_string(),
         item_spacing: 8.0,
+        clips: false,
         fill_hex: String::new(),
         font_size: 0.0,
         image_fill: false,

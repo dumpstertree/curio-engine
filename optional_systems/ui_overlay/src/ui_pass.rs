@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::data::ui_texture::UiTexture;
-use crate::{DEFAULT_FONT, SysRecordUi, UiFontDesc, UiFontGrid, UiKind, UiPath, UiScreen, UiSpine, UiVector, UiVectorMesh};
+use crate::{DEFAULT_FONT, SysRecordUi, UiClip, UiFontDesc, UiFontGrid, UiKind, UiPath, UiScreen, UiSpine, UiVector, UiVectorMesh};
 
 /// A painted corner of a UI quad, in normalized device coordinates.
 ///
@@ -159,6 +159,17 @@ impl UiOverlayPass {
                 if !(rect.width > 0.0 && rect.height > 0.0) || draw_call.scale.x == 0.0 || draw_call.scale.y == 0.0 {
                     continue;
                 }
+                // the clip in NDC: a straight line stays straight, so cutting there matches cutting in pixels
+                let clip = draw_call.clip.as_ref().map(|clip| {
+                    clip.mapped(|p| {
+                        let [x, y] = screen.to_ndc(p.x, p.y);
+                        Vector2::new(x, y)
+                    })
+                });
+                if clip.as_ref().is_some_and(|clip| clip.is_empty()) {
+                    continue;
+                }
+                let clip = clip.as_ref();
                 let color = draw_call.color;
                 // authored colours are sRGB like the design tools they come from; the target is an
                 // sRGB view that encodes on write, so the shader must be handed linear values
@@ -192,10 +203,11 @@ impl UiOverlayPass {
                             let pixels: Vec<Vector2> = mesh.points.iter().map(|p| to_pixels(*p)).collect();
                             let flat_uv = [-1.0, -1.0];
                             for triangle in &mesh.triangles {
-                                for &corner in triangle {
-                                    let p = pixels[corner as usize];
-                                    vertices.push(UiVertex::new(screen.to_ndc(p.x, p.y), flat_uv, tint));
-                                }
+                                let corner = |index: u32| {
+                                    let p = pixels[index as usize];
+                                    UiVertex::new(screen.to_ndc(p.x, p.y), flat_uv, tint)
+                                };
+                                emit(&mut vertices, clip, [corner(triangle[0]), corner(triangle[1]), corner(triangle[2])]);
                             }
                             let clear = [tint[0], tint[1], tint[2], 0.0];
                             for [from, to, corner] in &mesh.edges {
@@ -211,9 +223,9 @@ impl UiOverlayPass {
                                     out = out * -1.0;
                                 }
                                 let (a_out, b_out) = (a + out, b + out);
-                                for (p, color) in [(a, tint), (b, tint), (a_out, clear), (a_out, clear), (b, tint), (b_out, clear)] {
-                                    vertices.push(UiVertex::new(screen.to_ndc(p.x, p.y), flat_uv, color));
-                                }
+                                let at = |p: Vector2, color: [f32; 4]| UiVertex::new(screen.to_ndc(p.x, p.y), flat_uv, color);
+                                emit(&mut vertices, clip, [at(a, tint), at(b, tint), at(a_out, clear)]);
+                                emit(&mut vertices, clip, [at(a_out, clear), at(b, tint), at(b_out, clear)]);
                             }
                         }
                     }
@@ -224,36 +236,28 @@ impl UiOverlayPass {
                     {
                         switch_texture(&mut batches, UiTexture::Spine(spine.asset), vertices.len());
                         for mesh in frame.meshes() {
-                            for &index in &mesh.indices {
-                                let (Some(position), Some(uv)) = (mesh.positions.get(index as usize), mesh.uvs.get(index as usize)) else {
-                                    continue;
-                                };
+                            let corner = |index: &u32| {
+                                let (position, uv) = (mesh.positions.get(*index as usize)?, mesh.uvs.get(*index as usize)?);
                                 let fitted = UiSpine::fit(rect, bounds, position[0], position[1]);
-                                vertices.push(UiVertex::new(place(fitted.x, fitted.y), *uv, tint));
+                                Some(UiVertex::new(place(fitted.x, fitted.y), *uv, tint))
+                            };
+                            for triangle in mesh.indices.chunks_exact(3) {
+                                if let (Some(a), Some(b), Some(c)) = (corner(&triangle[0]), corner(&triangle[1]), corner(&triangle[2])) {
+                                    emit(&mut vertices, clip, [a, b, c]);
+                                }
                             }
                         }
                     }
                 } else if let Some(uid) = image {
                     // the whole texture stretched over the box, v down like ui y
                     switch_texture(&mut batches, UiTexture::Image(uid), vertices.len());
-                    vertices.push(UiVertex::new(bottom_left, [0.0, 1.0], tint));
-                    vertices.push(UiVertex::new(bottom_right, [1.0, 1.0], tint));
-                    vertices.push(UiVertex::new(top_left, [0.0, 0.0], tint));
-                    vertices.push(UiVertex::new(top_left, [0.0, 0.0], tint));
-                    vertices.push(UiVertex::new(bottom_right, [1.0, 1.0], tint));
-                    vertices.push(UiVertex::new(top_right, [1.0, 0.0], tint));
+                    emit_quad(&mut vertices, clip, [top_left, top_right, bottom_right, bottom_left], [0.0, 0.0, 1.0, 1.0], tint);
                 } else if !(draw_call.kind == UiKind::Text && !draw_call.text.is_empty()) {
                     // a Text node with a label paints glyphs, not a box; an
                     // empty Text node still paints its placeholder quad
                     // one quad, two triangles — wound counter-clockwise in
                     // NDC. the flat uv marks the fragment's no-texture path
-                    let flat_uv = [-1.0, -1.0];
-                    vertices.push(UiVertex::new(bottom_left, flat_uv, tint));
-                    vertices.push(UiVertex::new(bottom_right, flat_uv, tint));
-                    vertices.push(UiVertex::new(top_left, flat_uv, tint));
-                    vertices.push(UiVertex::new(top_left, flat_uv, tint));
-                    vertices.push(UiVertex::new(bottom_right, flat_uv, tint));
-                    vertices.push(UiVertex::new(top_right, flat_uv, tint));
+                    emit_quad(&mut vertices, clip, [top_left, top_right, bottom_right, bottom_left], [-1.0, -1.0, -1.0, -1.0], tint);
                 }
 
                 // glyphs: monospace, one advance per character, centred in
@@ -282,15 +286,8 @@ impl UiOverlayPass {
                                         let cell_top_right = place(pen_x + size, pen_y);
                                         let cell_bottom_left = place(pen_x, pen_y + size);
                                         let cell_bottom_right = place(pen_x + size, pen_y + size);
-                                        // same winding as the box quads.
-                                        // the cell's top edge is v_top since
-                                        // v grows downward in the texture
-                                        vertices.push(UiVertex::new(cell_bottom_left, [u_min, v_bottom], tint));
-                                        vertices.push(UiVertex::new(cell_bottom_right, [u_max, v_bottom], tint));
-                                        vertices.push(UiVertex::new(cell_top_left, [u_min, v_top], tint));
-                                        vertices.push(UiVertex::new(cell_top_left, [u_min, v_top], tint));
-                                        vertices.push(UiVertex::new(cell_bottom_right, [u_max, v_bottom], tint));
-                                        vertices.push(UiVertex::new(cell_top_right, [u_max, v_top], tint));
+                                        // the cell's top edge is v_top since v grows downward in the texture
+                                        emit_quad(&mut vertices, clip, [cell_top_left, cell_top_right, cell_bottom_right, cell_bottom_left], [u_min, v_top, u_max, v_bottom], tint);
                                     }
                                     None => {}
                                 }
@@ -565,6 +562,39 @@ impl UiOverlayPass {
 // flat quads sample nothing, so only image quads, spine triangles and glyphs switch textures
 fn srgb_to_linear(channel: f32) -> f32 {
     if channel <= 0.04045 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
+}
+
+// one triangle, cut to `clip` (NDC) when there is one; the cut keeps uv and tint interpolated as drawn
+fn emit(vertices: &mut Vec<UiVertex>, clip: Option<&UiClip>, triangle: [UiVertex; 3]) {
+    let Some(clip) = clip else {
+        vertices.extend_from_slice(&triangle);
+        return;
+    };
+    let position = |v: &UiVertex| Vector2::new(v.position[0], v.position[1]);
+    let lerp = |a: UiVertex, b: UiVertex, t: f32| {
+        let mix = |x: f32, y: f32| x + (y - x) * t;
+        UiVertex::new(
+            [mix(a.position[0], b.position[0]), mix(a.position[1], b.position[1])],
+            [mix(a.uv[0], b.uv[0]), mix(a.uv[1], b.uv[1])],
+            [mix(a.tint[0], b.tint[0]), mix(a.tint[1], b.tint[1]), mix(a.tint[2], b.tint[2]), mix(a.tint[3], b.tint[3])],
+        )
+    };
+    let kept = clip.cut(triangle.to_vec(), position, lerp);
+    for index in 1..kept.len().saturating_sub(1) {
+        vertices.extend_from_slice(&[kept[0], kept[index], kept[index + 1]]);
+    }
+}
+
+// a quad from its corners (top-left, top-right, bottom-right, bottom-left) and uv box [u_min, v_top, u_max, v_bottom]
+fn emit_quad(vertices: &mut Vec<UiVertex>, clip: Option<&UiClip>, corners: [[f32; 2]; 4], uv: [f32; 4], tint: [f32; 4]) {
+    let [top_left, top_right, bottom_right, bottom_left] = corners;
+    let [u_min, v_top, u_max, v_bottom] = uv;
+    let bl = UiVertex::new(bottom_left, [u_min, v_bottom], tint);
+    let br = UiVertex::new(bottom_right, [u_max, v_bottom], tint);
+    let tl = UiVertex::new(top_left, [u_min, v_top], tint);
+    let tr = UiVertex::new(top_right, [u_max, v_top], tint);
+    emit(vertices, clip, [bl, br, tl]);
+    emit(vertices, clip, [tl, br, tr]);
 }
 
 fn switch_texture(batches: &mut Vec<(UiTexture, usize)>, texture: UiTexture, at: usize) {

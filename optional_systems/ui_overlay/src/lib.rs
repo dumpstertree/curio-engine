@@ -1,3 +1,4 @@
+pub use data::ui_clip::UiClip;
 pub use data::ui_draw_call::UiDrawCall;
 pub use data::ui_font::DEFAULT_FONT;
 pub use data::ui_font::UiFontDesc;
@@ -18,6 +19,7 @@ pub use ui_pass::UiOverlayPass;
 pub use ui_pass::UiVertex;
 
 pub(crate) mod data {
+    pub(crate) mod ui_clip;
     pub(crate) mod ui_draw_call;
     pub(crate) mod ui_font;
     pub(crate) mod ui_font_grid;

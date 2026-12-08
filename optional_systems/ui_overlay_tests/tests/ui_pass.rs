@@ -9,7 +9,7 @@ use egui_wgpu::wgpu::{
 use pollster::FutureExt;
 use std::io::Write;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use ui_overlay::{SysRecordUi, UiDrawCall, UiKind, UiOverlayPass, UiRect, UiSpine, UiVector};
+use ui_overlay::{SysRecordUi, UiClip, UiDrawCall, UiKind, UiOverlayPass, UiRect, UiSpine, UiVector};
 
 const WIDTH: u32 = 128;
 const HEIGHT: u32 = 32;
@@ -405,4 +405,67 @@ fn a_vector_leaf_without_a_path_paints_nothing() {
     let empty = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, 1, 0);
     let mut ledgers = screen(vec![empty]);
     assert_eq!(changed_pixels(&mut pass, &mut ledgers, device, queue, &target), 0);
+}
+
+fn block_call(rect: UiRect, clip: Option<UiClip>) -> UiDrawCall {
+    UiDrawCall::new(rect, Color::white(), UiKind::Block, 0.0, String::new(), 12.0, 0, 0).with_clip(clip)
+}
+
+#[test]
+fn a_clipped_box_paints_only_inside_its_clip() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+    let full = UiRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32);
+    let middle = UiClip::of_box(UiRect::new(32.0, 0.0, 64.0, 32.0), 0.0, Vector2::one());
+    let mut ledgers = screen(vec![block_call(full, Some(middle))]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    let grey = pixel(&bytes, 0, 0);
+    assert_ne!(grey, WHITE);
+    assert_eq!((pixel(&bytes, 16, 16), pixel(&bytes, 64, 16), pixel(&bytes, 110, 16)), (grey, WHITE, grey));
+
+    // a clip with no area hides the box altogether
+    let nothing = UiClip::of_box(UiRect::new(32.0, 0.0, 0.0, 32.0), 0.0, Vector2::one());
+    let mut ledgers = screen(vec![block_call(full, Some(nothing))]);
+    assert_eq!(changed_pixels(&mut pass, &mut ledgers, device, queue, &target), 0);
+}
+
+#[test]
+fn a_turned_clip_cuts_along_its_turned_edges() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+    // a 32 px square at x 48..80 turned an eighth: a diamond reaching 22.6 px from (64, 16)
+    let diamond = UiClip::of_box(UiRect::new(48.0, 0.0, 32.0, 32.0), std::f32::consts::FRAC_PI_4, Vector2::one());
+    let mut ledgers = screen(vec![block_call(UiRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32), Some(diamond))]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    let grey = pixel(&bytes, 0, 0);
+    assert_eq!(pixel(&bytes, 64, 16), WHITE);
+    assert_eq!(pixel(&bytes, 44, 16), WHITE, "the diamond's left point reaches past the upright square");
+    assert_eq!(pixel(&bytes, 50, 2), grey, "the upright square's corner is cut off");
+}
+
+#[test]
+fn a_clipped_image_keeps_its_texture_where_it_shows() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    register_texture(9104, RED, BLUE);
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+    let bottom = UiClip::of_box(UiRect::new(0.0, 16.0, WIDTH as f32, 16.0), 0.0, Vector2::one());
+    let mut ledgers = screen(vec![image_call(UiRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32), Color::white(), 9104, 0).with_clip(Some(bottom))]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    assert_eq!(pixel(&bytes, 64, 4), pixel(&bytes, 0, 0), "the cut-away top half paints nothing");
+    assert_eq!(pixel(&bytes, 64, 29), BLUE, "the bottom keeps the texture's bottom row, not a stretched copy");
 }

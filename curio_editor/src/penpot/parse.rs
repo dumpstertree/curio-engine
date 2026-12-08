@@ -327,6 +327,7 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, parent: ParentBox, depth: usize
         height: height as f32,
         layout_mode,
         item_spacing,
+        clips: kind_raw == "frame" && !bool_of(shape, "show-content"),
         fill_hex,
         font_size,
         image_fill: image.is_some(),

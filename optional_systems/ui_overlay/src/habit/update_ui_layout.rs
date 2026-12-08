@@ -17,7 +17,7 @@ use taffy::{
     tree::{NodeId, TaffyTree},
 };
 
-use crate::{SysRecordUi, UiDrawCall, UiKind, UiNode, UiRect, UiSpine, UiVector};
+use crate::{SysRecordUi, UiClip, UiDrawCall, UiKind, UiNode, UiRect, UiSpine, UiVector};
 use time::ExtensionsLedger;
 
 // one UI node's bookkeeping for this frame, keyed by the instance id of
@@ -394,9 +394,10 @@ impl Habit for Instance {
         }
 
         // copy the boxes onto the screen, parents first so a child starts from
-        // its parent's resolved box, turn, scale and layer
-        let mut placed: HashMap<i32, (UiRect, f32, Vector2, f32)> = HashMap::new();
+        // its parent's resolved box, turn, scale and layer, and the clip it hands its children
+        let mut placed: HashMap<i32, (UiRect, f32, Vector2, f32, Option<UiClip>)> = HashMap::new();
         let mut orders: HashMap<i32, u32> = HashMap::new();
+        let mut clips: HashMap<i32, Option<UiClip>> = HashMap::new();
         for pair in deepest_first.iter().rev() {
             let id = pair.1;
             if let Some(entry) = entries.get(&id) {
@@ -416,22 +417,35 @@ impl Habit for Instance {
                             }
                             // taffy answers each node inside its upright parent, so carry
                             // that answer through the parent's own turn and scale
-                            let mut parent = (UiRect::zero(), 0.0, Vector2::one(), 0.0);
+                            let mut parent = (UiRect::zero(), 0.0, Vector2::one(), 0.0, None);
                             if let Some(parent_id) = entry.parent_ui
                                 && let Some(found) = placed.get(&parent_id)
                             {
-                                parent = *found;
+                                parent = found.clone();
                             }
-                            let (parent_rect, parent_rotation, parent_scale, parent_depth) = parent;
+                            let (parent_rect, parent_rotation, parent_scale, parent_depth, clip) = parent;
                             let local_center = Vector2::new(parent_rect.x + finite(resolved.location.x) + width * 0.5, parent_rect.y + finite(resolved.location.y) + height * 0.5);
                             let center = parent_rect.turn_point(local_center.x, local_center.y, parent_rotation, parent_scale);
                             let rect = UiRect::new(center.x - width * 0.5, center.y - height * 0.5, width, height);
                             let rotation = parent_rotation + entry.rotation;
                             let scale = Vector2::new(parent_scale.x * entry.scale.x, parent_scale.y * entry.scale.y);
                             let depth = parent_depth + entry.offset_z;
-                            placed.insert(id, (rect, rotation, scale, depth));
-                            // hit-test against the box as it will be drawn
-                            let hovered = rect.contains_turned(cursor.x, cursor.y, rotation, scale);
+                            let children_clip = if entry.node.clip {
+                                let own = UiClip::of_box(rect, rotation, scale);
+                                Some(
+                                    clip.as_ref()
+                                        .map_or(own.clone(), |outer| outer.intersect(&own)),
+                                )
+                            } else {
+                                clip.clone()
+                            };
+                            placed.insert(id, (rect, rotation, scale, depth, children_clip));
+                            // hit-test against the box as it will be drawn, clipped part excluded
+                            let hovered = rect.contains_turned(cursor.x, cursor.y, rotation, scale)
+                                && clip
+                                    .as_ref()
+                                    .is_none_or(|clip| clip.contains(cursor.x, cursor.y));
+                            clips.insert(id, clip);
                             entry.form.try_edit_facet::<UiNode>(|facet| {
                                 facet.rect = rect;
                                 facet.rotation = rotation;
@@ -493,7 +507,8 @@ impl Habit for Instance {
                             .turned(facet.rotation, facet.scale)
                             .with_image(facet.image)
                             .with_spine(spine)
-                            .with_vector(vector),
+                            .with_vector(vector)
+                            .with_clip(clips.get(id).cloned().flatten()),
                     );
                 }
             }
