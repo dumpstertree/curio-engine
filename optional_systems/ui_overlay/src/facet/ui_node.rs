@@ -29,8 +29,8 @@ pub struct UiNode {
     pub gap: f32,
     /// how much a panel child claim's leftover space in its row
     pub flex_grow: f32,
-    /// paint colour. `Color`'s own default is fully clear, so the layout
-    /// habit paints white when this is left unset
+    /// paint colour, and a Text leaf's glyph ink. Left unset (fully clear),
+    /// the layout habit paints white, or black ink for a Text leaf
     pub color: Color,
     /// label painted from the shared font atlas inside this box. Empty means
     /// no text; layout is monospace, one advance per character
@@ -156,7 +156,8 @@ impl UiNode {
             min_height: 0.0,
             gap: 0.0,
             flex_grow: 0.0,
-            color: Color::white(),
+            // unset, so the layout habit picks the kind's default
+            color: Color::clear(),
             text: String::new(),
             font_size: 12.0,
             image: None,

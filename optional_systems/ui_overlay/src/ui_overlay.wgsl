@@ -35,3 +35,11 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     let sampled = textureSample(font_atlas, font_sampler, in.uv);
     return select(in.tint, in.tint * sampled, in.uv.x >= 0.0);
 }
+
+@fragment
+fn fs_glyph(in: VSOut) -> @location(0) vec4<f32> {
+    // the atlas's alpha is the glyph's coverage; its ink colour is ignored so
+    // text paints in the tint. flat boxes share this batch and keep the tint
+    let coverage = textureSample(font_atlas, font_sampler, in.uv).a;
+    return select(in.tint, vec4<f32>(in.tint.rgb, in.tint.a * coverage), in.uv.x >= 0.0);
+}

@@ -77,6 +77,7 @@ impl UiVertex {
 pub struct UiOverlayPass {
     // built on the first frame that has anything to draw
     pipeline: Option<RenderPipeline>,
+    glyph_pipeline: Option<RenderPipeline>,
     vertex_buffer: Option<Buffer>,
     vertex_capacity: usize,
     // the shared atlas: curio_core's built-in texture asset, held as an
@@ -102,6 +103,7 @@ impl UiOverlayPass {
     pub fn new() -> UiOverlayPass {
         UiOverlayPass {
             pipeline: None,
+            glyph_pipeline: None,
             vertex_buffer: None,
             vertex_capacity: 0,
             font_atlas: None,
@@ -267,6 +269,8 @@ impl UiOverlayPass {
                     match &self.font_grid {
                         Some(grid) => {
                             switch_texture(&mut batches, UiTexture::Font, vertices.len());
+                            // a Text leaf's colour is its ink; any other kind's colour is its box, so its label keeps black ink
+                            let ink = if draw_call.kind == UiKind::Text { tint } else { [0.0, 0.0, 0.0, tint[3]] };
                             let size = draw_call.font_size;
                             let line_width = (draw_call.text.chars().count() as f32) * size;
                             let pen_y = if size > rect.height { rect.y } else { rect.y + (rect.height - size) * 0.5 };
@@ -287,7 +291,7 @@ impl UiOverlayPass {
                                         let cell_bottom_left = place(pen_x, pen_y + size);
                                         let cell_bottom_right = place(pen_x + size, pen_y + size);
                                         // the cell's top edge is v_top since v grows downward in the texture
-                                        emit_quad(&mut vertices, clip, [cell_top_left, cell_top_right, cell_bottom_right, cell_bottom_left], [u_min, v_top, u_max, v_bottom], tint);
+                                        emit_quad(&mut vertices, clip, [cell_top_left, cell_top_right, cell_bottom_right, cell_bottom_left], [u_min, v_top, u_max, v_bottom], ink);
                                     }
                                     None => {}
                                 }
@@ -470,31 +474,36 @@ impl UiOverlayPass {
                 label: Some("ui overlay shader"),
                 source: ShaderSource::Wgsl(include_str!("ui_overlay.wgsl").into()),
             });
-            self.pipeline = Some(device.create_render_pipeline(&RenderPipelineDescriptor {
-                label: Some("ui overlay pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[UiVertex::desc()],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    targets: &[Some(ColorTargetState {
-                        format: TextureFormat::Rgba8UnormSrgb,
-                        blend: Some(BlendState::ALPHA_BLENDING),
-                        write_mask: ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: ui_primitive,
-                depth_stencil: None,
-                multisample: MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            }));
+            let build = |label: &str, fragment: &str| {
+                device.create_render_pipeline(&RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        buffers: &[UiVertex::desc()],
+                        compilation_options: Default::default(),
+                    },
+                    fragment: Some(FragmentState {
+                        module: &shader,
+                        entry_point: Some(fragment),
+                        targets: &[Some(ColorTargetState {
+                            format: TextureFormat::Rgba8UnormSrgb,
+                            blend: Some(BlendState::ALPHA_BLENDING),
+                            write_mask: ColorWrites::ALL,
+                        })],
+                        compilation_options: Default::default(),
+                    }),
+                    primitive: ui_primitive,
+                    depth_stencil: None,
+                    multisample: MultisampleState::default(),
+                    multiview: None,
+                    cache: None,
+                })
+            };
+            self.pipeline = Some(build("ui overlay pipeline", "fs_main"));
+            // glyphs read only the atlas coverage, so the ink colour is the tint alone
+            self.glyph_pipeline = Some(build("ui overlay glyph pipeline", "fs_glyph"));
             // the pipeline and bind group reference these layouts by handle,
             // so the pass has to keep all three alive
             self.font_layout = Some(font_layout);
@@ -530,7 +539,6 @@ impl UiOverlayPass {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(self.pipeline.as_ref().unwrap());
         pass.set_vertex_buffer(0, self.vertex_buffer.as_ref().unwrap().slice(..));
         for (index, (texture, start)) in batches.iter().enumerate() {
             let end = batches
@@ -553,6 +561,8 @@ impl UiOverlayPass {
                     .map(|(_, _, bind_group)| bind_group),
                 UiTexture::Font => None,
             };
+            let pipeline = if *texture == UiTexture::Font { &self.glyph_pipeline } else { &self.pipeline };
+            pass.set_pipeline(pipeline.as_ref().unwrap());
             pass.set_bind_group(0, bind_group.unwrap_or(self.font_bind_group.as_ref().unwrap()), &[]);
             pass.draw((*start as u32)..(end as u32), 0..1);
         }

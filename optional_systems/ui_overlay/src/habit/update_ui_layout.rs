@@ -96,9 +96,13 @@ fn brighten(color: Color, amount: f32) -> Color {
     Color::new_01(clamp_01(color.as_r_01() * amount), clamp_01(color.as_g_01() * amount), clamp_01(color.as_b_01() * amount), color.as_a_01())
 }
 // Color's own Default is fully clear, so an authored box that never got a
-// colour would paint nothing — white is what the author meant
-fn visible_color(color: Color) -> Color {
-    if color == Color::clear() { Color::white() } else { color }
+// colour would paint nothing: white is what the author meant, black ink for text
+fn visible_color(color: Color, kind: UiKind) -> Color {
+    match (color == Color::clear(), kind) {
+        (false, _) => color,
+        (true, UiKind::Text) => Color::black(),
+        (true, _) => Color::white(),
+    }
 }
 
 // a form is shown only while it and every ancestor are enabled. Walked here because
@@ -480,7 +484,7 @@ impl Habit for Instance {
                     if !(facet.rect.width > 0.0 && facet.rect.height > 0.0) {
                         continue;
                     }
-                    let mut color = visible_color(facet.color);
+                    let mut color = visible_color(facet.color, facet.kind);
                     if facet.clicked {
                         color = brighten(color, 1.3);
                     } else if facet.hovered {
