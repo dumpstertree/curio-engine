@@ -157,8 +157,9 @@ impl UiOverlayPass {
                     continue;
                 }
                 let color = draw_call.color;
-                // curio_core Color keeps its channels private behind accessors
-                let tint = [color.as_r_01(), color.as_g_01(), color.as_b_01(), color.as_a_01()];
+                // authored colours are sRGB like the design tools they come from; the target is an
+                // sRGB view that encodes on write, so the shader must be handed linear values
+                let tint = [srgb_to_linear(color.as_r_01()), srgb_to_linear(color.as_g_01()), srgb_to_linear(color.as_b_01()), color.as_a_01()];
 
                 // a point of the upright box → turned and scaled about its centre → NDC
                 let place = |px: f32, py: f32| {
@@ -501,6 +502,10 @@ impl UiOverlayPass {
 }
 
 // flat quads sample nothing, so only image quads, spine triangles and glyphs switch textures
+fn srgb_to_linear(channel: f32) -> f32 {
+    if channel <= 0.04045 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
+}
+
 fn switch_texture(batches: &mut Vec<(UiTexture, usize)>, texture: UiTexture, at: usize) {
     let last = batches.last_mut().unwrap();
     if last.0 == texture {
