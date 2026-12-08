@@ -69,6 +69,41 @@ mod tests {
         assert!((max_x - 1.1).abs() < 0.001);
     }
 
+    // b-u9u9: every slot shares its skin's attachments, whose refcounts spine-c does not guard,
+    // so many animations over many slots crashed the process when they baked on several threads
+    #[test]
+    fn many_animations_sharing_attachments_bake_without_crashing() {
+        let slots: Vec<String> = (0..8)
+            .map(|i| format!(r#"{{ "name": "s{}", "bone": "root", "attachment": "box" }}"#, i))
+            .collect();
+        let skins: Vec<String> = (0..8)
+            .map(|i| format!(r#""s{}": {{ "box": {{ "width": 20, "height": 10 }} }}"#, i))
+            .collect();
+        let animations: Vec<String> = (0..32)
+            .map(|i| format!(r#""a{}": {{ "bones": {{ "root": {{ "translate": [ {{ "time": 0, "x": 0, "y": 0 }}, {{ "time": 2, "x": {}, "y": 0 }} ] }} }} }}"#, i, i))
+            .collect();
+        let json = format!(
+            r#"{{ "skeleton": {{ "hash": "fixture", "spine": "3.8.99", "width": 20, "height": 10 }}, "bones": [ {{ "name": "root" }} ], "slots": [ {} ], "skins": [ {{ "name": "default", "attachments": {{ {} }} }} ], "animations": {{ {} }} }}"#,
+            slots.join(", "),
+            skins.join(", "),
+            animations.join(", ")
+        );
+        for _ in 0..20 {
+            let asset = SpineAsset::from_parts(json.as_bytes(), ATLAS.as_bytes(), Vec::new()).unwrap();
+            assert_eq!(asset.animation_names().len(), 32);
+            for name in asset.animation_names() {
+                let animation = asset.animation(&name).unwrap();
+                assert_eq!(animation.frames().len(), 2 * SpineAnimation::FPS as usize);
+                assert!(
+                    animation
+                        .frames()
+                        .iter()
+                        .all(|frame| frame.meshes().len() == 8)
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_bad_export_is_an_error_not_a_panic() {
         assert!(SpineAsset::from_parts(b"not json", ATLAS.as_bytes(), Vec::new()).is_err());

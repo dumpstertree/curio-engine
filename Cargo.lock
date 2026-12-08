@@ -4772,7 +4772,6 @@ version = "0.1.0"
 dependencies = [
  "curio_core",
  "mint",
- "rayon",
  "zip",
 ]
 
