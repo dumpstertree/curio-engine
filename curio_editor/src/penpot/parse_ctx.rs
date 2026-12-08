@@ -10,4 +10,6 @@ pub struct ParseCtx<'a> {
     /// `(shape id, shape name, media object id, mime type)` per visible image to download.
     pub images: Vec<(String, String, String, String)>,
     pub warnings: Vec<String>,
+    /// Names of paths and ellipses, which import as their bounding box.
+    pub vector_boxes: Vec<String>,
 }

@@ -3,6 +3,7 @@
 //! tree, makes positions parent-relative and renames types to the Figma spellings `convert` reads.
 
 use crate::figma::FigmaNode;
+use crate::penpot::parent_box::ParentBox;
 use crate::penpot::parse_ctx::ParseCtx;
 
 use serde_json::Value;
@@ -72,27 +73,54 @@ fn hex_color(raw: &str) -> String {
     String::new()
 }
 
-/// First visible solid colour of a `fills` list, and the first image fill's media reference.
-fn read_fills(fills: &[Value]) -> (String, Option<(String, String)>) {
+/// `"#rrggbb"` with `alpha` (0..1) appended as a fourth byte when it is not opaque.
+fn with_alpha(hex: &str, alpha: f64) -> String {
+    if hex.is_empty() || alpha >= 1.0 {
+        return hex.to_string();
+    }
+    format!("{hex}{:02x}", (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// `hex` with its alpha (opaque when it has none) multiplied by `factor`.
+fn fade(hex: &str, factor: f64) -> String {
+    if hex.len() < 7 || factor >= 1.0 {
+        return hex.to_string();
+    }
+    let alpha = hex
+        .get(7..9)
+        .and_then(|a| u8::from_str_radix(a, 16).ok())
+        .unwrap_or(255) as f64
+        / 255.0;
+    with_alpha(&hex[..7], alpha * factor)
+}
+
+/// First visible solid colour of a `fills` list, the first image fill's media reference, and
+/// the `fill-opacity` of each (1 when unset).
+fn read_fills(fills: &[Value]) -> (String, f64, Option<(String, String)>, f64) {
     let mut hex = String::new();
+    let mut hex_opacity = 1.0;
     let mut image = None;
+    let mut image_opacity = 1.0;
     for fill in fills {
         if bool_of(fill, "hidden") {
             continue;
         }
+        let opacity = num_of(fill, "fill-opacity").unwrap_or(1.0);
         if let Some(img) = field(fill, "fill-image") {
             if image.is_none() {
                 if let Some(id) = str_of(img, "id") {
                     image = Some((id, str_of(img, "mtype").unwrap_or_default()));
+                    image_opacity = opacity;
                 }
             }
             continue;
         }
         if hex.is_empty() {
             hex = hex_color(&str_of(fill, "fill-color").unwrap_or_default());
+            hex_opacity = opacity;
         }
     }
-    (hex, image)
+    (hex, hex_opacity, image, image_opacity)
 }
 
 /// Text `content` tree (root -> paragraph-set -> paragraph -> leaves): the label with paragraphs
@@ -102,7 +130,8 @@ fn read_text(content: &Value) -> (String, f32, String) {
     let mut font_size = 0.0;
     let mut color = String::new();
     collect_text(content, &mut paragraphs, &mut font_size, &mut color);
-    (paragraphs.join("\n"), font_size, color)
+    // Penpot ends a text with an empty paragraph after a trailing return
+    (paragraphs.join("\n").trim_end_matches('\n').to_string(), font_size, color)
 }
 
 fn collect_text(node: &Value, paragraphs: &mut Vec<String>, font_size: &mut f32, color: &mut String) {
@@ -118,7 +147,8 @@ fn collect_text(node: &Value, paragraphs: &mut Vec<String>, font_size: &mut f32,
             *font_size = num_of(node, "font-size").unwrap_or(0.0) as f32;
         }
         if color.is_empty() {
-            *color = read_fills(items(node, "fills")).0;
+            let (hex, opacity, _, _) = read_fills(items(node, "fills"));
+            *color = with_alpha(&hex, opacity);
         }
         if color.is_empty() {
             *color = hex_color(&str_of(node, "fill-color").unwrap_or_default());
@@ -140,22 +170,49 @@ fn read_box(shape: &Value) -> (f64, f64, f64, f64) {
     (pick("x"), pick("y"), pick("width"), pick("height"))
 }
 
-/// Shape `id` and its subtree; `origin` is the parent's absolute top-left.
-pub fn parse_shape(ctx: &mut ParseCtx, id: &str, origin: (f64, f64), depth: usize) -> Option<FigmaNode> {
+/// Shape `id` and its subtree, placed in `parent`'s upright box.
+pub fn parse_shape(ctx: &mut ParseCtx, id: &str, parent: ParentBox, depth: usize) -> Option<FigmaNode> {
     let shape = ctx.objects.get(id)?;
     let kind_raw = str_of(shape, "type").unwrap_or_default();
     let name = str_of(shape, "name")
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| "unnamed".to_string());
     let (x, y, width, height) = read_box(shape);
+    // Penpot keeps a turned shape's box upright around its true page-space centre and turns it
+    // clockwise; ui_overlay turns a child about its centre inside its parent's upright box.
+    let rotation = num_of(shape, "rotation").unwrap_or(0.0);
+    let center = (x + width * 0.5, y + height * 0.5);
+    let (sin, cos) = parent.rotation.to_radians().sin_cos();
+    let (dx, dy) = (center.0 - parent.center.0, center.1 - parent.center.1);
+    let local_center = (dx * cos + dy * sin + parent.size.0 * 0.5, -dx * sin + dy * cos + parent.size.1 * 0.5);
+    let mut roll = (parent.rotation - rotation) % 360.0;
+    if roll > 180.0 {
+        roll -= 360.0;
+    } else if roll <= -180.0 {
+        roll += 360.0;
+    }
 
-    let (mut fill_hex, mut image) = read_fills(items(shape, "fills"));
+    let layer_opacity = num_of(shape, "opacity").unwrap_or(1.0);
+    let (solid_hex, solid_opacity, mut image, mut image_opacity) = read_fills(items(shape, "fills"));
+    let mut fill_hex = with_alpha(&solid_hex, solid_opacity * layer_opacity);
     if kind_raw == "image" {
         if let Some(meta) = field(shape, "metadata") {
             if let Some(media) = str_of(meta, "id") {
                 image = Some((media, str_of(meta, "mtype").unwrap_or_default()));
+                image_opacity = 1.0;
             }
         }
+    }
+    // an image leaf paints its texture multiplied by its colour, so a faded image is a white tint
+    if image.is_some() {
+        fill_hex = with_alpha("#ffffff", image_opacity * layer_opacity);
+    }
+    if let Some(mode) = str_of(shape, "blend-mode").filter(|m| m != "normal") {
+        ctx.warnings
+            .push(format!("'{name}' uses blend mode '{mode}': imported as a normal blend"));
+    }
+    if kind_raw == "path" || kind_raw == "circle" {
+        ctx.vector_boxes.push(name.clone());
     }
 
     let mut text = None;
@@ -165,7 +222,7 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, origin: (f64, f64), depth: usiz
         text = Some(label);
         font_size = size;
         if !color.is_empty() {
-            fill_hex = color;
+            fill_hex = fade(&color, layer_opacity);
         }
     }
 
@@ -223,7 +280,8 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, origin: (f64, f64), depth: usiz
     if depth < 256 {
         for child in items(shape, "shapes") {
             let Some(child_id) = child.as_str() else { continue };
-            if let Some(node) = parse_shape(ctx, child_id, (x, y), depth + 1) {
+            let me = ParentBox { center, size: (width, height), rotation };
+            if let Some(node) = parse_shape(ctx, child_id, me, depth + 1) {
                 children.push(node);
             }
         }
@@ -241,9 +299,10 @@ pub fn parse_shape(ctx: &mut ParseCtx, id: &str, origin: (f64, f64), depth: usiz
         name,
         kind,
         visible: !bool_of(shape, "hidden"),
-        tx: (x - origin.0) as f32,
-        ty: (y - origin.1) as f32,
-        roll_deg: num_of(shape, "rotation").unwrap_or(0.0) as f32,
+        tx: (local_center.0 - width * 0.5) as f32,
+        ty: (local_center.1 - height * 0.5) as f32,
+        roll_deg: roll as f32,
+        roll_about_centre: true,
         width: width as f32,
         height: height as f32,
         layout_mode,
@@ -266,7 +325,7 @@ pub fn parse_page(ctx: &mut ParseCtx) -> Vec<FigmaNode> {
         .filter_map(|v| v.as_str().map(|s| s.to_string()))
         .collect();
     for id in ids {
-        if let Some(node) = parse_shape(ctx, &id, (0.0, 0.0), 0) {
+        if let Some(node) = parse_shape(ctx, &id, ParentBox::PAGE, 0) {
             roots.push(node);
         }
     }

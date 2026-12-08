@@ -3,6 +3,7 @@
 //! both importers produce the same ui_overlay output. Runs on a job thread like the Figma import.
 
 pub mod http;
+pub mod parent_box;
 pub mod parse;
 pub mod parse_ctx;
 pub mod penpot_state;
@@ -94,6 +95,7 @@ fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, fil
         file_id: &file_id,
         images: Vec::new(),
         warnings: Vec::new(),
+        vector_boxes: Vec::new(),
     };
     let mut roots = Vec::new();
     for id in &page_ids {
@@ -112,6 +114,14 @@ fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, fil
     let written_images = textures.len();
 
     let mut warnings = ctx.warnings;
+    if !ctx.vector_boxes.is_empty() {
+        let mut names = ctx.vector_boxes.clone();
+        names.sort();
+        names.dedup();
+        let shown = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+        let more = if names.len() > 8 { ", ..." } else { "" };
+        warnings.push(format!("{} vector shape(s) imported as their bounding boxes, not their outlines: {shown}{more}", ctx.vector_boxes.len()));
+    }
     let mut written_comps = 0;
     for (order, root) in roots.into_iter().enumerate() {
         let file = format!("{}.comp", slugify(&root.name));

@@ -135,6 +135,9 @@ pub struct FigmaNode {
     pub tx: f32,
     pub ty: f32,
     pub roll_deg: f32,
+    // true when `roll_deg` turns the box about its centre with tx/ty its upright top-left, as
+    // ui_overlay does (Penpot); Figma turns about the corner, so its rotation is not imported
+    pub roll_about_centre: bool,
     // absoluteBoundingBox size (now authored straight into UiNode width/height).
     pub width: f32,
     pub height: f32,
@@ -351,6 +354,7 @@ pub fn parse_node(v: &Value) -> FigmaNode {
         tx: txv as f32,
         ty: tyv as f32,
         roll_deg: roll_deg as f32,
+        roll_about_centre: false,
         width: width as f32,
         height: height as f32,
         layout_mode: layout_mode,
@@ -411,14 +415,33 @@ fn subst4(templ: &str, a: String, b: String, c: String, d: String) -> String {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// IR -> ui_overlay comp: frames/groups/instances become `uinode` panels,
-/// leaves carry a `uinode` plus a `transform3d` whose position is Figma's own
-/// parent-relative pixels (y down - UiRect grows down like Figma, no flip).
-/// Panels float in taffy flow (placement is a plan 7b gap); leaves are exact.
+/// leaves carry a `uinode` plus a `transform3d` whose position is the design's
+/// parent-relative pixels (y down: UiRect grows down like Figma, no flip).
 /// `textures` maps an image node's id to the uid of its exported texture.
 pub fn convert(node: FigmaNode, order: i32, textures: &HashMap<String, i16>, warnings: &mut Vec<String>) -> PrefabGameObjectRaw {
+    let is_panel = node.kind == "FRAME" || node.kind == "GROUP" || node.kind == "CANVAS" || node.kind == "INSTANCE";
+    let layer = if is_panel { 0.0 } else { order as f32 };
+    let mut painted = 0;
+    convert_node(node, layer, 0, &mut painted, textures, warnings)
+}
+
+// Layers add up down the ui tree, so each node's z is its preorder paint index minus its
+// parent's (less one): every subtree then paints whole, above earlier siblings and their subtrees.
+fn convert_node(node: FigmaNode, layer: f32, index: i32, painted: &mut i32, textures: &HashMap<String, i16>, warnings: &mut Vec<String>) -> PrefabGameObjectRaw {
     let mut components = Vec::new();
 
     let is_panel = node.kind == "FRAME" || node.kind == "GROUP" || node.kind == "CANVAS" || node.kind == "INSTANCE";
+    let turned = node.roll_deg.abs() > 0.001;
+    let place = |tx: f32, ty: f32| {
+        let mut tf = vec![join_field("position", &format_tuple(&[tx, ty, layer]))];
+        if turned && node.roll_about_centre {
+            tf.push(join_field("rotation", &format_tuple(&[0.0, 0.0, node.roll_deg])));
+        }
+        PrefabComponentRaw { kind: "transform3d".to_string(), fields: tf }
+    };
+    if turned && !node.roll_about_centre {
+        warnings.push(subst1("'{0}' is rotated - not imported yet: Figma turns about the corner, ui_overlay about the centre", node.name.clone()));
+    }
 
     if is_panel {
         let mut fields = Vec::new();
@@ -435,19 +458,15 @@ pub fn convert(node: FigmaNode, order: i32, textures: &HashMap<String, i16>, war
         if node.layout_mode == "VERTICAL" {
             warnings.push(subst1("'{0}' uses vertical auto-layout - flow is row-only today, child order kept", node.name.clone()));
         }
-        // free-form frames (no auto-layout) keep their Figma placement: the
+        // free-form frames (no auto-layout) keep their design placement: the
         // `absolute` flag hangs the panel at its own Transform3D offset inside
-        // the nearest UI ancestor, mirroring Figma's parent-relative x/y
+        // the nearest UI ancestor; a flow panel's transform only gives its layer and turn
         let free_form = node.layout_mode.is_empty() || node.layout_mode == "NONE";
         if free_form {
             fields.push(join_field("absolute", "true"));
         }
         components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
-        if free_form {
-            let mut tf = Vec::new();
-            tf.push(join_field("position", &format_tuple(&[node.tx, node.ty, 0.0])));
-            components.push(PrefabComponentRaw { kind: "transform3d".to_string(), fields: tf });
-        }
+        components.push(if free_form { place(node.tx, node.ty) } else { place(0.0, 0.0) });
     } else if node.kind == "TEXT" {
         let mut fields = Vec::new();
         fields.push(join_field("kind", "text"));
@@ -463,13 +482,15 @@ pub fn convert(node: FigmaNode, order: i32, textures: &HashMap<String, i16>, war
         if !node.fill_hex.is_empty() {
             fields.push(join_field("color", &node.fill_hex));
         }
-        components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
-        let mut tf = Vec::new();
-        tf.push(join_field("position", &format_tuple(&[node.tx, node.ty, order as f32])));
-        components.push(PrefabComponentRaw { kind: "transform3d".to_string(), fields: tf });
-        if node.roll_deg.abs() > 0.001 {
-            warnings.push(subst1("'{0}' is rotated - not imported yet: Figma turns about the corner, ui_overlay about the centre", node.name.clone()));
+        // without a box an absolute leaf stretches to its parent's right and bottom edges
+        if node.width > 0.0 {
+            fields.push(join_field("width", &numstr(node.width)));
         }
+        if node.height > 0.0 {
+            fields.push(join_field("height", &numstr(node.height)));
+        }
+        components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
+        components.push(place(node.tx, node.ty));
     } else if node.image_fill {
         let mut fields = Vec::new();
         fields.push(join_field("kind", "image"));
@@ -483,10 +504,12 @@ pub fn convert(node: FigmaNode, order: i32, textures: &HashMap<String, i16>, war
             Some(uid) => fields.push(join_field("image", &uid.to_string())),
             None => warnings.push(subst1("image node '{0}' paints as a flat quad: its image was not exported as a texture", node.name.clone())),
         }
+        // an image's tint, which carries its opacity
+        if !node.fill_hex.is_empty() {
+            fields.push(join_field("color", &node.fill_hex));
+        }
         components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
-        let mut tf = Vec::new();
-        tf.push(join_field("position", &format_tuple(&[node.tx, node.ty, order as f32])));
-        components.push(PrefabComponentRaw { kind: "transform3d".to_string(), fields: tf });
+        components.push(place(node.tx, node.ty));
     } else if !node.fill_hex.is_empty() {
         let mut fields = Vec::new();
         fields.push(join_field("kind", "block"));
@@ -498,21 +521,30 @@ pub fn convert(node: FigmaNode, order: i32, textures: &HashMap<String, i16>, war
         }
         fields.push(join_field("color", &node.fill_hex));
         components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
-        let mut tf = Vec::new();
-        tf.push(join_field("position", &format_tuple(&[node.tx, node.ty, order as f32])));
-        components.push(PrefabComponentRaw { kind: "transform3d".to_string(), fields: tf });
-        if node.roll_deg.abs() > 0.001 {
-            warnings.push(subst1("'{0}' is rotated - not imported yet: Figma turns about the corner, ui_overlay about the centre", node.name.clone()));
-        }
+        components.push(place(node.tx, node.ty));
     } else if node.children.is_empty() {
         warnings.push(subst2("'{0}' ({1}) got no ui facet - bake it in Figma or extend the importer", node.name.clone(), node.kind.clone()));
     }
 
     let mut children_out = Vec::new();
-    let mut child_order = 0;
+    // a panel never paints, so a filled frame gets a block behind its children
+    if is_panel && !node.fill_hex.is_empty() && node.width > 0.0 && node.height > 0.0 {
+        *painted += 1;
+        let fill_layer = (*painted - index - 1) as f32;
+        let fill_fields = vec![join_field("kind", "block"), join_field("width", &numstr(node.width)), join_field("height", &numstr(node.height)), join_field("color", &node.fill_hex)];
+        let fill_place = vec![join_field("position", &format_tuple(&[0.0, 0.0, fill_layer]))];
+        children_out.push(PrefabGameObjectRaw {
+            enabled: true,
+            name: subst1("{0} fill", node.name.clone()),
+            base: None,
+            components: vec![PrefabComponentRaw { kind: "uinode".to_string(), fields: fill_fields }, PrefabComponentRaw { kind: "transform3d".to_string(), fields: fill_place }],
+            children: Vec::new(),
+        });
+    }
     for child in node.children {
-        children_out.push(convert(child, child_order, textures, warnings));
-        child_order += 1;
+        *painted += 1;
+        let child_index = *painted;
+        children_out.push(convert_node(child, (child_index - index - 1) as f32, child_index, painted, textures, warnings));
     }
 
     let comp_base = if node.base.is_none() { None } else { Some(subst1("{0}.comp", slugify(&node.base.unwrap()))) };
@@ -1040,6 +1072,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         tx: 20.0,
         ty: 12.0,
         roll_deg: 0.0,
+        roll_about_centre: false,
         width: 100.0,
         height: 16.0,
         layout_mode: String::new(),
@@ -1059,6 +1092,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         tx: 40.0,
         ty: 20.0,
         roll_deg: 0.0,
+        roll_about_centre: false,
         width: 64.0,
         height: 64.0,
         layout_mode: String::new(),
@@ -1078,6 +1112,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         tx: 60.0,
         ty: 30.0,
         roll_deg: 0.0,
+        roll_about_centre: false,
         width: 120.0,
         height: 40.0,
         layout_mode: "NONE".to_string(),
@@ -1097,6 +1132,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         tx: 0.0,
         ty: 0.0,
         roll_deg: 0.0,
+        roll_about_centre: false,
         width: 320.0,
         height: 240.0,
         layout_mode: "HORIZONTAL".to_string(),
@@ -1153,7 +1189,7 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         }
     }
     assert!(card_ok);
-    assert!(yaml.contains("position: (60.0,30.0,0.0)"));
+    assert!(yaml.contains("position: (60.0,30.0,2.0)"));
 
     // the whole doc speaks the ui_overlay registry key, not the old 3D facets
     assert!(yaml.contains("uinode"));
