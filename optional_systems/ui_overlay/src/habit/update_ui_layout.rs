@@ -17,7 +17,7 @@ use taffy::{
     tree::{NodeId, TaffyTree},
 };
 
-use crate::{SysRecordUi, UiDrawCall, UiKind, UiNode, UiRect, UiSpine};
+use crate::{SysRecordUi, UiDrawCall, UiKind, UiNode, UiRect, UiSpine, UiVector};
 use time::ExtensionsLedger;
 
 // one UI node's bookkeeping for this frame, keyed by the instance id of
@@ -480,11 +480,20 @@ impl Habit for Instance {
                         Some(asset) if facet.kind == UiKind::Spine => Some(UiSpine::new(asset, &facet.animation, facet.spine_time, facet.looping)),
                         _ => None,
                     };
+                    let vector = if facet.kind == UiKind::Vector && !facet.path.is_empty() {
+                        // an unsized axis maps the path 1:1 onto the laid-out box
+                        let view_width = if facet.width > 0.0 { facet.width } else { facet.rect.width };
+                        let view_height = if facet.height > 0.0 { facet.height } else { facet.rect.height };
+                        Some(UiVector::new(&facet.path, facet.even_odd, Vector2::new(view_width, view_height)))
+                    } else {
+                        None
+                    };
                     screen.draw_calls.push(
                         UiDrawCall::new(facet.rect, color, facet.kind, facet.depth, facet.text.clone(), facet.font_size, *id, order)
                             .turned(facet.rotation, facet.scale)
                             .with_image(facet.image)
-                            .with_spine(spine),
+                            .with_spine(spine)
+                            .with_vector(vector),
                     );
                 }
             }

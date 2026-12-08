@@ -149,6 +149,9 @@ pub struct FigmaNode {
     // TEXT style fontSize in px (0 -> UiNode default 12).
     pub font_size: f32,
     pub image_fill: bool,
+    // vector outline as SVG path data in the node's own width x height box, filled with `fill_hex`
+    pub path: Option<String>,
+    pub even_odd: bool,
     pub text: Option<String>,
     pub base: Option<String>, // INSTANCE -> Figma component name
     pub children: Vec<FigmaNode>,
@@ -362,6 +365,8 @@ pub fn parse_node(v: &Value) -> FigmaNode {
         fill_hex: fill_hex,
         font_size: font_size as f32,
         image_fill: image_fill,
+        path: None,
+        even_odd: false,
         text: text,
         base: base,
         children: children,
@@ -491,6 +496,27 @@ fn convert_node(node: FigmaNode, layer: f32, index: i32, painted: &mut i32, text
         }
         components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
         components.push(place(node.tx, node.ty));
+    } else if let Some(path) = node
+        .path
+        .clone()
+        .filter(|_| !node.image_fill && !node.fill_hex.is_empty())
+    {
+        let mut fields = vec![join_field("kind", "vector")];
+        if node.width > 0.0 {
+            fields.push(join_field("width", &numstr(node.width)));
+        }
+        if node.height > 0.0 {
+            fields.push(join_field("height", &numstr(node.height)));
+        }
+        fields.push(join_field("color", &node.fill_hex));
+        fields.push(join_field("path", &path));
+        if node.even_odd {
+            fields.push(join_field("even_odd", "true"));
+        }
+        components.push(PrefabComponentRaw { kind: "uinode".to_string(), fields: fields });
+        components.push(place(node.tx, node.ty));
+    } else if node.path.is_some() && !node.image_fill {
+        warnings.push(subst1("'{0}' has an outline but no solid fill (strokes are not imported): it paints nothing", node.name.clone()));
     } else if node.image_fill {
         let mut fields = Vec::new();
         fields.push(join_field("kind", "image"));
@@ -1080,6 +1106,8 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         fill_hex: "#ff0000".to_string(),
         font_size: 16.0,
         image_fill: false,
+        path: None,
+        even_odd: false,
         text: Some("Buy now".to_string()),
         base: None,
         children: Vec::new(),
@@ -1100,6 +1128,8 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         fill_hex: String::new(),
         font_size: 0.0,
         image_fill: true,
+        path: None,
+        even_odd: false,
         text: None,
         base: None,
         children: Vec::new(),
@@ -1120,6 +1150,8 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         fill_hex: String::new(),
         font_size: 0.0,
         image_fill: false,
+        path: None,
+        even_odd: false,
         text: None,
         base: None,
         children: Vec::new(),
@@ -1140,6 +1172,8 @@ fn figma_import_emits_ui_overlay_panels_and_leaves() {
         fill_hex: String::new(),
         font_size: 0.0,
         image_fill: false,
+        path: None,
+        even_odd: false,
         text: None,
         base: None,
         children: vec![title.clone(), art, card],

@@ -5,7 +5,7 @@ mod tests {
     use input::SysRecordInput;
     use std::{collections::HashMap, f32::consts::FRAC_PI_2};
     use time::SysRecordTime;
-    use ui_overlay::{SysRecordUi, UiKind, UiNode, UiSpine};
+    use ui_overlay::{SysRecordUi, UiKind, UiNode, UiSpine, UiVector};
 
     // the ledger logs through the Services singleton; the habit never touches the gpu while the record has a viewport
     fn stand_up_services() {
@@ -281,6 +281,29 @@ mod tests {
         let calls = ledger.read::<SysRecordUi>().draw_calls.clone();
         assert_eq!(calls.len(), 1);
         assert_eq!((calls[0].kind, calls[0].image), (UiKind::Image, Some(42)));
+    }
+
+    #[test]
+    fn a_vector_leaf_hands_its_path_and_authored_size_to_the_draw_call() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let arrow = context
+            .spawner("arrow")
+            .facet(
+                UiNode::builder()
+                    .kind(UiKind::Vector)
+                    .size(40.0, 20.0)
+                    .path("M0 0 L40 10 L0 20 Z", true)
+                    .build(),
+            )
+            .spawn();
+        placed(arrow, Vector3::new(10.0, 10.0, 0.0), 0.0, Vector3::one());
+        let ledger = tick(&mut context, Vector2::new(-10.0, -10.0));
+        let calls = ledger.read::<SysRecordUi>().draw_calls.clone();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].kind, UiKind::Vector);
+        assert_eq!(calls[0].vector, Some(UiVector::new("M0 0 L40 10 L0 20 Z", true, Vector2::new(40.0, 20.0))));
     }
 
     #[test]

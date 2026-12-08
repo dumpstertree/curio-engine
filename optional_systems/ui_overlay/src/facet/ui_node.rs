@@ -45,6 +45,10 @@ pub struct UiNode {
     /// the Spine animation to play; empty plays the asset's first one. Use `play` to restart it
     pub animation: String,
     pub looping: bool,
+    /// SVG path data a Vector leaf fills with `color`, in its authored width x height space
+    pub path: String,
+    /// fill `path` by the even-odd rule instead of nonzero
+    pub even_odd: bool,
     /// seconds the animation has played, advanced by update_ui_layout with scaled time
     pub spine_time: f32,
     /// free-form placement: when set, this node hangs at its own `Transform3D`
@@ -93,6 +97,8 @@ impl FieldOverride for UiNode {
                 }
             }
             "looping" => self.looping = value.parse().unwrap_or(self.looping),
+            "path" => self.path = value.to_string(),
+            "even_odd" => self.even_odd = value.parse().unwrap_or(self.even_odd),
             _ => {}
         }
     }
@@ -113,6 +119,8 @@ impl FieldOverride for UiNode {
             FieldState::new("spine", self.spine.map(|uid| uid.to_string()).unwrap_or_default()),
             FieldState::new("animation", self.animation.clone()),
             FieldState::new("looping", self.looping),
+            FieldState::new("path", self.path.clone()),
+            FieldState::new("even_odd", self.even_odd),
         ]
     }
 }
@@ -151,6 +159,8 @@ impl UiNode {
             spine: None,
             animation: String::new(),
             looping: true,
+            path: String::new(),
+            even_odd: false,
             absolute: false,
         }
     }
@@ -179,6 +189,8 @@ pub struct UiNodeBuilder {
     spine: Option<i16>,
     animation: String,
     looping: bool,
+    path: String,
+    even_odd: bool,
     absolute: bool,
 }
 impl UiNodeBuilder {
@@ -235,6 +247,12 @@ impl UiNodeBuilder {
         self.looping = looping;
         self
     }
+    /// Fills SVG path data `path` (in the node's width x height space) on a Vector leaf.
+    pub fn path(mut self, path: &str, even_odd: bool) -> Self {
+        self.path = String::from(path);
+        self.even_odd = even_odd;
+        self
+    }
     pub fn absolute(mut self, absolute: bool) -> Self {
         self.absolute = absolute;
         self
@@ -255,6 +273,8 @@ impl UiNodeBuilder {
             spine: self.spine,
             animation: self.animation,
             looping: self.looping,
+            path: self.path,
+            even_odd: self.even_odd,
             spine_time: 0.0,
             absolute: self.absolute,
             rect: UiRect::zero(),
