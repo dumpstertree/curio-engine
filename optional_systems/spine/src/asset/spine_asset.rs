@@ -1,7 +1,6 @@
 use crate::runtime::{AnimationState, AnimationStateData, Atlas, Skeleton, SkeletonData, SkeletonJson};
 use crate::{SpineAnimation, SpineFrame, SpineMesh};
 use curio_core::AssetCommon;
-use rayon::prelude::*;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::sync::Arc;
@@ -95,9 +94,10 @@ impl SpineAsset {
             .map(|animation| animation.name().to_string())
             .collect();
 
-        // each animation gets its own skeleton and state, so they bake in parallel
+        // baked one at a time: every skeleton shares the skin's attachments, whose refcounts
+        // spine-c changes without atomics, so baking on several threads frees them under each other
         names
-            .into_par_iter()
+            .into_iter()
             .filter_map(|name| {
                 let animation = skeleton_data.find_animation(&name)?;
                 let mut skeleton = Skeleton::new(skeleton_data.clone());
