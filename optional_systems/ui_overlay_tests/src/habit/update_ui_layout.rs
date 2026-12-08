@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use curio_core::{AssetCache, AssetDatabase, AssetPipeline, AxisCode, CurioNetwork, CurioNetworkParticipant, Gpu, Ledger, Logger, Nerve, NetworkModes, Quaternion, Services, Severity, Vector2, Vector3};
+    use curio_core::{AssetCache, AssetDatabase, AssetPipeline, AxisCode, Color, CurioNetwork, CurioNetworkParticipant, Gpu, Ledger, Logger, Nerve, NetworkModes, Quaternion, Services, Severity, Vector2, Vector3};
     use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, static_data::global_ecs::get_global_ecs_instances};
     use input::SysRecordInput;
     use std::{collections::HashMap, f32::consts::FRAC_PI_2};
@@ -459,5 +459,50 @@ mod tests {
         assert!(clip.contains(180.0, 125.0), "inside both frames");
         assert!(!clip.contains(120.0, 125.0), "inside the board only");
         assert!(!clip.contains(220.0, 125.0), "inside the inner frame only");
+    }
+
+    #[test]
+    fn an_unset_colour_paints_white_boxes_and_black_text() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let label = context
+            .spawner("label")
+            .facet(
+                UiNode::builder()
+                    .kind(UiKind::Text)
+                    .size(40.0, 12.0)
+                    .text("hp")
+                    .build(),
+            )
+            .spawn();
+        let label = placed(label, Vector3::new(10.0, 10.0, 1.0), 0.0, Vector3::one());
+        let plate = context
+            .spawner("plate")
+            .facet(
+                UiNode::builder()
+                    .kind(UiKind::Block)
+                    .size(40.0, 12.0)
+                    .build(),
+            )
+            .spawn();
+        let plate = placed(plate, Vector3::new(100.0, 10.0, 0.0), 0.0, Vector3::one());
+        let red: Color = "#ff4762".parse().unwrap_or(Color::clear());
+        let tag = context
+            .spawner("tag")
+            .facet(
+                UiNode::builder()
+                    .kind(UiKind::Text)
+                    .size(40.0, 12.0)
+                    .text("mp")
+                    .color(red)
+                    .build(),
+            )
+            .spawn();
+        let tag = placed(tag, Vector3::new(200.0, 10.0, 2.0), 0.0, Vector3::one());
+        let ledger = tick(&mut context, Vector2::new(-10.0, -10.0));
+        assert!(call_of(&ledger, &label).color == Color::black(), "an unset text colour is not black ink");
+        assert!(call_of(&ledger, &plate).color == Color::white(), "an unset box colour is not white");
+        assert!(call_of(&ledger, &tag).color == red, "a set text colour did not reach the draw call");
     }
 }

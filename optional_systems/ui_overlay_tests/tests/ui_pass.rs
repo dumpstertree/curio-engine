@@ -469,3 +469,52 @@ fn a_clipped_image_keeps_its_texture_where_it_shows() {
     assert_eq!(pixel(&bytes, 64, 4), pixel(&bytes, 0, 0), "the cut-away top half paints nothing");
     assert_eq!(pixel(&bytes, 64, 29), BLUE, "the bottom keeps the texture's bottom row, not a stretched copy");
 }
+
+// pixels within 2 of `rgb` on every channel
+fn pixels_near(bytes: &[u8], rgb: [u8; 3]) -> usize {
+    bytes
+        .chunks(4)
+        .filter(|pixel| (0..3).all(|channel| (pixel[channel] as i32 - rgb[channel] as i32).abs() <= 2))
+        .count()
+}
+
+fn label(kind: UiKind, color: &str) -> UiDrawCall {
+    let color = color.parse().unwrap_or(Color::clear());
+    UiDrawCall::new(UiRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32), color, kind, 0.0, "HHHH".to_string(), 24.0, 1, 0)
+}
+
+#[test]
+fn a_text_leaf_paints_its_glyphs_in_its_own_colour() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+
+    let mut ledgers = screen(vec![label(UiKind::Text, "#ff4762ff")]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    assert!(pixels_near(&bytes, [0xff, 0x47, 0x62]) > 20, "a red text leaf painted no red glyphs");
+    assert_eq!(pixels_near(&bytes, [0, 0, 0]), 0, "a red text leaf still painted black ink");
+
+    let mut ledgers = screen(vec![label(UiKind::Text, "#000000ff")]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    assert!(pixels_near(&bytes, [0, 0, 0]) > 20, "a black text leaf painted no dark glyphs");
+}
+
+#[test]
+fn a_button_label_keeps_black_ink_on_its_coloured_box() {
+    let _serial = serial();
+    let Some((device, queue)) = gpu() else {
+        println!("no gpu adapter: the ui pass test is skipped");
+        return;
+    };
+    let target = target(device);
+    let mut pass = UiOverlayPass::new();
+
+    let mut ledgers = screen(vec![label(UiKind::Button, "#ff0000ff")]);
+    let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
+    assert!(pixels_near(&bytes, [255, 0, 0]) > 20, "the button's box is not red");
+    assert!(pixels_near(&bytes, [0, 0, 0]) > 20, "the button's label is not black ink");
+}
