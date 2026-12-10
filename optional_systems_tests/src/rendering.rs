@@ -2,7 +2,7 @@
 mod tests {
     use curio_core::{AssetCommon, FieldState, RecordOverride};
     use ext_rendering::data::material::ShaderDesc;
-    use ext_rendering::{AmbientOcclusionSettings, BloomSettings, ColorGradingSettings, SysRecordAmbientOcclusion, SysRecordBloom, SysRecordColorGrading, SysRecordRendering, SysRecordToneMapping, ToneMappingOperator, ToneMappingSettings};
+    use ext_rendering::{AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordRendering, SysRecordToneMapping, ToneMappingOperator, ToneMappingSettings};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -93,6 +93,55 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings.intensity, 3.0);
+    }
+
+    // ---------- anti aliasing record ----------
+
+    #[test]
+    fn anti_aliasing_starts_off_with_visible_settings() {
+        let record = SysRecordAntiAliasing::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings must still smooth edges
+        assert_eq!(record.settings, AntiAliasingSettings::default());
+        assert!(record.settings.edge_threshold > 0.0 && record.settings.edge_threshold < 1.0);
+        assert!(record.settings.edge_threshold_min > 0.0 && record.settings.edge_threshold_min < record.settings.edge_threshold);
+        assert!(record.settings.subpixel > 0.0 && record.settings.subpixel <= 1.0);
+    }
+
+    #[test]
+    fn anti_aliasing_state_lists_every_setting() {
+        let mut record = SysRecordAntiAliasing::default();
+        record.enabled = true;
+        record.settings.subpixel = 0.5;
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "subpixel").as_f64(), Some(0.5));
+        assert!(state(&fields, "edge_threshold").is_number());
+        assert!(state(&fields, "edge_threshold_min").is_number());
+    }
+
+    #[test]
+    fn anti_aliasing_set_state_edits_fields_and_ignores_bad_values() {
+        let mut record = SysRecordAntiAliasing::default();
+        record.set_state("enabled", "true");
+        record.set_state("edge_threshold", "0.25");
+        record.set_state("edge_threshold_min", "0.0625");
+        record.set_state("subpixel", "1");
+        assert!(record.enabled);
+        assert_eq!(
+            record.settings,
+            AntiAliasingSettings {
+                edge_threshold: 0.25,
+                edge_threshold_min: 0.0625,
+                subpixel: 1.0
+            }
+        );
+
+        record.set_state("subpixel", "lots");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings.subpixel, 1.0);
     }
 
     // ---------- ambient occlusion record ----------
