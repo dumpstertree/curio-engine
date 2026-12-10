@@ -4,8 +4,8 @@ use std::sync::Arc;
 use egui_wgpu::wgpu::{Device, Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
 
 use crate::render_feature_post_processes::{
-    render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_bloom::RenderFeaturePostProcessBloom, render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_fog::RenderFeaturePostProcessFog,
-    render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
+    render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_anti_aliasing::RenderFeaturePostProcessAntiAliasing, render_feature_post_process_bloom::RenderFeaturePostProcessBloom,
+    render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
 };
 
 pub trait RenderFeaturePostProcess {
@@ -48,6 +48,8 @@ impl RenderFeaturePostProcessHelper {
             RenderFeaturePostProcessBloom::new(device.clone(), format, &pp_resource, offscreen_view, (width, height)),
             // after every effect that adds light, so the grade sees the whole frame
             RenderFeaturePostProcessColor::new(device.clone(), format, &pp_resource, offscreen_view),
+            // last, so it smooths the edges as they will be shown, after the grade
+            RenderFeaturePostProcessAntiAliasing::new(device.clone(), format, &pp_resource, offscreen_view),
         ];
 
         RenderFeaturePostProcessHelper { pp_resource, features }
