@@ -5,7 +5,8 @@ use egui_wgpu::wgpu::{Device, Extent3d, TextureDescriptor, TextureDimension, Tex
 
 use crate::render_feature_post_processes::{
     render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_anti_aliasing::RenderFeaturePostProcessAntiAliasing, render_feature_post_process_bloom::RenderFeaturePostProcessBloom,
-    render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
+    render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_copy::RenderFeaturePostProcessCopy, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara,
+    render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
 };
 
 pub trait RenderFeaturePostProcess {
@@ -26,6 +27,8 @@ pub enum PostProcessSource {
 pub struct RenderFeaturePostProcessHelper {
     pp_resource: PostProcessResources,
     features: Vec<Box<dyn RenderFeaturePostProcess>>,
+    // writes the output on frames where every feature is off
+    copy: Box<RenderFeaturePostProcessCopy>,
 }
 
 impl RenderFeaturePostProcessHelper {
@@ -52,7 +55,9 @@ impl RenderFeaturePostProcessHelper {
             RenderFeaturePostProcessAntiAliasing::new(device.clone(), format, &pp_resource, offscreen_view),
         ];
 
-        RenderFeaturePostProcessHelper { pp_resource, features }
+        let copy = RenderFeaturePostProcessCopy::new(device.clone(), format, offscreen_view);
+
+        RenderFeaturePostProcessHelper { pp_resource, features, copy }
     }
 
     pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, ledger: Option<&Ledger>) {
@@ -66,6 +71,11 @@ impl RenderFeaturePostProcessHelper {
             .filter_map(|f| if f.prepare(ledger) { Some(f) } else { None })
             .collect();
         let post_features_len = active.len();
+        if post_features_len == 0 {
+            self.copy
+                .render(encoder, input_view, output_view, PostProcessSource::Offscreen);
+            return;
+        }
 
         for (i, feature) in active.iter_mut().enumerate() {
             let is_last = i == post_features_len - 1;

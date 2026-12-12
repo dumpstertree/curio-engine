@@ -1,35 +1,37 @@
-use egui_wgpu::wgpu::{self, BindGroup};
+use bytemuck::{Pod, Zeroable};
+use curio_core::{Ledger, Services};
+use egui_wgpu::wgpu::{self, util::DeviceExt};
+use ext_rendering::{OutlineSettings, SysRecordOutline};
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::PostProcessResources;
 use crate::render_feature_post_process::{PostProcessSource, RenderFeaturePostProcess};
 
-// NOTE: update include_str! path to your shader file
-// const FOG_WGSL_PATH: &str = "../postprocess_outline.wgsl";
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
+struct OutlineUniform {
+    threshold: f32,
+    color_edge_scale: f32,
+    depth_edge_scale: f32,
+    depth_threshold: f32,
+    darkness: f32,
+    _pad: [f32; 3],
+}
 
+/// Edge outlines over the 3D frame (`SysRecordOutline`); skipped while it is off.
 pub struct RenderFeaturePostProcessOutline {
     pipeline: wgpu::RenderPipeline,
-    bind_group_input: wgpu::BindGroup, // samples the original offscreen_view
-    bind_group_a: wgpu::BindGroup,     // samples view_a
-    bind_group_b: wgpu::BindGroup,     // samples view_b
-                                       // bind_group_input_tex_id: usize,
-                                       // bind_group_a_tex_id: usize,
-                                       // bind_group_b_tex_id: usize,
+    uniform_buffer: wgpu::Buffer,
+    // indexed by PostProcessSource: offscreen, view_a, view_b
+    groups: [wgpu::BindGroup; 3],
+    uploaded: Option<OutlineUniform>,
 }
 
 impl RenderFeaturePostProcessOutline {
-    pub fn new(
-        device: Arc<wgpu::Device>,
-        format: wgpu::TextureFormat,
-        post_resources: &PostProcessResources,
-        depth_view: &wgpu::TextureView,
-        // add offscreen_view here so we can create the initial bind group
-        offscreen_view: &wgpu::TextureView,
-    ) -> Box<Self> {
-        // sampler
+    pub fn new(device: Arc<wgpu::Device>, format: wgpu::TextureFormat, post_resources: &PostProcessResources, depth_view: &wgpu::TextureView, offscreen_view: &wgpu::TextureView) -> Box<Self> {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("fog sampler"),
+            label: Some("outline sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
@@ -37,25 +39,24 @@ impl RenderFeaturePostProcessOutline {
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-
-        // shader
+        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("outline uniform"),
+            contents: bytemuck::bytes_of(&Self::uniform(&OutlineSettings::default())),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fog shader"),
+            label: Some("outline shader"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("../postprocess_outline.wgsl"))),
         });
-
-        // bind group layout (sampler, color texture, depth texture)
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fog bind group layout"),
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("outline layout"),
             entries: &[
-                // sampler
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
-                // color texture (float)
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -66,7 +67,6 @@ impl RenderFeaturePostProcessOutline {
                     },
                     count: None,
                 },
-                // depth texture (depth)
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -77,19 +77,25 @@ impl RenderFeaturePostProcessOutline {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
-
-        // pipeline layout
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fog pipeline layout"),
-            bind_group_layouts: &[&bind_group_layout],
+            label: Some("outline pipeline layout"),
+            bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-
-        // render pipeline
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("fog pipeline"),
+            label: Some("outline pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -113,110 +119,86 @@ impl RenderFeaturePostProcessOutline {
             multiview: None,
             cache: None,
         });
+        let group = |source: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("outline group"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(source),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(depth_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: uniform_buffer.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        let groups = [offscreen_view, &post_resources.view_a, &post_resources.view_b].map(group);
 
-        // bind_group_input: sample from offscreen_view (initial scene)
-        let bind_group_input = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fog bind group INPUT"),
-            layout: &bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(offscreen_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(depth_view),
-                },
-            ],
-        });
+        Box::new(Self { pipeline, uniform_buffer, groups, uploaded: None })
+    }
 
-        // bind_group_a: sample from post_resources.view_a
-        let bind_group_a = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fog bind group A"),
-            layout: &bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&post_resources.view_a),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(depth_view),
-                },
-            ],
-        });
-
-        // bind_group_b: sample from post_resources.view_b
-        let bind_group_b = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fog bind group B"),
-            layout: &bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&post_resources.view_b),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(depth_view),
-                },
-            ],
-        });
-
-        // store raw pointer ids for quick comparison later
-        // let bind_group_input_tex_id = (offscreen_view as *const _) as usize;
-        // let bind_group_a_tex_id = (&post_resources.view_a as *const _) as usize;
-        // let bind_group_b_tex_id = (&post_resources.view_b as *const _) as usize;
-
-        Box::new(Self {
-            pipeline,
-            bind_group_input,
-            bind_group_a,
-            bind_group_b,
-            // bind_group_input_tex_id,
-            // bind_group_a_tex_id,
-            // bind_group_b_tex_id,
-        })
+    fn uniform(settings: &OutlineSettings) -> OutlineUniform {
+        OutlineUniform {
+            threshold: settings.threshold,
+            color_edge_scale: settings.color_edge_scale,
+            depth_edge_scale: settings.depth_edge_scale,
+            depth_threshold: settings.depth_threshold,
+            darkness: settings.darkness.clamp(0.0, 1.0),
+            _pad: [0.0; 3],
+        }
     }
 }
 
 impl RenderFeaturePostProcess for RenderFeaturePostProcessOutline {
-    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, postprocess_source: PostProcessSource) {
-        let bind_group: &BindGroup;
-        match postprocess_source {
-            PostProcessSource::Offscreen => bind_group = &self.bind_group_input,
-            PostProcessSource::ViewA => bind_group = &self.bind_group_a,
-            PostProcessSource::ViewB => bind_group = &self.bind_group_b,
+    fn prepare(&mut self, ledger: Option<&Ledger>) -> bool {
+        let Some(ledger) = ledger else {
+            return false;
+        };
+        let record = ledger.read::<SysRecordOutline>();
+        if !record.enabled {
+            return false;
         }
+        let uniform = Self::uniform(&record.settings);
+        if self.uploaded != Some(uniform) {
+            Services::get()
+                .gpu
+                .queue()
+                .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+            self.uploaded = Some(uniform);
+        }
+        true
+    }
 
+    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource) {
+        let index = match source {
+            PostProcessSource::Offscreen => 0,
+            PostProcessSource::ViewA => 1,
+            PostProcessSource::ViewB => 2,
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("fog pass"),
+            label: Some("outline pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: output_view,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(egui_wgpu::wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }),
-                    store: wgpu::StoreOp::Store,
-                },
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, bind_group, &[]);
+        pass.set_bind_group(0, &self.groups[index], &[]);
         pass.draw(0..3, 0..1);
     }
 }

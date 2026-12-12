@@ -2,6 +2,7 @@
 // group(0) binding(0): sampler
 // group(0) binding(1): color texture
 // group(0) binding(2): depth texture
+// group(0) binding(3): fog settings
 
 @group(0) @binding(0)
 var mySampler: sampler;
@@ -12,10 +13,18 @@ var myTexture: texture_2d<f32>;
 @group(0) @binding(2)
 var myDepthTex: texture_depth_2d;
 
-// --- Human-editable constants ---
-const FOG_COLOR: vec3<f32>   = vec3<f32>(0.7, 0.8, 0.9); // light blue fog
-const FOG_NEAR: f32          = 15.0;  // start applying fog
-const FOG_FAR: f32           = 100.0; // fully fogged
+// SysRecordFog's settings
+struct FogParams {
+    color: vec4<f32>,
+    start: f32,
+    end: f32,
+    _pad0: f32,
+    _pad1: f32,
+};
+
+@group(0) @binding(3)
+var<uniform> params: FogParams;
+
 const CAMERA_NEAR: f32       = 0.1;  // must match your camera near
 const CAMERA_FAR: f32        = 512.0; // must match your camera far
 
@@ -71,10 +80,11 @@ fn fs_fullscreen(in: VSOut) -> @location(0) vec4<f32> {
     let linearDepth: f32 = linearizeDepth(depthRaw, CAMERA_NEAR, CAMERA_FAR);
 
     // compute fog factor (0 = near, 1 = far)
-    let fogFactor: f32 = clamp((linearDepth - FOG_NEAR) / (FOG_FAR - FOG_NEAR), 0.0, 1.0);
+    // max() keeps an end at or before start a hard step instead of a divide by zero
+    let fogFactor: f32 = clamp((linearDepth - params.start) / max(params.end - params.start, 1e-4), 0.0, 1.0);
 
     // mix scene color with fog color
-    let finalColor: vec3<f32> = mix(color.rgb, FOG_COLOR, fogFactor);
+    let finalColor: vec3<f32> = mix(color.rgb, params.color.rgb, fogFactor);
 
     return vec4<f32>(finalColor, color.a);
 }
