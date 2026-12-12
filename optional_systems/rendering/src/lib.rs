@@ -7,8 +7,10 @@ pub use crate::data::anti_aliasing_settings::AntiAliasingSettings;
 pub use crate::data::bloom_settings::BloomSettings;
 pub use crate::data::color_grading_settings::ColorGradingSettings;
 pub use crate::data::draw_call::DrawCall;
+pub use crate::data::fog_settings::FogSettings;
 pub use crate::data::material::Material;
 pub use crate::data::mesh::Mesh;
+pub use crate::data::outline_settings::OutlineSettings;
 pub use crate::data::tone_mapping_operator::ToneMappingOperator;
 pub use crate::data::tone_mapping_settings::ToneMappingSettings;
 // pub use crate::facet::renderer_common::RendererCommon;
@@ -16,6 +18,8 @@ pub use crate::record::sys_record_ambient_occlusion::SysRecordAmbientOcclusion;
 pub use crate::record::sys_record_anti_aliasing::SysRecordAntiAliasing;
 pub use crate::record::sys_record_bloom::SysRecordBloom;
 pub use crate::record::sys_record_color_grading::SysRecordColorGrading;
+pub use crate::record::sys_record_fog::SysRecordFog;
+pub use crate::record::sys_record_outline::SysRecordOutline;
 pub use crate::record::sys_record_rendering::SysRecordRendering;
 pub use crate::record::sys_record_tone_mapping::SysRecordToneMapping;
 
@@ -24,6 +28,8 @@ pub mod record {
     pub mod sys_record_anti_aliasing;
     pub mod sys_record_bloom;
     pub mod sys_record_color_grading;
+    pub mod sys_record_fog;
+    pub mod sys_record_outline;
     pub mod sys_record_rendering;
     pub mod sys_record_tone_mapping;
 }
@@ -33,8 +39,10 @@ pub mod data {
     pub mod bloom_settings;
     pub mod color_grading_settings;
     pub mod draw_call;
+    pub mod fog_settings;
     pub mod material;
     pub mod mesh;
+    pub mod outline_settings;
     pub mod tone_mapping_operator;
     pub mod tone_mapping_settings;
 }

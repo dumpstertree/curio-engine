@@ -1,8 +1,11 @@
 #[cfg(test)]
 mod tests {
-    use curio_core::{AssetCommon, FieldState, RecordOverride};
+    use curio_core::{AssetCommon, Color, FieldState, RecordOverride};
     use ext_rendering::data::material::ShaderDesc;
-    use ext_rendering::{AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordRendering, SysRecordToneMapping, ToneMappingOperator, ToneMappingSettings};
+    use ext_rendering::{
+        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordOutline, SysRecordRendering, SysRecordToneMapping,
+        ToneMappingOperator, ToneMappingSettings,
+    };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -286,5 +289,102 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings, graded);
+    }
+
+    // ---------- fog record ----------
+
+    #[test]
+    fn fog_starts_off_with_the_old_built_in_fog() {
+        let record = SysRecordFog::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings draws the fog the engine always drew
+        assert_eq!(record.settings, FogSettings::default());
+        assert_eq!(record.settings.color, Color::new_01(0.7, 0.8, 0.9, 1.0));
+        assert_eq!((record.settings.start, record.settings.end), (15.0, 100.0));
+    }
+
+    #[test]
+    fn fog_state_lists_every_setting() {
+        let mut record = SysRecordFog::default();
+        record.enabled = true;
+        record.settings.color = Color::red();
+        record.settings.end = 40.0;
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        // written as hex so it reads back through set_state
+        assert_eq!(state(&fields, "color").as_str(), Some("#FF0000FF"));
+        assert_eq!(state(&fields, "end").as_f64(), Some(40.0));
+        assert!(state(&fields, "start").is_number());
+    }
+
+    #[test]
+    fn fog_set_state_edits_fields_and_ignores_bad_values() {
+        let mut record = SysRecordFog::default();
+        record.set_state("enabled", "true");
+        record.set_state("color", "#00FF00");
+        record.set_state("start", "2");
+        record.set_state("end", "8.5");
+        assert!(record.enabled);
+        assert_eq!(record.settings, FogSettings { color: Color::green(), start: 2.0, end: 8.5 });
+
+        record.set_state("color", "(0.5, 0.25, 1)");
+        assert_eq!(record.settings.color, Color::new_01(0.5, 0.25, 1.0, 1.0));
+
+        record.set_state("color", "foggy");
+        record.set_state("end", "far");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings.color, Color::new_01(0.5, 0.25, 1.0, 1.0));
+        assert_eq!(record.settings.end, 8.5);
+    }
+
+    // ---------- outline record ----------
+
+    #[test]
+    fn outline_starts_off_with_the_old_built_in_outline() {
+        let record = SysRecordOutline::default();
+        assert!(!record.enabled);
+        let s = record.settings;
+        assert_eq!(s, OutlineSettings::default());
+        assert_eq!((s.threshold, s.color_edge_scale, s.depth_edge_scale, s.depth_threshold), (0.25, 0.25, 25.0, 0.1));
+        // the old shader kept 30% of the colour under an edge
+        assert!((s.darkness - 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn outline_state_lists_every_setting() {
+        let mut record = SysRecordOutline::default();
+        record.enabled = true;
+        record.settings.darkness = 1.0;
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "darkness").as_f64(), Some(1.0));
+        for name in ["threshold", "color_edge_scale", "depth_edge_scale", "depth_threshold"] {
+            assert!(state(&fields, name).is_number(), "{name} is missing");
+        }
+    }
+
+    #[test]
+    fn outline_set_state_edits_fields_and_ignores_bad_values() {
+        let mut record = SysRecordOutline::default();
+        for (field, value) in [("enabled", "true"), ("threshold", "0.5"), ("color_edge_scale", "0"), ("depth_edge_scale", "10"), ("depth_threshold", "0.25"), ("darkness", "1")] {
+            record.set_state(field, value);
+        }
+        assert!(record.enabled);
+        let edited = OutlineSettings {
+            threshold: 0.5,
+            color_edge_scale: 0.0,
+            depth_edge_scale: 10.0,
+            depth_threshold: 0.25,
+            darkness: 1.0,
+        };
+        assert_eq!(record.settings, edited);
+
+        record.set_state("darkness", "pitch");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings, edited);
     }
 }

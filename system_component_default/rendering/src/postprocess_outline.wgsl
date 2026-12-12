@@ -2,6 +2,7 @@
 // group(0) binding(0): sampler
 // group(0) binding(1): color texture
 // group(0) binding(2): depth texture
+// group(0) binding(3): outline settings
 
 @group(0) @binding(0)
 var mySampler: sampler;
@@ -12,12 +13,22 @@ var myTexture: texture_2d<f32>;
 @group(0) @binding(2)
 var myDepthTex: texture_depth_2d;
 
-// --- Editable constants ---
+// SysRecordOutline's settings
+struct OutlineParams {
+    threshold: f32,
+    color_edge_scale: f32,
+    depth_edge_scale: f32,
+    depth_threshold: f32,
+    darkness: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
+};
+
+@group(0) @binding(3)
+var<uniform> params: OutlineParams;
+
 const LUMA_WEIGHTS: vec3<f32>       = vec3<f32>(0.3, 0.59, 0.11);
-const EDGE_STRENGTH_SCALE: f32     = 0.25;   // scales Sobel intensity
-const EDGE_THRESHOLD: f32          = 0.25;   // discard below this combined strength
-const DEPTH_EDGE_SCALE: f32        = 25.0;   // scales depth-edge visibility
-const DEPTH_THRESHOLD: f32         = 0.1;    // min linear depth diff considered an edge
 const CAMERA_NEAR: f32             = 0.1;    // MUST match your camera near
 const CAMERA_FAR: f32              = 512.0;  // MUST match your camera far
 
@@ -118,7 +129,7 @@ fn DepthEdge(uv: vec2<f32>) -> f32 {
     }
 
     // threshold + scale
-    return step(DEPTH_THRESHOLD, maxDiff) * clamp(maxDiff * DEPTH_EDGE_SCALE, 0.0, 1.0);
+    return step(params.depth_threshold, maxDiff) * clamp(maxDiff * params.depth_edge_scale, 0.0, 1.0);
 }
 
 // --- fragment shader ---
@@ -127,14 +138,13 @@ fn fs_fullscreen(in: VSOut) -> @location(0) vec4<f32> {
     // color sample (if you want to overlay later)
     let color = textureSample(myTexture, mySampler, in.uv);
 
-    let sobelStrength: f32 = clamp(Sobel(in.uv) * EDGE_STRENGTH_SCALE, 0.0, 1.0);
+    let sobelStrength: f32 = clamp(Sobel(in.uv) * params.color_edge_scale, 0.0, 1.0);
     let depthStrength: f32 = DepthEdge(in.uv);
     let combined: f32 = max(sobelStrength, depthStrength);
 
-    if (combined < EDGE_THRESHOLD) {
+    if (combined < params.threshold) {
         return vec4<f32>(color.rgb, 1.0);
     }
 
-    // return black outline; change to mix(color, ...) to overlay
-    return vec4<f32>(color.rgb * 0.3, 1.0);
+    return vec4<f32>(color.rgb * (1.0 - params.darkness), 1.0);
 }
