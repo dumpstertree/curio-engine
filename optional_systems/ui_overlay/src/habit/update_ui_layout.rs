@@ -1,4 +1,5 @@
 use curio_core::{AxisCode, ButtonCode, Color, Ledger, Nerve, NetworkModes, Quaternion, Services, Severity, Vector2, Vector3};
+use gameplay::form_guid::FormGuid;
 use gameplay::traits::facet_common::FacetCommon;
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
@@ -25,12 +26,10 @@ use time::ExtensionsLedger;
 struct UiEntry {
     pub form: Form,
     pub node: UiNode,
-    // this node's top form inside its UI parent (None when it is a root).
-    // instance ids can be any i32, negative included, so "no parent" is
-    // never spelled as an id
-    pub top_id: Option<i32>,
+    // this node's top form inside its UI parent (None when it is a root)
+    pub top_id: Option<FormGuid>,
     // the nearest UI ancestor above this node (None when it is a root)
-    pub parent_ui: Option<i32>,
+    pub parent_ui: Option<FormGuid>,
     // how many UI ancestors sit above it
     pub depth: u32,
     // its Transform3D offset, accumulated up to the UI parent: x/y in pixels, z its layer
@@ -235,7 +234,7 @@ impl Habit for Instance {
 
         // snapshot every UI node. taffy runs against the snapshot because
         // the world cannot stay borrowed while the tree builds
-        let mut entries: HashMap<i32, UiEntry> = HashMap::new();
+        let mut entries: HashMap<FormGuid, UiEntry> = HashMap::new();
         for node in context.get::<UiNode>() {
             // a disabled subtree is hidden: no box, no draw call, and no stale hover or click
             let form = node.form();
@@ -262,7 +261,7 @@ impl Habit for Instance {
 
         // walk each node up its form chain: nearest UI ancestor, pixel
         // offset through any plain forms, and how deep it is
-        let ui_ids: HashSet<i32> = entries.iter().map(|(key, _)| *key).collect();
+        let ui_ids: HashSet<FormGuid> = entries.iter().map(|(key, _)| *key).collect();
         for (_, entry) in entries.iter_mut() {
             let mut chain: Vec<Form> = Vec::new();
             let mut walker = entry.form.parent();
@@ -324,9 +323,9 @@ impl Habit for Instance {
 
         // direct UI children per node, in author order: a child is adopted
         // by this node when its top form is one of this node's children
-        let mut ui_children: HashMap<i32, Vec<i32>> = HashMap::new();
+        let mut ui_children: HashMap<FormGuid, Vec<FormGuid>> = HashMap::new();
         for (id, entry) in entries.iter() {
-            let mut kids: Vec<i32> = Vec::new();
+            let mut kids: Vec<FormGuid> = Vec::new();
             for child in entry.form.children() {
                 let child_id = child.instance_id();
                 if let Some(adopted) = entries.get(&child_id)
@@ -340,7 +339,7 @@ impl Habit for Instance {
 
         // build the taffy tree deepest first so a parent's children already
         // exist when it takes them
-        let mut deepest_first: Vec<(u32, i32)> = Vec::new();
+        let mut deepest_first: Vec<(u32, FormGuid)> = Vec::new();
         for (id, entry) in entries.iter() {
             deepest_first.push((entry.depth, *id));
         }
@@ -355,7 +354,7 @@ impl Habit for Instance {
         });
 
         let mut tree: TaffyTree<()> = TaffyTree::new();
-        let mut taffy_nodes: HashMap<i32, NodeId> = HashMap::new();
+        let mut taffy_nodes: HashMap<FormGuid, NodeId> = HashMap::new();
         for pair in deepest_first.iter() {
             let id = pair.1;
             let mut kids: Vec<NodeId> = Vec::new();
@@ -399,9 +398,9 @@ impl Habit for Instance {
 
         // copy the boxes onto the screen, parents first so a child starts from
         // its parent's resolved box, turn, scale and layer, and the clip it hands its children
-        let mut placed: HashMap<i32, (UiRect, f32, Vector2, f32, Option<UiClip>)> = HashMap::new();
-        let mut orders: HashMap<i32, u32> = HashMap::new();
-        let mut clips: HashMap<i32, Option<UiClip>> = HashMap::new();
+        let mut placed: HashMap<FormGuid, (UiRect, f32, Vector2, f32, Option<UiClip>)> = HashMap::new();
+        let mut orders: HashMap<FormGuid, u32> = HashMap::new();
+        let mut clips: HashMap<FormGuid, Option<UiClip>> = HashMap::new();
         for pair in deepest_first.iter().rev() {
             let id = pair.1;
             if let Some(entry) = entries.get(&id) {

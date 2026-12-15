@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests {
     use curio_core::{AssetCache, AssetDatabase, AssetPipeline, AxisCode, Color, CurioNetwork, CurioNetworkParticipant, Gpu, Ledger, Logger, Nerve, NetworkModes, Quaternion, Services, Severity, Vector2, Vector3};
-    use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, static_data::global_ecs::get_global_ecs_instances};
+    use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, form_guid::FormGuid, static_data::global_ecs::get_global_ecs_instances};
     use input::SysRecordInput;
     use std::{collections::HashMap, f32::consts::FRAC_PI_2};
     use time::SysRecordTime;
@@ -234,7 +234,7 @@ mod tests {
         button.set_enabled(false);
         let ledger = tick(&mut context, Vector2::new(150.0, 120.0));
         assert!(!node(&button).hovered);
-        let painted: Vec<i32> = ledger
+        let painted: Vec<FormGuid> = ledger
             .read::<SysRecordUi>()
             .draw_calls
             .iter()
@@ -244,13 +244,36 @@ mod tests {
     }
 
     #[test]
+    fn six_hundred_leaves_all_paint() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let panel = context
+            .spawner("hud")
+            .facet(UiNode::builder().min_size(1280.0, 720.0).build())
+            .spawn();
+        let panel = placed(panel, Vector3::zero(), 0.0, Vector3::one());
+        // with ids drawn from 10..9999 some of these shared one and a leaf went missing
+        for index in 0..600 {
+            let leaf = context
+                .spawner("leaf")
+                .facet(UiNode::builder().kind(UiKind::Block).size(2.0, 2.0).build())
+                .spawn();
+            leaf.set_parent(Some(panel.clone()));
+            placed(leaf, Vector3::new((index % 40) as f32 * 4.0, (index / 40) as f32 * 4.0, 0.0), 0.0, Vector3::one());
+        }
+        let ledger = tick(&mut context, Vector2::new(-10.0, -10.0));
+        assert_eq!(ledger.read::<SysRecordUi>().draw_calls.len(), 600);
+    }
+
+    #[test]
     fn draw_calls_paint_in_depth_order() {
         stand_up_services();
         let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
         let mut context = Context3D::new(world);
         let (card, word, back) = card_scene(&mut context);
         let ledger = tick(&mut context, Vector2::new(-10.0, -10.0));
-        let order: Vec<i32> = ledger
+        let order: Vec<FormGuid> = ledger
             .read::<SysRecordUi>()
             .draw_calls
             .iter()

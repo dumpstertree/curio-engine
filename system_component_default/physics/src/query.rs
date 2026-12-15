@@ -18,7 +18,7 @@
 
 use collision::{Collider, ColliderSnapshot, CollisionPair};
 use curio_core::Matrix4x4;
-use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, traits::facet_common::FacetCommon, traits_internal::world_context_common::ContextCommon};
+use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, form_guid::FormGuid, traits::facet_common::FacetCommon, traits_internal::world_context_common::ContextCommon};
 
 use crate::{PreparedCollider, RayHit, RayQuery, overlaps_between, prepare_colliders, rays_against};
 
@@ -51,7 +51,7 @@ impl PhysicsQuery {
     }
 
     /// Overlapping pairs involving the collider with this `instance_id()`.
-    pub fn overlaps_guid(&self, guid: i32) -> Vec<CollisionPair> {
+    pub fn overlaps_guid(&self, guid: FormGuid) -> Vec<CollisionPair> {
         self.overlaps()
             .into_iter()
             .filter(|pair| pair.involves(guid))

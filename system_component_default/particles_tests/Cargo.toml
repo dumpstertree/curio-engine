@@ -8,4 +8,5 @@ edition = "2024"
 particles = { workspace = true }
 ext_particles = { workspace = true }
 curio_core = { workspace = true }
+gameplay = { workspace = true }
 time = { workspace = true }

@@ -3,6 +3,7 @@ mod tests {
     use crate::support::{BROKEN, FLOOD, MISSING, PUFF, STREAM, plugin_with, run, setup};
     use curio_core::{Color, NetworkModes, Vector3};
     use ext_particles::{Effect, EffectPosition, ExtensionsLedger, ParticleState, SysRecordParticleDraws, SysRecordParticles};
+    use gameplay::form_guid::FormGuid;
 
     const PEER: NetworkModes = NetworkModes::LocalPeer;
     const HOST: NetworkModes = NetworkModes::LocalHost;
@@ -183,7 +184,7 @@ mod tests {
         let _g = setup();
         let (mut plugin, mut ledgers) = plugin_with(&[PEER]);
         let mut effect = Effect::asset(STREAM);
-        effect.position = EffectPosition::Follow(42);
+        effect.position = EffectPosition::Follow(FormGuid::from_u128(42));
         let h = ledgers[0].particles().play(effect);
         run(&mut plugin, &mut ledgers, 0.1, 3);
         assert_eq!(plugin.simulation_count(), 0);
@@ -224,7 +225,7 @@ mod tests {
         let (mut plugin, mut ledgers) = plugin_with(&[HOST, PEER]);
         let host = ledgers[0].particles().play(Effect::asset(PUFF));
         let mut followed = Effect::asset(PUFF);
-        followed.position = EffectPosition::Follow(7);
+        followed.position = EffectPosition::Follow(FormGuid::from_u128(7));
         let host_follow = ledgers[0].particles().play(followed);
         let peer = ledgers[1].particles().play(Effect::asset(PUFF));
         run(&mut plugin, &mut ledgers, 0.1, 1);

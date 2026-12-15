@@ -16,6 +16,7 @@ pub use query::PhysicsQuery;
 
 use collision::{ColliderShapeDef, ColliderSnapshot, CollisionPair, Contact, SysRecordCollider, SysRecordCollision};
 use curio_core::{Ledger, Matrix4x4, Nerve, PluginCommon, Vector3};
+use gameplay::form_guid::FormGuid;
 use rapier3d::{
     na::{self, Isometry3},
     parry::{
@@ -27,7 +28,7 @@ use rapier3d::{
 pub struct SystemComponentDefaultPhysics {
     // per instance (indexed by ledger index): pairs overlapping last frame,
     // keyed by (smaller guid, larger guid), used to compute enter/exit events
-    previous_pairs: Vec<HashMap<(i32, i32), CollisionPair>>,
+    previous_pairs: Vec<HashMap<(FormGuid, FormGuid), CollisionPair>>,
 }
 impl SystemComponentDefaultPhysics {
     pub fn new() -> Box<SystemComponentDefaultPhysics> {
@@ -135,8 +136,8 @@ fn overlaps_between(prepared: &[PreparedCollider]) -> Vec<CollisionPair> {
     overlaps
 }
 
-fn pair_map(overlaps: &[CollisionPair]) -> HashMap<(i32, i32), CollisionPair> {
-    let mut current: HashMap<(i32, i32), CollisionPair> = HashMap::with_capacity(overlaps.len());
+fn pair_map(overlaps: &[CollisionPair]) -> HashMap<(FormGuid, FormGuid), CollisionPair> {
+    let mut current: HashMap<(FormGuid, FormGuid), CollisionPair> = HashMap::with_capacity(overlaps.len());
     for pair in overlaps {
         current.insert(pair_key(&pair.collider_a.guid, &pair.collider_b.guid), pair.clone());
     }
@@ -145,7 +146,7 @@ fn pair_map(overlaps: &[CollisionPair]) -> HashMap<(i32, i32), CollisionPair> {
 
 /// Pairs that started overlapping (in `overlaps` but not `previous`) and pairs
 /// that ended (in `previous` but not `overlaps`).
-fn diff_pairs(overlaps: &[CollisionPair], previous: &HashMap<(i32, i32), CollisionPair>) -> (Vec<CollisionPair>, Vec<CollisionPair>) {
+fn diff_pairs(overlaps: &[CollisionPair], previous: &HashMap<(FormGuid, FormGuid), CollisionPair>) -> (Vec<CollisionPair>, Vec<CollisionPair>) {
     let current = pair_map(overlaps);
     let started: Vec<CollisionPair> = overlaps
         .iter()
@@ -160,7 +161,7 @@ fn diff_pairs(overlaps: &[CollisionPair], previous: &HashMap<(i32, i32), Collisi
     (started, ended)
 }
 
-fn pair_key(a: &i32, b: &i32) -> (i32, i32) {
+fn pair_key(a: &FormGuid, b: &FormGuid) -> (FormGuid, FormGuid) {
     if a <= b { (*a, *b) } else { (*b, *a) }
 }
 
@@ -221,7 +222,7 @@ impl PreparedShape {
 /// A collider prepared for rapier queries: shape + world pose.
 #[derive(Clone)]
 struct PreparedCollider {
-    guid: i32,
+    guid: FormGuid,
     sensor: bool,
     snapshot: ColliderSnapshot,
     isometry: Isometry3<f32>,
@@ -266,7 +267,7 @@ fn raycast_registry() -> &'static Mutex<Vec<Vec<PreparedCollider>>> {
 #[derive(Clone, Copy, Debug)]
 pub struct RayHit {
     /// `instance_id()` of the form that owns the hit collider
-    pub guid: i32,
+    pub guid: FormGuid,
     /// whether the hit collider was a sensor
     pub hit_sensor: bool,
     /// distance along the query direction from the origin to the hit
@@ -284,7 +285,7 @@ pub struct RayQuery {
     max_distance: f32,
     include_sensors: bool,
     solid: bool,
-    ignore_guids: Vec<i32>,
+    ignore_guids: Vec<FormGuid>,
 }
 impl RayQuery {
     /// `direction` does not need to be normalized; its length is preserved in
@@ -315,7 +316,7 @@ impl RayQuery {
         self
     }
     /// skip colliders owned by the form with this `instance_id()` (e.g. self)
-    pub fn ignore(mut self, guid: i32) -> Self {
+    pub fn ignore(mut self, guid: FormGuid) -> Self {
         self.ignore_guids.push(guid);
         self
     }
@@ -398,12 +399,12 @@ mod tests {
     use collision::ColliderShapeDef;
     use curio_core::Quaternion;
 
-    fn snapshot(guid: i32, position: Vector3, shape: ColliderShapeDef) -> ColliderSnapshot {
+    fn snapshot(guid: u128, position: Vector3, shape: ColliderShapeDef) -> ColliderSnapshot {
         snapshot_with(guid, position, shape, false, 0, 0)
     }
-    fn snapshot_with(guid: i32, position: Vector3, shape: ColliderShapeDef, sensor: bool, filter_group: u32, filter_mask: u32) -> ColliderSnapshot {
+    fn snapshot_with(guid: u128, position: Vector3, shape: ColliderShapeDef, sensor: bool, filter_group: u32, filter_mask: u32) -> ColliderSnapshot {
         ColliderSnapshot {
-            guid,
+            guid: FormGuid::from_u128(guid),
             matrix: Matrix4x4::new(position, Quaternion::identity(), Vector3::one()),
             shape,
             sensor,
@@ -424,7 +425,7 @@ mod tests {
         let prepared = prepare_colliders(&snapshots);
         let overlaps = overlaps_between(&prepared);
         assert_eq!(overlaps.len(), 1);
-        assert!(overlaps[0].involves(1) && overlaps[0].involves(2));
+        assert!(overlaps[0].involves(FormGuid::from_u128(1)) && overlaps[0].involves(FormGuid::from_u128(2)));
         let contact = overlaps[0]
             .contact
             .expect("solid pair should have a contact");
@@ -455,8 +456,16 @@ mod tests {
         let overlaps = overlaps_between(&prepared);
         // box<->sphere (0.8 < 0.5 + 0.5) and sphere<->capsule (0.7 < 0.5 + 0.4)
         assert_eq!(overlaps.len(), 2);
-        assert!(overlaps.iter().any(|p| p.involves(1) && p.involves(2)));
-        assert!(overlaps.iter().any(|p| p.involves(2) && p.involves(3)));
+        assert!(
+            overlaps
+                .iter()
+                .any(|p| p.involves(FormGuid::from_u128(1)) && p.involves(FormGuid::from_u128(2)))
+        );
+        assert!(
+            overlaps
+                .iter()
+                .any(|p| p.involves(FormGuid::from_u128(2)) && p.involves(FormGuid::from_u128(3)))
+        );
     }
 
     #[test]
@@ -488,7 +497,7 @@ mod tests {
             snapshot(1, Vector3::new(0.0, 0.0, 0.0), ColliderShapeDef::Box { size: Vector3::new(1.0, 1.0, 1.0) }),
             snapshot(2, Vector3::new(0.5, 0.0, 0.0), ColliderShapeDef::Box { size: Vector3::new(1.0, 1.0, 1.0) }),
         ];
-        let previous: HashMap<(i32, i32), CollisionPair> = HashMap::new();
+        let previous: HashMap<(FormGuid, FormGuid), CollisionPair> = HashMap::new();
 
         // frame 1: pair starts
         let overlaps = overlaps_between(&prepare_colliders(&touching));
@@ -506,7 +515,7 @@ mod tests {
         let overlaps = overlaps_between(&prepare_colliders(&moved));
         let (started, ended) = diff_pairs(&overlaps, &previous);
         assert_eq!((started.len(), ended.len()), (0, 1));
-        assert_eq!(ended[0].other_guid(1), Some(2));
+        assert_eq!(ended[0].other_guid(FormGuid::from_u128(1)), Some(FormGuid::from_u128(2)));
     }
 
     #[test]
@@ -518,7 +527,7 @@ mod tests {
             .into_iter()
             .next()
             .expect("should hit");
-        assert_eq!(hit.guid, 7);
+        assert_eq!(hit.guid, FormGuid::from_u128(7));
         assert!(approx(hit.distance, 4.0));
         assert!(approx(hit.normal.z, 1.0));
         assert!(approx(hit.point.z, -4.0));
@@ -531,7 +540,7 @@ mod tests {
         let query = RayQuery::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 0.0, -1.0)).max_distance(2.0);
         assert!(rays_against(&prepared, &query).is_empty());
 
-        let query = RayQuery::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 0.0, -1.0)).ignore(7);
+        let query = RayQuery::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 0.0, -1.0)).ignore(FormGuid::from_u128(7));
         assert!(rays_against(&prepared, &query).is_empty());
     }
 
@@ -560,7 +569,7 @@ mod tests {
             .into_iter()
             .next()
             .expect("should hit capsule");
-        assert_eq!(hit.guid, 1);
+        assert_eq!(hit.guid, FormGuid::from_u128(1));
         assert!(approx(hit.distance, 4.5));
 
         let query = RayQuery::new(Vector3::new(3.0, 0.0, 0.0), Vector3::new(0.0, 0.0, -1.0));
@@ -568,7 +577,7 @@ mod tests {
             .into_iter()
             .next()
             .expect("should hit box");
-        assert_eq!(hit.guid, 2);
+        assert_eq!(hit.guid, FormGuid::from_u128(2));
         assert!(approx(hit.distance, 4.5));
     }
 

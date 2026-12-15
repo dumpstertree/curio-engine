@@ -4,6 +4,7 @@ use crate::UiRect;
 use crate::UiSpine;
 use crate::UiVector;
 use curio_core::{Color, Vector2};
+use gameplay::form_guid::FormGuid;
 
 /// One painted box in the UI overlay, produced every frame by the
 /// `update_ui_layout` habit and consumed by `UiOverlayPass`.
@@ -35,13 +36,13 @@ pub struct UiDrawCall {
     /// the region it may paint in, from its clipping ancestors; None paints it whole
     pub clip: Option<UiClip>,
     /// which taffy node produced this, for hit-test/debug tooling
-    pub instance_id: i32,
+    pub instance_id: FormGuid,
     /// taffy's own paint order — the tie-breaker when depth matches
     pub order: u32,
 }
 
 impl UiDrawCall {
-    pub fn new(rect: UiRect, color: Color, kind: UiKind, depth: f32, text: String, font_size: f32, instance_id: i32, order: u32) -> UiDrawCall {
+    pub fn new(rect: UiRect, color: Color, kind: UiKind, depth: f32, text: String, font_size: f32, instance_id: FormGuid, order: u32) -> UiDrawCall {
         UiDrawCall {
             rect,
             rotation: 0.0,

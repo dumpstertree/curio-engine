@@ -1,5 +1,6 @@
 use crate::{
     built_in::facet::transform::transform3d::Transform3D,
+    form_guid::FormGuid,
     form_ref::{FormRef, MutQuery},
     static_data::global_components::COMPONENT_REGISTRY,
     traits::{facet_common::FacetCommon, field_override::FieldOverride, transform_common::TransformCommon},
@@ -55,7 +56,7 @@ impl Form {
         self.form_ref.borrow().enabled_in_hierachy()
     }
     /// Get the instance ID of this Form
-    pub fn instance_id(&self) -> i32 {
+    pub fn instance_id(&self) -> FormGuid {
         self.form_ref.borrow().id()
     }
     /// Get the backing FormRef for this form

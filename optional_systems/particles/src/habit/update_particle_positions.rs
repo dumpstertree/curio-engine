@@ -3,6 +3,7 @@ use curio_core::{Ledger, Nerve, NetworkModes, Quaternion, Vector3};
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
+    form_guid::FormGuid,
     traits::{facet_common::FacetCommon, habit::Habit, scope::Scope},
     traits_internal::world_context_common::ContextCommon,
 };
@@ -30,7 +31,7 @@ impl Habit for Instance {
         if !follows_any {
             return;
         }
-        let mut forms: HashMap<i32, (Vector3, Quaternion)> = HashMap::new();
+        let mut forms: HashMap<FormGuid, (Vector3, Quaternion)> = HashMap::new();
         world.edit::<&Transform3D>(|q| {
             for (_entity, transform) in q {
                 forms.insert(transform.form().instance_id(), (transform.ws_matrix.extract_position(), transform.ws_matrix.extract_rotation()));

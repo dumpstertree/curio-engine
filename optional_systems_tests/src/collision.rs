@@ -2,7 +2,7 @@
 mod tests {
     use collision::{Collider, ColliderShapeDef, ColliderSnapshot, CollisionPair, Contact, SysRecordCollider, SysRecordCollision};
     use curio_core::{FieldState, Matrix4x4, RecordOverride, Vector3};
-    use gameplay::traits::field_override::FieldOverride;
+    use gameplay::{form_guid::FormGuid, traits::field_override::FieldOverride};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -12,9 +12,9 @@ mod tests {
             .unwrap_or_else(|| panic!("field '{}' missing from get_state", name))
     }
 
-    fn snapshot(guid: i32, sensor: bool, group: u32, mask: u32) -> ColliderSnapshot {
+    fn snapshot(guid: u128, sensor: bool, group: u32, mask: u32) -> ColliderSnapshot {
         ColliderSnapshot {
-            guid,
+            guid: FormGuid::from_u128(guid),
             matrix: Matrix4x4::default(),
             shape: ColliderShapeDef::default(),
             sensor,
@@ -176,12 +176,12 @@ mod tests {
                 normal_b: Vector3::new(-1.0, 0.0, 0.0),
             }),
         };
-        assert!(pair.involves(5));
-        assert!(pair.involves(9));
-        assert!(!pair.involves(1));
-        assert_eq!(pair.other_guid(5), Some(9));
-        assert_eq!(pair.other_guid(9), Some(5));
-        assert_eq!(pair.other_guid(1), None);
+        assert!(pair.involves(FormGuid::from_u128(5)));
+        assert!(pair.involves(FormGuid::from_u128(9)));
+        assert!(!pair.involves(FormGuid::from_u128(1)));
+        assert_eq!(pair.other_guid(FormGuid::from_u128(5)), Some(FormGuid::from_u128(9)));
+        assert_eq!(pair.other_guid(FormGuid::from_u128(9)), Some(FormGuid::from_u128(5)));
+        assert_eq!(pair.other_guid(FormGuid::from_u128(1)), None);
     }
 
     // ---------- records ----------

@@ -71,6 +71,7 @@ pub mod static_data {
 pub mod context_2d;
 pub mod context_3d;
 pub mod form;
+pub mod form_guid;
 pub mod form_ref;
 pub mod gameplay_instance;
 pub mod system_component_default_gameplay;

@@ -1,7 +1,7 @@
 use crate::{Effect, EffectPosition, ParticleEmitterBuilder, ParticleEmitterRequest, ParticleHandle};
 use curio_core::{FieldState, Quaternion, Vector3};
 use facet::facet;
-use gameplay::traits::field_override::FieldOverride;
+use gameplay::{form_guid::FormGuid, traits::field_override::FieldOverride};
 
 /// Plays a `.particles` effect from its Form, following it unless `follow` is false (then it stays where the Form was when it started).
 /// Disabling the Form clears the effect, and enabling it again restarts it. Optional fields fall back to: follow true, looping from the asset, scale 1.
@@ -40,7 +40,7 @@ impl ParticleEmitter {
         self.follow.unwrap_or(true)
     }
     /// The `Effect` this facet plays from a Form at `position` and `rotation`, or `None` with no effect set.
-    pub fn to_effect(&self, form_id: i32, position: Vector3, rotation: Quaternion) -> Option<Effect> {
+    pub fn to_effect(&self, form_id: FormGuid, position: Vector3, rotation: Quaternion) -> Option<Effect> {
         let mut effect = Effect::asset(self.effect?);
         effect.looping = self.looping;
         effect.scale = self.scale.unwrap_or(1.0);

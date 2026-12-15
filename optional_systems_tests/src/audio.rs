@@ -2,6 +2,7 @@
 mod tests {
     use curio_core::{CurioNetwork, CurioNetworkParticipant, Ledger, NetworkModes, Vector3};
     use ext_audio::{AudioCommand, AudioGroupAsset, AudioGroupEntry, AudioGroupPicker, AudioHandle, AudioPickMode, AudioSource, AudioState, ExtensionsLedger, Sound, SoundPosition, SoundSource, SysRecordAudio, SysRecordAudioMixer};
+    use gameplay::form_guid::FormGuid;
     use gameplay::traits::field_override::FieldOverride;
 
     fn ledger() -> Ledger {
@@ -81,7 +82,7 @@ mod tests {
         let mut a = SysRecordAudio::default();
         let at = a.play(Sound::clip(1).at(Vector3::new(1.0, 0.0, 0.0)));
         let mut follow = Sound::clip(1);
-        follow.position = SoundPosition::Follow(3);
+        follow.position = SoundPosition::Follow(FormGuid::from_u128(3));
         let f = a.play(follow);
         assert_eq!(a.voice(at).unwrap().position, Some(Vector3::new(1.0, 0.0, 0.0)));
         assert_eq!(a.voice(f).unwrap().position, None);
@@ -312,14 +313,16 @@ mod tests {
             .build();
         assert_eq!(s.sound, Some(SoundSource::Group(4)));
         assert!(s.looping && s.play_on_spawn && s.is_spatial());
-        let sound = s.to_sound(12).unwrap();
+        let sound = s.to_sound(FormGuid::from_u128(12)).unwrap();
         assert_eq!((sound.volume, sound.pitch, sound.min_distance, sound.max_distance), (1.0, 1.0, 1.0, 50.0));
-        assert_eq!(sound.position, SoundPosition::Follow(12));
+        assert_eq!(sound.position, SoundPosition::Follow(FormGuid::from_u128(12)));
     }
 
     #[test]
     fn source_without_a_sound_makes_none() {
-        assert!(AudioSource::default().to_sound(1).is_none());
+        assert!(AudioSource::default()
+            .to_sound(FormGuid::from_u128(1))
+            .is_none());
     }
 
     #[test]
@@ -331,7 +334,7 @@ mod tests {
             .pitch(2.0)
             .bus("ui")
             .build();
-        let sound = s.to_sound(1).unwrap();
+        let sound = s.to_sound(FormGuid::from_u128(1)).unwrap();
         assert!(!sound.is_spatial());
         assert_eq!((sound.volume, sound.pitch), (0.4, 2.0));
         assert_eq!(sound.bus, "ui");

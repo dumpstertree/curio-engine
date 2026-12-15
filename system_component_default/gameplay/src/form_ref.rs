@@ -1,5 +1,4 @@
-use crate::{form::Form, traits::facet_common::FacetCommon};
-use curio_core::Random;
+use crate::{form::Form, form_guid::FormGuid, traits::facet_common::FacetCommon};
 use hecs::{Entity, Query, World};
 use std::{any::type_name, cell::RefCell, hash::Hash, rc::Rc};
 
@@ -10,7 +9,7 @@ pub struct FormRef {
     name: String,
     children: Vec<Form>,
     parent: Vec<Form>,
-    instance_id: i32,
+    instance_id: FormGuid,
     enabled: bool,
 }
 impl FormRef {
@@ -22,12 +21,12 @@ impl FormRef {
             name: name.to_string(),
             children: vec![],
             parent: vec![],
-            instance_id: Random::range_int(10, 9999),
+            instance_id: FormGuid::new(),
             enabled: true,
         })))
     }
 
-    pub fn id(&self) -> i32 {
+    pub fn id(&self) -> FormGuid {
         self.instance_id
     }
     pub fn name(&self) -> &str {

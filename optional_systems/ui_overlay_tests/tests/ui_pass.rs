@@ -6,6 +6,7 @@ use egui_wgpu::wgpu::{
     Backends, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Device, DeviceDescriptor, Extent3d, Features, Instance, InstanceDescriptor, Limits, LoadOp, Maintain, MapMode, Operations, Origin3d, PowerPreference, Queue, RenderPassColorAttachment, RenderPassDescriptor,
     RequestAdapterOptions, StoreOp, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
 };
+use gameplay::form_guid::FormGuid;
 use pollster::FutureExt;
 use std::io::Write;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -105,7 +106,7 @@ fn register_texture(uid: i16, top: [u8; 4], bottom: [u8; 4]) {
 }
 
 fn image_call(rect: UiRect, color: Color, uid: i16, order: u32) -> UiDrawCall {
-    UiDrawCall::new(rect, color, UiKind::Image, 0.0, String::new(), 12.0, order as i32, order).with_image(Some(uid))
+    UiDrawCall::new(rect, color, UiKind::Image, 0.0, String::new(), 12.0, FormGuid::from_u128(order as u128), order).with_image(Some(uid))
 }
 
 fn pixel(bytes: &[u8], x: u32, y: u32) -> [u8; 4] {
@@ -186,7 +187,7 @@ fn a_screen_of_only_text_labels_paints_on_its_first_frame() {
         return;
     };
     let target = target(device);
-    let mut ledgers = screen(vec![UiDrawCall::new(UiRect::new(4.0, 4.0, 120.0, 24.0), Color::white(), UiKind::Text, 0.0, "HELLO".to_string(), 16.0, 1, 0)]);
+    let mut ledgers = screen(vec![UiDrawCall::new(UiRect::new(4.0, 4.0, 120.0, 24.0), Color::white(), UiKind::Text, 0.0, "HELLO".to_string(), 16.0, FormGuid::from_u128(1), 0)]);
     let mut pass = UiOverlayPass::new();
 
     // the corner pixel is the grey the glyphs are compared against, so it must stay clear of them
@@ -262,7 +263,7 @@ fn images_and_boxes_keep_their_paint_order() {
         image_call(UiRect::new(0.0, 0.0, 128.0, 32.0), Color::white(), 9102, 0),
         image_call(UiRect::new(32.0, 0.0, 64.0, 32.0), Color::white(), 9103, 1),
         image_call(UiRect::new(56.0, 8.0, 16.0, 16.0), Color::white(), 9102, 2),
-        UiDrawCall::new(UiRect::new(100.0, 0.0, 28.0, 32.0), Color::white(), UiKind::Block, 0.0, String::new(), 12.0, 3, 3),
+        UiDrawCall::new(UiRect::new(100.0, 0.0, 28.0, 32.0), Color::white(), UiKind::Block, 0.0, String::new(), 12.0, FormGuid::from_u128(3), 3),
     ]);
     let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
     assert_eq!(pixel(&bytes, 8, 16), RED);
@@ -299,7 +300,7 @@ fn register_spine(uid: i16, color: [u8; 4]) {
 }
 
 fn spine_call(rect: UiRect, uid: i16, animation: &str) -> UiDrawCall {
-    UiDrawCall::new(rect, Color::white(), UiKind::Spine, 0.0, String::new(), 12.0, 1, 0).with_spine(Some(UiSpine::new(uid, animation, 0.0, true)))
+    UiDrawCall::new(rect, Color::white(), UiKind::Spine, 0.0, String::new(), 12.0, FormGuid::from_u128(1), 0).with_spine(Some(UiSpine::new(uid, animation, 0.0, true)))
 }
 
 #[test]
@@ -374,7 +375,7 @@ fn a_vector_leaf_fills_its_path_stretched_over_the_box_with_holes_and_soft_edges
     let mut pass = UiOverlayPass::new();
     // a square ring in a 32x32 view, drawn twice as wide: outer x 4..60 y 2..30, hole x 20..44 y 10..22
     let ring = UiVector::new("M2 2 H30 V30 H2 Z M10 10 H22 V22 H10 Z", true, Vector2::new(32.0, 32.0));
-    let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, 1, 0).with_vector(Some(ring));
+    let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, FormGuid::from_u128(1), 0).with_vector(Some(ring));
     let mut ledgers = screen(vec![call]);
     let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
     let grey = pixel(&bytes, 127, 0);
@@ -387,7 +388,7 @@ fn a_vector_leaf_fills_its_path_stretched_over_the_box_with_holes_and_soft_edges
 
     // the same ring filled nonzero: both squares wind the same way, so the hole fills
     let solid = UiVector::new("M2 2 H30 V30 H2 Z M10 10 H22 V22 H10 Z", false, Vector2::new(32.0, 32.0));
-    let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, 1, 0).with_vector(Some(solid));
+    let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, FormGuid::from_u128(1), 0).with_vector(Some(solid));
     let mut ledgers = screen(vec![call]);
     let bytes = render(&mut pass, &mut ledgers, device, queue, &target);
     assert_eq!(pixel(&bytes, 32, 16), WHITE);
@@ -402,13 +403,13 @@ fn a_vector_leaf_without_a_path_paints_nothing() {
     };
     let target = target(device);
     let mut pass = UiOverlayPass::new();
-    let empty = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, 1, 0);
+    let empty = UiDrawCall::new(UiRect::new(0.0, 0.0, 64.0, 32.0), Color::white(), UiKind::Vector, 0.0, String::new(), 12.0, FormGuid::from_u128(1), 0);
     let mut ledgers = screen(vec![empty]);
     assert_eq!(changed_pixels(&mut pass, &mut ledgers, device, queue, &target), 0);
 }
 
 fn block_call(rect: UiRect, clip: Option<UiClip>) -> UiDrawCall {
-    UiDrawCall::new(rect, Color::white(), UiKind::Block, 0.0, String::new(), 12.0, 0, 0).with_clip(clip)
+    UiDrawCall::new(rect, Color::white(), UiKind::Block, 0.0, String::new(), 12.0, FormGuid::from_u128(0), 0).with_clip(clip)
 }
 
 #[test]
@@ -480,7 +481,7 @@ fn pixels_near(bytes: &[u8], rgb: [u8; 3]) -> usize {
 
 fn label(kind: UiKind, color: &str) -> UiDrawCall {
     let color = color.parse().unwrap_or(Color::clear());
-    UiDrawCall::new(UiRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32), color, kind, 0.0, "HHHH".to_string(), 24.0, 1, 0)
+    UiDrawCall::new(UiRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32), color, kind, 0.0, "HHHH".to_string(), 24.0, FormGuid::from_u128(1), 0)
 }
 
 #[test]
