@@ -5,6 +5,7 @@ mod tests {
         Effect, EffectPosition, ExtensionsLedger, ParticleBillboard, ParticleBlend, ParticleBurst, ParticleColorKey, ParticleCommand, ParticleCurveKey, ParticleDrawCall, ParticleEffectAsset, ParticleEmitter, ParticleEmitterRequest, ParticleHandle, ParticleRng, ParticleShape, ParticleSheet,
         ParticleSimulation, ParticleSpace, ParticleState, SysRecordParticleSettings, SysRecordParticles, DEFAULT_MAX_PARTICLES,
     };
+    use gameplay::form_guid::FormGuid;
     use gameplay::traits::field_override::FieldOverride;
     use std::sync::Arc;
 
@@ -550,7 +551,7 @@ sheet: {columns: 4, rows: 2, fps: 12, random_start: true}
     fn follow_waits_for_a_position() {
         let mut r = SysRecordParticles::default();
         let mut e = Effect::asset(1);
-        e.position = EffectPosition::Follow(12);
+        e.position = EffectPosition::Follow(FormGuid::from_u128(12));
         let h = r.play(e);
         assert_eq!(r.playback(h).unwrap().position, None);
     }
@@ -606,7 +607,7 @@ sheet: {columns: 4, rows: 2, fps: 12, random_start: true}
         assert_eq!((p.position, p.rotation), (Some(Vector3::new(0.0, 1.0, 0.0)), turned));
 
         let mut follow = Effect::asset(1);
-        follow.position = EffectPosition::Follow(3);
+        follow.position = EffectPosition::Follow(FormGuid::from_u128(3));
         let f = r.play(follow);
         r.set_transform(f, Vector3::one(), turned);
         assert_eq!(r.playback(f).unwrap().position, None, "a followed effect is placed by its Form");
@@ -670,17 +671,21 @@ sheet: {columns: 4, rows: 2, fps: 12, random_start: true}
     fn emitter_makes_an_effect_that_follows_or_stays_put() {
         let place = (Vector3::new(1.0, 0.0, 0.0), Quaternion::from_euler(Vector3::new(0.0, 30.0, 0.0)));
         assert!(ParticleEmitter::default()
-            .to_effect(9, place.0, place.1)
+            .to_effect(FormGuid::from_u128(9), place.0, place.1)
             .is_none());
         let follow = ParticleEmitter::builder().effect(4).scale(2.0).build();
-        let e = follow.to_effect(9, place.0, place.1).unwrap();
-        assert_eq!((e.position, e.scale, e.looping), (EffectPosition::Follow(9), 2.0, None));
+        let e = follow
+            .to_effect(FormGuid::from_u128(9), place.0, place.1)
+            .unwrap();
+        assert_eq!((e.position, e.scale, e.looping), (EffectPosition::Follow(FormGuid::from_u128(9)), 2.0, None));
         let stay = ParticleEmitter::builder()
             .effect(4)
             .follow(false)
             .looping(false)
             .build();
-        let e = stay.to_effect(9, place.0, place.1).unwrap();
+        let e = stay
+            .to_effect(FormGuid::from_u128(9), place.0, place.1)
+            .unwrap();
         assert_eq!((e.position, e.rotation, e.looping), (EffectPosition::At(place.0), place.1, Some(false)));
     }
 

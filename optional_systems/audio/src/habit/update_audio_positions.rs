@@ -4,6 +4,7 @@ use curio_core::{Ledger, Nerve, NetworkModes, Vector3};
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
+    form_guid::FormGuid,
     traits::{facet_common::FacetCommon, habit::Habit, scope::Scope},
     traits_internal::world_context_common::ContextCommon,
 };
@@ -41,7 +42,7 @@ impl Habit for Instance {
             .voices
             .iter()
             .any(|v| matches!(v.sound.position, SoundPosition::Follow(_)) && v.state != AudioState::Stopped);
-        let mut forms: HashMap<i32, Vector3> = HashMap::new();
+        let mut forms: HashMap<FormGuid, Vector3> = HashMap::new();
         if follows_any {
             world.edit::<&Transform3D>(|q| {
                 for (_entity, transform) in q {

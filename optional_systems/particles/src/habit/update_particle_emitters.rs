@@ -3,6 +3,7 @@ use curio_core::{Ledger, Nerve, NetworkModes, Quaternion, Vector3};
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
+    form_guid::FormGuid,
     traits::{facet_common::FacetCommon, habit::Habit, scope::Scope},
     traits_internal::world_context_common::ContextCommon,
 };
@@ -32,7 +33,7 @@ impl Habit for Instance {
         });
     }
 }
-fn update_emitter(particles: &mut SysRecordParticles, emitter: &mut ParticleEmitter, form_id: i32, (position, rotation): (Vector3, Quaternion), enabled: bool) {
+fn update_emitter(particles: &mut SysRecordParticles, emitter: &mut ParticleEmitter, form_id: FormGuid, (position, rotation): (Vector3, Quaternion), enabled: bool) {
     if emitter
         .handle
         .is_some_and(|h| particles.state(h) == ParticleState::Finished)

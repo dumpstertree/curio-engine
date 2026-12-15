@@ -3,6 +3,7 @@ mod tests {
     use crate::support::{CLIP_BROKEN, CLIP_LONG, CLIP_SHORT, GROUP_SHORT, plugin_with, run, setup};
     use curio_core::{NetworkModes, Vector3};
     use ext_audio::{AudioState, ExtensionsLedger, Sound, SysRecordAudio, SysRecordAudioMixer};
+    use gameplay::form_guid::FormGuid;
 
     const PEER: NetworkModes = NetworkModes::LocalPeer;
 
@@ -153,7 +154,7 @@ mod tests {
         let _g = setup();
         let (mut plugin, mut ledgers) = plugin_with(&[PEER]);
         let mut sound = Sound::clip(CLIP_SHORT);
-        sound.position = ext_audio::SoundPosition::Follow(77);
+        sound.position = ext_audio::SoundPosition::Follow(FormGuid::from_u128(77));
         let h = ledgers[0].audio().play(sound);
         run(&mut plugin, &mut ledgers, 0.05, 3);
         assert_eq!(ledgers[0].audio().state(h), AudioState::Playing);

@@ -1,4 +1,5 @@
 pub mod form;
+pub mod form_guid;
 pub mod static_data {
     pub mod global_components;
     #[cfg(test)]

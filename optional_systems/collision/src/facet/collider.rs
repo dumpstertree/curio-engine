@@ -1,6 +1,6 @@
 use curio_core::{FieldState, Matrix4x4, Vector3};
 use facet::facet;
-use gameplay::traits::field_override::FieldOverride;
+use gameplay::{form_guid::FormGuid, traits::field_override::FieldOverride};
 
 /// A collider attached to a form. The collector habit in this crate copies every
 /// collider (with its world transform) into `SysRecordCollider` each tick and the
@@ -162,7 +162,7 @@ impl ColliderShapeDef {
 /// consumed by the physics plugin. `guid` is the owning form's `instance_id()`.
 #[derive(Clone)]
 pub struct ColliderSnapshot {
-    pub guid: i32,
+    pub guid: FormGuid,
     pub matrix: Matrix4x4,
     pub shape: ColliderShapeDef,
     pub sensor: bool,
@@ -195,11 +195,11 @@ pub struct CollisionPair {
     pub contact: Option<Contact>,
 }
 impl CollisionPair {
-    pub fn involves(&self, guid: i32) -> bool {
+    pub fn involves(&self, guid: FormGuid) -> bool {
         self.collider_a.guid == guid || self.collider_b.guid == guid
     }
     /// Given one of the two guids in the pair, return the other one.
-    pub fn other_guid(&self, guid: i32) -> Option<i32> {
+    pub fn other_guid(&self, guid: FormGuid) -> Option<FormGuid> {
         if self.collider_a.guid == guid {
             Some(self.collider_b.guid)
         } else if self.collider_b.guid == guid {

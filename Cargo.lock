@@ -400,6 +400,7 @@ dependencies = [
  "audio",
  "curio_core",
  "ext_audio",
+ "gameplay",
  "time 0.1.0",
 ]
 
@@ -3615,6 +3616,7 @@ version = "0.1.0"
 dependencies = [
  "curio_core",
  "ext_particles",
+ "gameplay",
  "particles",
  "time 0.1.0",
 ]

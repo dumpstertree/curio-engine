@@ -2,6 +2,7 @@ use crate::{AudioSource, AudioSourceRequest, AudioState, SysRecordAudio};
 use curio_core::{Ledger, Nerve, NetworkModes};
 use gameplay::{
     context_3d::Context3D,
+    form_guid::FormGuid,
     traits::{facet_common::FacetCommon, habit::Habit, scope::Scope},
     traits_internal::world_context_common::ContextCommon,
 };
@@ -30,7 +31,7 @@ impl Habit for Instance {
         });
     }
 }
-fn update_source(audio: &mut SysRecordAudio, source: &mut AudioSource, form_id: i32, enabled: bool) {
+fn update_source(audio: &mut SysRecordAudio, source: &mut AudioSource, form_id: FormGuid, enabled: bool) {
     let state = source
         .handle
         .map(|h| audio.state(h))

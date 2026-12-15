@@ -8,4 +8,5 @@ edition = "2024"
 audio = { workspace = true }
 ext_audio = { workspace = true }
 curio_core = { workspace = true }
+gameplay = { workspace = true }
 time = { workspace = true }

@@ -1,7 +1,7 @@
 use crate::{AudioHandle, AudioSourceBuilder, AudioSourceRequest, Sound, SoundPosition, SoundSource};
 use curio_core::FieldState;
 use facet::facet;
-use gameplay::traits::field_override::FieldOverride;
+use gameplay::{form_guid::FormGuid, traits::field_override::FieldOverride};
 
 /// Plays a clip or group from its Form, in 3D at the Form's position unless `spatial` is false.
 /// Optional fields fall back to: volume 1, pitch 1, spatial true, distances 1 and 50.
@@ -41,7 +41,7 @@ impl AudioSource {
         self.spatial.unwrap_or(true)
     }
     /// The `Sound` this facet plays, or `None` with no clip or group set.
-    pub fn to_sound(&self, form_id: i32) -> Option<Sound> {
+    pub fn to_sound(&self, form_id: FormGuid) -> Option<Sound> {
         let mut sound = Sound::new(self.sound?);
         sound.looping = self.looping;
         sound.volume = self.volume.unwrap_or(1.0);

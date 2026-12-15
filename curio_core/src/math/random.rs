@@ -53,6 +53,9 @@ impl Random {
             rng.random_range(max_exclusive..min_inclusive)
         }
     }
+    pub fn random_u128() -> u128 {
+        rand::rng().random()
+    }
     pub fn random_bool() -> bool {
         let mut rng = rand::rng();
         rng.random_bool(0.5)
