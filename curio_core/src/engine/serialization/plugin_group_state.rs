@@ -46,7 +46,11 @@ impl FieldState {
     pub fn new<T: Serialize>(field_name: &str, value: T) -> FieldState {
         FieldState {
             field_name: field_name.to_string(),
-            data: serde_json::to_value(value).unwrap(),
+            // a field that cannot be shown must not abort the editor
+            data: serde_json::to_value(value).unwrap_or_else(|error| {
+                eprintln!("FieldState '{}' could not be serialized: {}", field_name, error);
+                serde_json::Value::Null
+            }),
         }
     }
 }

@@ -7,3 +7,4 @@ edition = "2021"
 gameplay = { workspace = true }
 curio_core = { workspace = true }
 hecs = "0.10.5"
+serde_json = "1.0.48"
