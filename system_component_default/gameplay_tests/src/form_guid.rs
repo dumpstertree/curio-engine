@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use curio_core::FieldState;
     use gameplay::context_3d::Context3D;
     use gameplay::form_guid::FormGuid;
     use hecs::World;
@@ -31,5 +32,33 @@ mod tests {
         let guid = FormGuid::from_u128(0xab);
         assert_eq!(guid.as_u128(), 0xab);
         assert_eq!(guid.to_string(), "000000000000000000000000000000ab");
+    }
+
+    #[test]
+    fn a_guid_above_u64_max_becomes_a_field_state() {
+        let guid = FormGuid::from_u128(u128::MAX - 7);
+        let field = FieldState::new("x", guid);
+        assert_eq!(field.data, serde_json::json!("fffffffffffffffffffffffffffffff8"));
+    }
+
+    #[test]
+    fn a_guid_above_u64_max_round_trips_through_json() {
+        let guid = FormGuid::from_u128(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210);
+        let text = serde_json::to_string(&guid).unwrap();
+        assert_eq!(text, "\"0123456789abcdeffedcba9876543210\"");
+        assert_eq!(serde_json::from_str::<FormGuid>(&text).unwrap(), guid);
+    }
+
+    #[test]
+    fn a_random_guid_round_trips_through_a_json_value() {
+        let guid = FormGuid::new();
+        let value = serde_json::to_value(guid).unwrap();
+        assert_eq!(serde_json::from_value::<FormGuid>(value).unwrap(), guid);
+    }
+
+    #[test]
+    fn a_guid_that_is_not_hex_does_not_deserialize() {
+        assert!(serde_json::from_str::<FormGuid>("\"not a guid\"").is_err());
+        assert!(serde_json::from_str::<FormGuid>("12").is_err());
     }
 }

@@ -1753,6 +1753,7 @@ dependencies = [
  "curio_core",
  "gameplay",
  "hecs",
+ "serde_json",
 ]
 
 [[package]]
