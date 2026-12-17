@@ -180,13 +180,18 @@ pub struct Viewport {
     pub height: f32,
 }
 impl Viewport {
+    // edges are rounded to whole pixels and kept inside the target: wgpu rejects a rect that ends past it (668 * 0.9 + 67 > 668)
     pub fn new(resolution: Vector2, min: Vector2, max: Vector2) -> Viewport {
-        Viewport {
-            x: min.x * resolution.x,
-            y: min.y * resolution.y,
-            width: ((max.x - min.x) * resolution.x).round(),
-            height: ((max.y - min.y) * resolution.y).round(),
-        }
+        let (x, width) = Self::span(resolution.x, min.x, max.x);
+        let (y, height) = Self::span(resolution.y, min.y, max.y);
+        Viewport { x, y, width, height }
+    }
+    // start and length of one axis, at least one pixel long
+    fn span(size: f32, min: f32, max: f32) -> (f32, f32) {
+        let size = size.max(1.0);
+        let start = (min * size).round().clamp(0.0, size - 1.0);
+        let end = (max * size).round().clamp(start + 1.0, size);
+        (start, end - start)
     }
 }
 pub fn skybox_mesh() -> Mesh {
