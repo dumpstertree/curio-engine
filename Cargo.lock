@@ -1071,6 +1071,8 @@ version = "0.1.0"
 dependencies = [
  "curio_core",
  "curio_engine",
+ "egui-wgpu",
+ "pollster 0.3.0",
  "tempfile",
 ]
 
