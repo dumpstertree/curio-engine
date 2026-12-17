@@ -17,6 +17,7 @@
 
 use crate::plugin_loader::{self, load_library, lock_process_memory};
 use crate::project::Project;
+use crate::surface_blit::{SurfaceBlit, GAME_FORMAT};
 
 use libloading::Symbol;
 use pollster::FutureExt;
@@ -62,6 +63,8 @@ pub struct CabinetWindowOwner {
     device: Option<Arc<Device>>,
     queue: Option<Arc<Queue>>,
     surface_config: Option<Arc<SurfaceConfiguration>>,
+    // set when the window cannot present the format the game renders in
+    blit: Option<SurfaceBlit>,
 }
 impl CabinetWindowOwner {
     pub fn new(portal: Portal, project: Project) -> CabinetWindowOwner {
@@ -79,6 +82,7 @@ impl CabinetWindowOwner {
             device: None,
             queue: None,
             surface_config: None,
+            blit: None,
         }
     }
 }
@@ -131,14 +135,22 @@ impl CabinetWindowOwner {
             return;
         };
 
-        let output_view = current
+        let surface_view = current
             .texture
             .create_view(&egui_wgpu::wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&egui_wgpu::wgpu::CommandEncoderDescriptor { label: Some("curio_frame_encoder") });
 
-        app_instance
-            .curio
-            .render(&current.texture, &output_view, &mut encoder);
+        match &self.blit {
+            Some(blit) => {
+                app_instance
+                    .curio
+                    .render(&blit.texture, &blit.view, &mut encoder);
+                blit.draw(&mut encoder, &surface_view);
+            }
+            None => app_instance
+                .curio
+                .render(&current.texture, &surface_view, &mut encoder),
+        }
 
         queue.submit(std::iter::once(encoder.finish()));
         current.present();
@@ -170,6 +182,9 @@ impl CabinetWindowOwner {
 
             surface.configure(&*device, &resized);
             self.surface_config = Some(Arc::new(resized));
+        }
+        if let Some(blit) = &mut self.blit {
+            blit.resize(device, size.width, size.height);
         }
 
         if let Some(services) = &mut self.services {
@@ -234,12 +249,17 @@ impl ApplicationHandler for CabinetWindowOwner {
         // ── swapchain config ─────────────────────────────────────────────────
         let surface_capabilities = surface.get_capabilities(&adapter);
 
-        let surface_format: TextureFormat = surface_capabilities
-            .formats
-            .iter()
-            .copied()
-            .find(|f| f.is_srgb())
-            .unwrap_or(surface_capabilities.formats[0]);
+        // the game's pipelines all target GAME_FORMAT; any other swapchain format gets the frame through a blit
+        let formats = &surface_capabilities.formats;
+        let surface_format: TextureFormat = if formats.contains(&GAME_FORMAT) {
+            GAME_FORMAT
+        } else {
+            formats
+                .iter()
+                .copied()
+                .find(|f| f.is_srgb())
+                .unwrap_or(formats[0])
+        };
 
         let window_size = window.inner_size();
         let config = SurfaceConfiguration {
@@ -254,6 +274,9 @@ impl ApplicationHandler for CabinetWindowOwner {
         };
 
         surface.configure(&*device, &config);
+        if surface_format != GAME_FORMAT {
+            self.blit = Some(SurfaceBlit::new(&device, surface_format, config.width, config.height));
+        }
 
         // ── services ─────────────────────────────────────────────────────────
         // services is Boxed so it has a stable heap address

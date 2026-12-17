@@ -4,8 +4,8 @@ use ext_rendering::data::mesh::Vertex;
 use std::num::NonZeroU64;
 
 use egui_wgpu::wgpu::{
-    AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, Buffer, BufferBindingType, BufferUsages, CommandEncoder, CompareFunction, DepthBiasState, Extent3d, FilterMode, RenderPipeline, Sampler,
-    SamplerBindingType, SamplerDescriptor, ShaderStages, Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
+    AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, Buffer, BufferBindingType, BufferDescriptor, BufferUsages, CommandEncoder, CompareFunction, DepthBiasState, Extent3d, FilterMode,
+    RenderPipeline, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages, Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
     util::{self, DeviceExt},
 };
 
@@ -21,6 +21,8 @@ pub struct ShadowSystem {
     pub depth_textures: Vec<Texture>,
     pub depth_views: Vec<TextureView>,
     pub samplers: Vec<Sampler>,
+    // shadow caster matrices, reused across frames so the pass allocates nothing per draw call
+    instance_buffers: Vec<Option<(Buffer, usize)>>,
 
     // kept layouts so caller can include the sampling layout in main pipeline creation
     pub bind_group_layout: BindGroupLayout, // sampling layout
@@ -221,6 +223,7 @@ impl ShadowSystem {
             depth_textures,
             depth_views,
             samplers,
+            instance_buffers: Vec::new(),
             bind_group_layout: sampling_layout,
             light_matrix_bind_group_layout: matrix_layout,
         }
@@ -333,14 +336,33 @@ impl ShadowSystem {
     }
 
     /// Render depth from the light’s perspective for a single screen (screen_index).
-    pub fn render_for_screen(&self, encoder: &mut CommandEncoder, screen_index: usize, draw_calls: &[DrawCall]) {
+    pub fn render_for_screen(&mut self, encoder: &mut CommandEncoder, screen_index: usize, draw_calls: &[DrawCall]) {
         if screen_index >= self.depth_views.len() {
             // out of range; silently ignore
             return;
         }
 
-        let s = Services::get();
-        let device = s.gpu.device();
+        let casters: Vec<&DrawCall> = draw_calls
+            .iter()
+            .filter(|draw_call| draw_call.cast_shadow)
+            .collect();
+        let matrices: Vec<Matrix4x4> = casters
+            .iter()
+            .flat_map(|draw_call| draw_call.matrix.iter().cloned())
+            .collect();
+        self.ensure_instance_buffer(screen_index, matrices.len());
+        let instance_buffer = self.instance_buffers[screen_index]
+            .as_ref()
+            .map(|(buffer, _)| buffer);
+        if let Some(buffer) = instance_buffer {
+            if !matrices.is_empty() {
+                Services::get()
+                    .gpu
+                    .queue()
+                    .write_buffer(buffer, 0, bytemuck::cast_slice(&matrices));
+            }
+        }
+
         let depth_view = &self.depth_views[screen_index];
 
         let mut shadow_pass = encoder.begin_render_pass(&egui_wgpu::wgpu::RenderPassDescriptor {
@@ -358,30 +380,57 @@ impl ShadowSystem {
             occlusion_query_set: None,
         });
 
+        let Some(instance_buffer) = instance_buffer else {
+            return;
+        };
+
         shadow_pass.set_pipeline(&self.shadow_pipeline);
 
         // bind matrix-only group for this screen (no texture/sampler)
         shadow_pass.set_bind_group(0, &self.matrix_bind_groups[screen_index], &[]);
 
-        for draw_call in draw_calls {
-            if !draw_call.cast_shadow {
+        let mut offset = 0;
+        for draw_call in casters {
+            let count = draw_call.matrix.len();
+            if count == 0 {
                 continue;
             }
             let mesh = &draw_call.mesh;
-
-            let n_buffer = device.create_buffer_init(&util::BufferInitDescriptor {
-                label: Some("Instance Buffer"),
-                contents: bytemuck::cast_slice(&draw_call.matrix),
-                usage: BufferUsages::VERTEX,
-            });
+            let byte_offset = (offset * std::mem::size_of::<Matrix4x4>()) as u64;
 
             shadow_pass.set_vertex_buffer(0, mesh.get_vertex_buffer_for_device().slice(..));
-            shadow_pass.set_vertex_buffer(1, n_buffer.slice(..));
+            shadow_pass.set_vertex_buffer(1, instance_buffer.slice(byte_offset..));
             shadow_pass.set_index_buffer(mesh.get_index_buffer_for_device().slice(..), egui_wgpu::wgpu::IndexFormat::Uint32);
 
             // draw
-            shadow_pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, 0..draw_call.matrix.len() as u32);
+            shadow_pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, 0..count as u32);
+            offset += count;
         }
+    }
+
+    // grows by powers of two, so a scene whose caster count drifts settles on one buffer
+    fn ensure_instance_buffer(&mut self, screen_index: usize, count: usize) {
+        if self.instance_buffers.len() <= screen_index {
+            self.instance_buffers.resize_with(screen_index + 1, || None);
+        }
+        if count == 0
+            || self.instance_buffers[screen_index]
+                .as_ref()
+                .is_some_and(|(_, capacity)| *capacity >= count)
+        {
+            return;
+        }
+        let capacity = count.next_power_of_two().max(64);
+        let buffer = Services::get()
+            .gpu
+            .device()
+            .create_buffer(&BufferDescriptor {
+                label: Some("shadow instances"),
+                size: (capacity * std::mem::size_of::<Matrix4x4>()) as u64,
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        self.instance_buffers[screen_index] = Some((buffer, capacity));
     }
 
     /// Convenience getter: sampling bind group for a screen so main pass can sample correct shadow map for that screen.

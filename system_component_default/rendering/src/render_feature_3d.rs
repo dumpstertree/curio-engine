@@ -24,6 +24,8 @@ pub struct RenderFeature3DHelper {
     camera_rendering: CameraRenderingComponents,
     features: Vec<Box<dyn RenderFeature3D>>,
     skybox_mesh: Arc<Mesh>,
+    // built once per cubemap: a new material each frame allocated gpu resources every frame
+    skybox_material: Option<(Arc<TextureAsset>, Arc<Material>)>,
 }
 impl RenderFeature3DHelper {
     pub fn new() -> RenderFeature3DHelper {
@@ -33,6 +35,7 @@ impl RenderFeature3DHelper {
             camera_rendering: CameraRenderingComponents::new(1),
             features: vec![RenderFeatureDrawMesh::new(), RenderFeatureDrawParticles::new()],
             skybox_mesh: Arc::new(skybox_mesh()),
+            skybox_material: None,
         }
     }
     pub fn set_graphics_mappings(&mut self, graphics_mappings: &[GraphicsMapping]) {
@@ -73,19 +76,8 @@ impl RenderFeature3DHelper {
         let state_skybox = ledger[0].read::<SysRecordSkybox>();
         let clear_color = match &state_skybox.skybox {
             SkyboxTypes::CubeMap(m) => {
-                // add draw call
+                let material = self.skybox_material(m);
                 ledger[0].write::<SysRecordRendering>(|x| {
-                    // x.draw_calls.push( );
-
-                    let s = Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_UNLIT);
-                    let mut mat = Material::new("skybox", s, false);
-                    mat.set_texture_with_label(Some(m.clone()), "diffuse");
-                    mat.finalize();
-
-                    // println!("{},{}", m.texture.size().width, m.texture.size().height);
-
-                    let material = Arc::new(mat);
-
                     x.draw_calls
                         .push(DrawCall::draw_mesh_single(self.skybox_mesh.clone(), material, Matrix4x4::new(Vector3::zero(), Quaternion::identity(), Vector3::one()), Color::white(), false));
                 });
@@ -154,6 +146,20 @@ impl RenderFeature3DHelper {
             }
         }
     }
+    fn skybox_material(&mut self, cubemap: &Arc<TextureAsset>) -> Arc<Material> {
+        if let Some((texture, material)) = &self.skybox_material {
+            if Arc::ptr_eq(texture, cubemap) {
+                return material.clone();
+            }
+        }
+        let shader = Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_UNLIT);
+        let mut material = Material::new("skybox", shader, false);
+        material.set_texture_with_label(Some(cubemap.clone()), "diffuse");
+        material.finalize();
+        let material = Arc::new(material);
+        self.skybox_material = Some((cubemap.clone(), material.clone()));
+        material
+    }
     // get
     fn get_depth_attatchment<'a>(depth: &'a TextureAsset) -> Option<RenderPassDepthStencilAttachment<'a>> {
         Some(egui_wgpu::wgpu::RenderPassDepthStencilAttachment {
@@ -174,13 +180,18 @@ pub struct Viewport {
     pub height: f32,
 }
 impl Viewport {
+    // edges are rounded to whole pixels and kept inside the target: wgpu rejects a rect that ends past it (668 * 0.9 + 67 > 668)
     pub fn new(resolution: Vector2, min: Vector2, max: Vector2) -> Viewport {
-        Viewport {
-            x: min.x * resolution.x,
-            y: min.y * resolution.y,
-            width: ((max.x - min.x) * resolution.x).round(),
-            height: ((max.y - min.y) * resolution.y).round(),
-        }
+        let (x, width) = Self::span(resolution.x, min.x, max.x);
+        let (y, height) = Self::span(resolution.y, min.y, max.y);
+        Viewport { x, y, width, height }
+    }
+    // start and length of one axis, at least one pixel long
+    fn span(size: f32, min: f32, max: f32) -> (f32, f32) {
+        let size = size.max(1.0);
+        let start = (min * size).round().clamp(0.0, size - 1.0);
+        let end = (max * size).round().clamp(start + 1.0, size);
+        (start, end - start)
     }
 }
 pub fn skybox_mesh() -> Mesh {

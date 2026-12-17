@@ -88,7 +88,12 @@ impl Curio {
 impl Curio {
     /// Log a system wide message
     pub fn log(severity: Severity, contents: &str) {
-        Services::get()
+        // a host may log before it has set Services (the cabinet does), so that goes straight to stdout
+        let Some(services) = Services::try_get() else {
+            println!("[SYS]: {}", contents);
+            return;
+        };
+        services
             .logger()
             .log(0, severity, &format!("[SYS]: {}", contents));
     }

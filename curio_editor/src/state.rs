@@ -124,6 +124,11 @@ pub struct EditorState {
     pub profiler_frozen: bool,
     pub profile: FrameProfile,
     pub profile_history: Vec<f64>,
+    // shows the slowest kept frame instead of the latest, so a rare spike can be read
+    pub profiler_show_slowest: bool,
+    pub slowest_profile: FrameProfile,
+    // index of the slowest frame in profile_history, for highlighting its bar
+    pub slowest_index: Option<usize>,
 
     pub project: Arc<Mutex<Project>>,
     pub project_path: String,
@@ -177,6 +182,9 @@ impl EditorState {
             profiler_frozen: false,
             profile: FrameProfile::default(),
             profile_history: vec![],
+            profiler_show_slowest: false,
+            slowest_profile: FrameProfile::default(),
+            slowest_index: None,
             project: Arc::new(Mutex::new(project)),
             project_path,
             tab_group_state: None,
@@ -289,6 +297,8 @@ impl EditorState {
         self.tab_group_state = None;
         self.profile = FrameProfile::default();
         self.profile_history.clear();
+        self.slowest_profile = FrameProfile::default();
+        self.slowest_index = None;
         self.selected_instance.clear();
         self.active_left_tab = 0;
         self.selected_object_path = None;
@@ -386,7 +396,18 @@ impl EditorState {
         }
         let shared_data = SHARED_DATA.lock();
         self.profile = shared_data.profile.clone();
-        self.profile_history = shared_data.profile_history.iter().copied().collect();
+        self.profile_history = shared_data
+            .profile_history
+            .iter()
+            .map(|p| p.total_micros)
+            .collect();
+        let slowest = shared_data
+            .profile_history
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_micros.total_cmp(&b.1.total_micros));
+        self.slowest_index = slowest.map(|(i, _)| i);
+        self.slowest_profile = slowest.map(|(_, p)| p.clone()).unwrap_or_default();
     }
 
     // ── Logs ─────────────────────────────────────────────────────────────────

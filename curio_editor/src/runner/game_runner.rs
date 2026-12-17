@@ -71,8 +71,8 @@ pub struct SharedGameData {
     // pub forms: FormsSnapshot,
     pub plugin: PluginGroupState,
     pub profile: FrameProfile,
-    // frame totals in microseconds, oldest first; kept here so the ui sees every frame even when it repaints slower
-    pub profile_history: VecDeque<f64>,
+    // every kept frame's profile, oldest first; kept here so the ui sees every frame (and the slowest) even when it repaints slower
+    pub profile_history: VecDeque<FrameProfile>,
 }
 
 pub static SHARED_DATA: Lazy<Mutex<SharedGameData>> = Lazy::new(|| Mutex::new(SharedGameData::default()));
@@ -353,8 +353,8 @@ impl GameRunner {
             .serializable()
             .plugin_group_state;
         shared_data.profile = loaded_app.app_instance.curio.profile();
-        let total = shared_data.profile.total_micros;
-        shared_data.profile_history.push_back(total);
+        let profile = shared_data.profile.clone();
+        shared_data.profile_history.push_back(profile);
         while shared_data.profile_history.len() > PROFILE_HISTORY_LEN {
             shared_data.profile_history.pop_front();
         }

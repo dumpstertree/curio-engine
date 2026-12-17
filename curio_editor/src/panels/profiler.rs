@@ -12,19 +12,21 @@ const TIME_WIDTH: f32 = 110.0;
 pub fn show(ui: &mut Ui, state: &mut EditorState) {
     header(ui, state);
     ui.add_space(4.0);
-    frame_graph(ui, &state.profile_history);
+    let highlight = if state.profiler_show_slowest { state.slowest_index } else { None };
+    frame_graph(ui, &state.profile_history, highlight);
     ui.add_space(6.0);
 
-    let total = state.profile.total_micros;
+    let profile = if state.profiler_show_slowest { &state.slowest_profile } else { &state.profile };
+    let total = profile.total_micros;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            if state.profile.samples.is_empty() {
+            if profile.samples.is_empty() {
                 ui.label(RichText::new("No frames profiled yet: press Play").color(theme::TEXT_MUTED));
                 return;
             }
             let left = ui.cursor().min.x;
-            for sample in sorted(&state.profile.samples) {
+            for sample in sorted(&profile.samples) {
                 sample_tree(ui, sample, total, left, sample.name.clone(), 0);
             }
         });
@@ -38,8 +40,9 @@ fn header(ui: &mut Ui, state: &mut EditorState) {
                 .color(theme::TEXT_PRIMARY),
         );
         ui.separator();
-        ui.label(RichText::new(format!("frame {}", state.profile.frame)).color(theme::TEXT_SECONDARY));
-        ui.label(RichText::new(format!("{} CPU", ms(state.profile.total_micros))).color(theme::TEXT_PRIMARY));
+        let (profile, which) = if state.profiler_show_slowest { (&state.slowest_profile, "slowest frame") } else { (&state.profile, "frame") };
+        ui.label(RichText::new(format!("{} {}", which, profile.frame)).color(theme::TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{} CPU", ms(profile.total_micros))).color(theme::TEXT_PRIMARY));
 
         let history = &state.profile_history;
         if !history.is_empty() {
@@ -55,12 +58,21 @@ fn header(ui: &mut Ui, state: &mut EditorState) {
             if ui.add(btn).clicked() {
                 state.profiler_frozen = !state.profiler_frozen;
             }
+            let slowest = egui::Button::new("Slowest").fill(if state.profiler_show_slowest { theme::BG_ACTIVE } else { theme::BG_TERTIARY });
+            if ui
+                .add(slowest)
+                .on_hover_text("Show the slowest frame of the graph instead of the latest")
+                .clicked()
+            {
+                state.profiler_show_slowest = !state.profiler_show_slowest;
+            }
         });
     });
 }
 
 /// One bar per frame, scaled so the 60 fps budget sits halfway unless a frame goes over it.
-fn frame_graph(ui: &mut Ui, history: &[f64]) {
+/// `highlight` marks one frame's bar, the one whose profile is shown.
+fn frame_graph(ui: &mut Ui, history: &[f64], highlight: Option<usize>) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 56.0), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, theme::BG_TERTIARY);
@@ -72,7 +84,13 @@ fn frame_graph(ui: &mut Ui, history: &[f64]) {
         let height = (micros / peak) as f32 * rect.height();
         let x = rect.left() + (start + i) as f32 * bar_width;
         let bar = egui::Rect::from_min_max(egui::pos2(x, rect.bottom() - height), egui::pos2(x + bar_width.max(1.0), rect.bottom()));
-        let color = if *micros > BUDGET_MICROS { theme::RED } else { theme::GREEN };
+        let color = if highlight == Some(i) {
+            theme::ACCENT
+        } else if *micros > BUDGET_MICROS {
+            theme::RED
+        } else {
+            theme::GREEN
+        };
         painter.rect_filled(bar, 0.0, color);
     }
 
