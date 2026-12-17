@@ -80,7 +80,7 @@ out/ledger/ledger-000060.json   # full snapshot: ["mode-guid", PluginState tree]
 out/ledger/diff-000060.json     # flattened (object path, field value) pairs
                                 #   that differ from the previous dump
 out/shots/shot-000030.png       # one screenshot per capture_frames entry
-out/profile.json                # CPU profile: last step + mean per step
+out/profile.json                # CPU profile: last, slowest and mean step, every step's total
 ```
 
 stdout is a flat line protocol, easy to grep:
@@ -106,9 +106,11 @@ padding stripped). `Services.gpu.capture_texture` stays **null** on
 contract — the game's swapchain→capture copy step self-skips and this
 runner owns the readback.
 
-`profile.json` holds `steps`, `last` (the last step's `FrameProfile`) and
+`profile.json` holds `steps`, `last` (the last step's `FrameProfile`),
+`slowest` (the step with the highest total, so a rare spike can be read),
 `mean` (each sample summed over the run and divided by `steps`, so work
-that runs on some steps only counts at its per-step average). A
+that runs on some steps only counts at its per-step average) and
+`step_micros` (every step's total, in order, to show a spike's rhythm). A
 `FrameProfile` is the step's CPU time in microseconds split into
 `update`, `tick` and `render`, each by plugin; the gameplay plugin breaks
 its tick down per habit (type path as the name), `impulses` and `ui`,
