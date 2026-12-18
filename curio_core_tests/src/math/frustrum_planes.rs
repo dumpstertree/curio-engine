@@ -51,4 +51,14 @@ mod tests {
         let thin = Matrix4x4::new(Vector3::new(8.0, 0.0, -5.0), Quaternion::identity(), Vector3::one());
         assert!(!planes().intersects_aabb(Vector3::new(-0.5, -0.5, -0.5), Vector3::new(0.5, 0.5, 0.5), &thin));
     }
+
+    #[test]
+    fn a_sphere_is_inside_until_it_no_longer_reaches_a_plane() {
+        // the side plane at z -5 is x 5, and the plane x = -z leans at 45 degrees, so a sphere's reach along x is radius * sqrt(2)
+        assert!(planes().intersects_sphere(Vector3::new(0.0, 0.0, -5.0), 0.1));
+        assert!(planes().intersects_sphere(Vector3::new(6.0, 0.0, -5.0), 1.0));
+        assert!(!planes().intersects_sphere(Vector3::new(7.0, 0.0, -5.0), 1.0));
+        assert!(!planes().intersects_sphere(Vector3::new(0.0, 0.0, 3.0), 2.0));
+        assert!(planes().intersects_sphere(Vector3::new(0.0, 0.0, 3.0), 4.0));
+    }
 }

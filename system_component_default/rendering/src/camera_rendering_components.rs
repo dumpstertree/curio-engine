@@ -1,5 +1,5 @@
 use camera::camera_uniform::CameraUniform;
-use curio_core::{FrustrumPlanes, Services};
+use curio_core::{FrustrumPlanes, Services, Vector3};
 use egui_wgpu::wgpu::{self, BindGroup, BindGroupLayout, Buffer};
 use std::num::NonZeroU64;
 
@@ -11,6 +11,7 @@ pub struct CameraRenderingComponents {
     pub max_cameras: usize,
     // each camera's view volume from its last update, for culling draws on the cpu
     frustrums: Vec<Option<FrustrumPlanes>>,
+    view_positions: Vec<Vector3>,
 }
 
 impl CameraRenderingComponents {
@@ -67,6 +68,7 @@ impl CameraRenderingComponents {
             camera_buffer,
             max_cameras,
             frustrums: vec![None; max_cameras],
+            view_positions: vec![Vector3::zero(); max_cameras],
         }
     }
 
@@ -74,6 +76,8 @@ impl CameraRenderingComponents {
     pub fn update(&mut self, i: usize, camera_uniform: &CameraUniform) {
         assert!(i < self.max_cameras);
         self.frustrums[i] = Some(FrustrumPlanes::from_view_proj(camera_uniform.view_proj));
+        let p = camera_uniform.view_position;
+        self.view_positions[i] = Vector3::new(p[0], p[1], p[2]);
         let s = Services::get();
         let queue = s.gpu.queue();
         let aligned_size: u64 = 256;
@@ -86,6 +90,14 @@ impl CameraRenderingComponents {
     /// The view volume camera `i` was last updated with; None before its first update.
     pub fn frustrum(&self, i: usize) -> Option<&FrustrumPlanes> {
         self.frustrums.get(i).and_then(|f| f.as_ref())
+    }
+
+    /// Where camera `i` was when it was last updated.
+    pub fn view_position(&self, i: usize) -> Vector3 {
+        self.view_positions
+            .get(i)
+            .copied()
+            .unwrap_or(Vector3::zero())
     }
 
     // Bind this camera’s data for a render pass

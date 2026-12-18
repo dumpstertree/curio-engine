@@ -236,3 +236,66 @@ mod habit_tests {
         assert_eq!(lights_after_one_tick(&mut context), 0);
     }
 }
+
+#[cfg(test)]
+mod visible_lights_tests {
+    use curio_core::{FrustrumPlanes, Matrix4x4, Vector3};
+    use lighting::{visible_lights, DrawCallLight, LightType};
+
+    // a box view volume: x and y within 10, z from 0.1 to 100
+    fn box_volume() -> FrustrumPlanes {
+        FrustrumPlanes::from_view_proj(Matrix4x4::orthographic_lh_zo(-10.0, 10.0, -10.0, 10.0, 0.1, 100.0).model)
+    }
+
+    fn point(x: f32, z: f32, radius: f32) -> DrawCallLight {
+        DrawCallLight {
+            light_type: LightType::Point,
+            position: [x, 0.0, z],
+            radius,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn point_lights_whose_radius_misses_the_view_are_culled() {
+        let lights = vec![point(0.0, 10.0, 1.0), point(15.0, 10.0, 6.0), point(15.0, 10.0, 4.0), point(0.0, -5.0, 3.0)];
+        let (visible, culled) = visible_lights(&lights, Some(&box_volume()), Vector3::zero(), 15);
+        let kept: Vec<[f32; 3]> = visible.iter().map(|l| l.position).collect();
+        assert_eq!(kept, vec![lights[0].position, lights[1].position], "only the light inside and the one whose radius reaches in should stay");
+        assert_eq!(culled, 2);
+    }
+
+    #[test]
+    fn directional_lights_are_never_culled() {
+        let sun = DrawCallLight {
+            light_type: LightType::Directional,
+            position: [500.0, 0.0, -500.0],
+            ..Default::default()
+        };
+        let (visible, culled) = visible_lights(&[sun.clone()], Some(&box_volume()), Vector3::zero(), 15);
+        assert!(visible == vec![sun], "the directional light should be kept");
+        assert_eq!(culled, 0);
+    }
+
+    #[test]
+    fn without_a_frustrum_nothing_is_culled() {
+        let lights = vec![point(500.0, 10.0, 1.0)];
+        let (visible, culled) = visible_lights(&lights, None, Vector3::zero(), 15);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(culled, 0);
+    }
+
+    #[test]
+    fn over_the_slots_the_nearest_lights_are_kept() {
+        // twenty visible lights, farthest first, so a plain truncation would keep the wrong ones
+        let lights: Vec<DrawCallLight> = (0..20)
+            .rev()
+            .map(|i| point(0.0, 1.0 + i as f32 * 4.0, 1.0))
+            .collect();
+        let (visible, culled) = visible_lights(&lights, Some(&box_volume()), Vector3::zero(), 15);
+        assert_eq!(culled, 0);
+        assert_eq!(visible.len(), 15);
+        let farthest_kept = visible.iter().map(|l| l.position[2]).fold(0.0, f32::max);
+        assert_eq!(farthest_kept, 1.0 + 14.0 * 4.0, "the five farthest lights should be the ones dropped");
+    }
+}

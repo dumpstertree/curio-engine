@@ -10,6 +10,7 @@ use ext_rendering::{
     DrawCall, Material, Mesh, SysRecordRendering,
     data::{material::ShaderDesc, mesh::Vertex},
 };
+use lighting::{DrawCallLight, LightType, SysRecordLights};
 use pollster::FutureExt;
 use rendering::SystemComponentDefaultGraphics;
 use std::sync::Arc;
@@ -161,7 +162,24 @@ fn instances_outside_the_frustrum_are_culled_and_the_rest_still_draw() {
             .push(DrawCall::draw_mesh_instanced(mesh.clone(), unlit.clone(), hidden.clone(), Color::red(), false));
     });
 
+    // one point light in front of the camera, one behind it and one far to the side, each with a small radius
+    ledgers[0].write::<SysRecordLights>(|x| {
+        for position in [[0.0, 0.0, 3.0], [0.0, 0.0, -10.0], [200.0, 0.0, 4.0]] {
+            x.all_lights.push(DrawCallLight {
+                light_type: LightType::Point,
+                position,
+                radius: 2.0,
+                color: [1.0, 1.0, 1.0],
+                intensity: 1.0,
+                ..Default::default()
+            });
+        }
+    });
+
     let pixels = render_and_read(&mut graphics, &mut ledgers, device, queue).expect("the culled frame failed validation");
+    let lights = ledgers[0].read::<SysRecordLights>();
+    assert_eq!((lights.visible_lights, lights.culled_lights), (1, 2), "only the point light in view should reach the gpu");
+    drop(lights);
     let record = ledgers[0].read::<SysRecordRendering>();
     assert_eq!(record.drawn_instances, 1, "only the quad in front of the camera should be drawn");
     assert_eq!(record.culled_instances, hidden.len(), "every quad outside the frustrum should be culled");

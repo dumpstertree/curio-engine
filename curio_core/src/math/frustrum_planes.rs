@@ -41,4 +41,13 @@ impl FrustrumPlanes {
         }
         true
     }
+
+    /// Whether a world-space sphere may be visible: false only when it lies wholly outside one plane.
+    pub fn intersects_sphere(&self, center: Vector3, radius: f32) -> bool {
+        // the planes are not normalized, so the radius is scaled by each normal's length
+        self.planes.iter().all(|p| {
+            let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            p[0] * center.x + p[1] * center.y + p[2] * center.z + p[3] >= -radius * length
+        })
+    }
 }
