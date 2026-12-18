@@ -56,16 +56,39 @@ impl RenderFeatureDrawMesh {
         let mut draw_calls = state_draws.draw_calls.clone();
         let mut batching: HashMap<(Arc<Mesh>, Arc<Material>), (Vec<Matrix4x4>, Vec<InstanceTint>)> = HashMap::new();
 
+        let frustrum = camera.frustrum(camera_index);
+        let mut culled_instances = 0;
         for draw_call in draw_calls.drain(..) {
             let tint = [draw_call.tint.as_r_01(), draw_call.tint.as_g_01(), draw_call.tint.as_b_01(), draw_call.tint.as_a_01()];
+            let (bounds_min, bounds_max) = draw_call.mesh.bounds();
+            let submitted = draw_call.matrix.len();
+            let visible: Vec<Matrix4x4> = match frustrum {
+                Some(frustrum) => draw_call
+                    .matrix
+                    .into_iter()
+                    .filter(|m| frustrum.intersects_aabb(bounds_min, bounds_max, m))
+                    .collect(),
+                None => draw_call.matrix,
+            };
+            culled_instances += submitted - visible.len();
+            if visible.is_empty() {
+                continue;
+            }
             let (matrices, tints) = batching
                 .entry((draw_call.mesh, draw_call.materials))
                 .or_default();
-            tints.extend(std::iter::repeat_n(tint, draw_call.matrix.len()));
-            matrices.extend(draw_call.matrix);
+            tints.extend(std::iter::repeat_n(tint, visible.len()));
+            matrices.extend(visible);
         }
 
         let total_instances: usize = batching.values().map(|(matrices, _)| matrices.len()).sum();
+        ledger.write::<SysRecordRendering>(|x| {
+            x.drawn_instances = total_instances;
+            x.culled_instances = culled_instances;
+        });
+        if total_instances == 0 {
+            return;
+        }
 
         if self.instance_buffer.is_none() || self.tint_buffer.is_none() || self.instance_buffer_capacity < total_instances {
             self.instance_buffer = Some(device.create_buffer(&BufferDescriptor {

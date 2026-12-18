@@ -1,5 +1,5 @@
 use camera::camera_uniform::CameraUniform;
-use curio_core::Services;
+use curio_core::{FrustrumPlanes, Services};
 use egui_wgpu::wgpu::{self, BindGroup, BindGroupLayout, Buffer};
 use std::num::NonZeroU64;
 
@@ -9,6 +9,8 @@ pub struct CameraRenderingComponents {
     pub camera_bind_group: BindGroup,
     pub camera_buffer: Buffer,
     pub max_cameras: usize,
+    // each camera's view volume from its last update, for culling draws on the cpu
+    frustrums: Vec<Option<FrustrumPlanes>>,
 }
 
 impl CameraRenderingComponents {
@@ -64,12 +66,14 @@ impl CameraRenderingComponents {
             camera_bind_group,
             camera_buffer,
             max_cameras,
+            frustrums: vec![None; max_cameras],
         }
     }
 
     /// Update a single camera’s GPU buffer (including tint)
-    pub fn update(&self, i: usize, camera_uniform: &CameraUniform) {
+    pub fn update(&mut self, i: usize, camera_uniform: &CameraUniform) {
         assert!(i < self.max_cameras);
+        self.frustrums[i] = Some(FrustrumPlanes::from_view_proj(camera_uniform.view_proj));
         let s = Services::get();
         let queue = s.gpu.queue();
         let aligned_size: u64 = 256;
@@ -77,6 +81,11 @@ impl CameraRenderingComponents {
 
         // Write the entire CameraUniform, which now includes tint (e.g. vec4<f32>)
         queue.write_buffer(&self.camera_buffer, offset, bytemuck::cast_slice(&[*camera_uniform]));
+    }
+
+    /// The view volume camera `i` was last updated with; None before its first update.
+    pub fn frustrum(&self, i: usize) -> Option<&FrustrumPlanes> {
+        self.frustrums.get(i).and_then(|f| f.as_ref())
     }
 
     // Bind this camera’s data for a render pass

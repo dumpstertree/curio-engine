@@ -21,3 +21,5 @@ tempfile = "3"
 egui-wgpu = { version = "0.31.1" }
 image = { version = "0.24", default-features = false, features = ["png"] }
 pollster = "0.3"
+# the frustrum plane tests build their projection through curio_core's Frustrum, which takes a cgmath angle
+cgmath = "0.18"

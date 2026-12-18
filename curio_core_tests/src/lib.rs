@@ -37,6 +37,7 @@ pub mod input {
 
 pub mod math {
     pub mod color;
+    pub mod frustrum_planes;
     pub mod quaternion;
     pub mod random;
     pub mod vector2;
