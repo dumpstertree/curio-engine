@@ -196,6 +196,26 @@ fn each_shadow_caster_draws_its_own_shadow() {
     expected.sort();
     assert_eq!(both_shadows, expected, "both casters together should shadow exactly what each shadows alone");
 
+    // casters are culled against the sun's shadow map volume, never the camera's: one behind the camera but inside
+    // the volume still shadows the wall in view, and one far outside it is skipped without changing the frame
+    let behind_camera = DrawCall::draw_mesh_single(mesh.clone(), lit.clone(), at(0.0, -3.0, 1.0), Color::white(), true);
+    let outside_volume = DrawCall::draw_mesh_single(mesh.clone(), lit.clone(), at(500.0, 4.0, 1.0), Color::white(), true);
+    ledgers[0].write::<SysRecordRendering>(|x| x.draw_calls.push(behind_camera.clone()));
+    let with_behind = frame(&mut graphics, &mut ledgers, device, queue, &mesh, &lit, [true, true]);
+    assert!(!changed(&both, &with_behind).is_empty(), "the caster behind the camera lost its shadow");
+    ledgers[0].write::<SysRecordRendering>(|x| {
+        x.draw_calls
+            .extend([behind_camera.clone(), outside_volume.clone()])
+    });
+    let with_both_extra = frame(&mut graphics, &mut ledgers, device, queue, &mesh, &lit, [true, true]);
+    {
+        let record = ledgers[0].read::<SysRecordRendering>();
+        assert_eq!(record.shadow_drawn_instances, 3, "the two casters and the one behind the camera should reach the shadow map");
+        assert_eq!(record.shadow_culled_instances, 1, "the caster outside the shadow map volume should be culled");
+        assert_eq!(record.culled_instances, 2, "the camera pass should cull the casters behind it and far to the side");
+    }
+    assert_eq!(changed(&with_behind, &with_both_extra), Vec::<usize>::new(), "the culled caster changed the frame");
+
     // past the first capacity, back down, then past it again
     for count in [65, 3, 300] {
         ledgers[0].write::<SysRecordRendering>(|x| {

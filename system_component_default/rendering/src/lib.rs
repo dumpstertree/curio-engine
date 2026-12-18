@@ -78,8 +78,13 @@ impl PluginCommon for SystemComponentDefaultGraphics {
             if state_sun.cast_shadows {
                 self.shadow_system
                     .update_for_screen(i, &state_sun.direction);
-                self.shadow_system
+                let (drawn, culled) = self
+                    .shadow_system
                     .render_for_screen(&mut encoder, i, &ledger[i].read::<SysRecordRendering>().draw_calls);
+                ledger[i].write::<SysRecordRendering>(|x| {
+                    x.shadow_drawn_instances = drawn;
+                    x.shadow_culled_instances = culled;
+                });
             }
         }
 
