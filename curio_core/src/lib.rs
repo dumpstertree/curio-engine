@@ -1,6 +1,7 @@
 // math
 pub use crate::math::color::Color;
 pub use crate::math::frustrum::Frustrum;
+pub use crate::math::frustrum_planes::FrustrumPlanes;
 pub use crate::math::matrix4x4::Matrix4x4;
 pub use crate::math::quaternion::Quaternion;
 pub use crate::math::random::Random;
@@ -125,6 +126,7 @@ pub mod input {
 pub mod math {
     pub(crate) mod color;
     pub(crate) mod frustrum;
+    pub(crate) mod frustrum_planes;
     pub(crate) mod matrix4x4;
     pub(crate) mod quaternion;
     pub(crate) mod random;

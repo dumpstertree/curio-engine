@@ -1,4 +1,4 @@
-use curio_core::{Matrix4x4, Services, Vector3};
+use curio_core::{FrustrumPlanes, Matrix4x4, Services, Vector3};
 use ext_rendering::DrawCall;
 use ext_rendering::data::mesh::Vertex;
 use std::num::NonZeroU64;
@@ -23,6 +23,8 @@ pub struct ShadowSystem {
     pub samplers: Vec<Sampler>,
     // shadow caster matrices, reused across frames so the pass allocates nothing per draw call
     instance_buffers: Vec<Option<(Buffer, usize)>>,
+    // each screen's shadow map volume: a caster wholly outside it writes no depth, so it is skipped
+    light_frustrums: Vec<Option<FrustrumPlanes>>,
 
     // kept layouts so caller can include the sampling layout in main pipeline creation
     pub bind_group_layout: BindGroupLayout, // sampling layout
@@ -224,6 +226,7 @@ impl ShadowSystem {
             depth_views,
             samplers,
             instance_buffers: Vec::new(),
+            light_frustrums: Vec::new(),
             bind_group_layout: sampling_layout,
             light_matrix_bind_group_layout: matrix_layout,
         }
@@ -333,23 +336,39 @@ impl ShadowSystem {
         let light_view_proj = Matrix4x4::multiply(&light_proj, &light_view);
 
         queue.write_buffer(&self.buffers[screen_index], 0, bytemuck::bytes_of(&light_view_proj));
+        if self.light_frustrums.len() <= screen_index {
+            self.light_frustrums.resize(screen_index + 1, None);
+        }
+        self.light_frustrums[screen_index] = Some(FrustrumPlanes::from_view_proj(light_view_proj.model));
     }
 
-    /// Render depth from the light’s perspective for a single screen (screen_index).
-    pub fn render_for_screen(&mut self, encoder: &mut CommandEncoder, screen_index: usize, draw_calls: &[DrawCall]) {
+    /// Render depth from the light's perspective for a single screen (screen_index); returns the caster instances (drawn, culled).
+    pub fn render_for_screen(&mut self, encoder: &mut CommandEncoder, screen_index: usize, draw_calls: &[DrawCall]) -> (usize, usize) {
         if screen_index >= self.depth_views.len() {
             // out of range; silently ignore
-            return;
+            return (0, 0);
         }
 
-        let casters: Vec<&DrawCall> = draw_calls
-            .iter()
-            .filter(|draw_call| draw_call.cast_shadow)
-            .collect();
-        let matrices: Vec<Matrix4x4> = casters
-            .iter()
-            .flat_map(|draw_call| draw_call.matrix.iter().cloned())
-            .collect();
+        let frustrum = self.light_frustrums.get(screen_index).copied().flatten();
+        let mut culled = 0;
+        let mut casters: Vec<(&DrawCall, usize)> = Vec::new();
+        let mut matrices: Vec<Matrix4x4> = Vec::new();
+        for draw_call in draw_calls.iter().filter(|draw_call| draw_call.cast_shadow) {
+            let (bounds_min, bounds_max) = draw_call.mesh.bounds();
+            let before = matrices.len();
+            matrices.extend(
+                draw_call
+                    .matrix
+                    .iter()
+                    .filter(|m| frustrum.is_none_or(|f| f.intersects_aabb(bounds_min, bounds_max, m))),
+            );
+            let count = matrices.len() - before;
+            culled += draw_call.matrix.len() - count;
+            if count > 0 {
+                casters.push((draw_call, count));
+            }
+        }
+        let drawn = matrices.len();
         self.ensure_instance_buffer(screen_index, matrices.len());
         let instance_buffer = self.instance_buffers[screen_index]
             .as_ref()
@@ -381,7 +400,7 @@ impl ShadowSystem {
         });
 
         let Some(instance_buffer) = instance_buffer else {
-            return;
+            return (drawn, culled);
         };
 
         shadow_pass.set_pipeline(&self.shadow_pipeline);
@@ -390,11 +409,7 @@ impl ShadowSystem {
         shadow_pass.set_bind_group(0, &self.matrix_bind_groups[screen_index], &[]);
 
         let mut offset = 0;
-        for draw_call in casters {
-            let count = draw_call.matrix.len();
-            if count == 0 {
-                continue;
-            }
+        for (draw_call, count) in casters {
             let mesh = &draw_call.mesh;
             let byte_offset = (offset * std::mem::size_of::<Matrix4x4>()) as u64;
 
@@ -406,6 +421,7 @@ impl ShadowSystem {
             shadow_pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, 0..count as u32);
             offset += count;
         }
+        (drawn, culled)
     }
 
     // grows by powers of two, so a scene whose caster count drifts settles on one buffer

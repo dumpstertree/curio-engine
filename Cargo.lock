@@ -971,6 +971,7 @@ dependencies = [
 name = "curio_core-tests"
 version = "0.1.0"
 dependencies = [
+ "cgmath",
  "curio_core",
  "egui-wgpu",
  "image 0.24.9",

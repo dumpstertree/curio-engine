@@ -2,7 +2,7 @@ use crate::{camera_rendering_components::CameraRenderingComponents, render_featu
 use curio_core::{Ledger, Matrix4x4, Services, TextureAsset};
 use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, TextureFormat, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
 use ext_rendering::{Material, Mesh, SysRecordRendering, data::mesh::Vertex};
-use lighting::{LightSystem, SysRecordLights, SysRecordSun};
+use lighting::{LightSystem, MAX_LIGHTS, SysRecordLights, SysRecordSun, visible_lights};
 use std::{collections::HashMap, sync::Arc};
 
 pub struct RenderFeatureDrawMesh {
@@ -56,16 +56,39 @@ impl RenderFeatureDrawMesh {
         let mut draw_calls = state_draws.draw_calls.clone();
         let mut batching: HashMap<(Arc<Mesh>, Arc<Material>), (Vec<Matrix4x4>, Vec<InstanceTint>)> = HashMap::new();
 
+        let frustrum = camera.frustrum(camera_index);
+        let mut culled_instances = 0;
         for draw_call in draw_calls.drain(..) {
             let tint = [draw_call.tint.as_r_01(), draw_call.tint.as_g_01(), draw_call.tint.as_b_01(), draw_call.tint.as_a_01()];
+            let (bounds_min, bounds_max) = draw_call.mesh.bounds();
+            let submitted = draw_call.matrix.len();
+            let visible: Vec<Matrix4x4> = match frustrum {
+                Some(frustrum) => draw_call
+                    .matrix
+                    .into_iter()
+                    .filter(|m| frustrum.intersects_aabb(bounds_min, bounds_max, m))
+                    .collect(),
+                None => draw_call.matrix,
+            };
+            culled_instances += submitted - visible.len();
+            if visible.is_empty() {
+                continue;
+            }
             let (matrices, tints) = batching
                 .entry((draw_call.mesh, draw_call.materials))
                 .or_default();
-            tints.extend(std::iter::repeat_n(tint, draw_call.matrix.len()));
-            matrices.extend(draw_call.matrix);
+            tints.extend(std::iter::repeat_n(tint, visible.len()));
+            matrices.extend(visible);
         }
 
         let total_instances: usize = batching.values().map(|(matrices, _)| matrices.len()).sum();
+        ledger.write::<SysRecordRendering>(|x| {
+            x.drawn_instances = total_instances;
+            x.culled_instances = culled_instances;
+        });
+        if total_instances == 0 {
+            return;
+        }
 
         if self.instance_buffer.is_none() || self.tint_buffer.is_none() || self.instance_buffer_capacity < total_instances {
             self.instance_buffer = Some(device.create_buffer(&BufferDescriptor {
@@ -230,7 +253,13 @@ impl RenderFeature3D for RenderFeatureDrawMesh {
             self.light_system.push(LightSystem::new());
         }
 
-        self.light_system[camera_index].update(&ledger.read::<SysRecordSun>().get_draw_call(), &ledger.read::<SysRecordLights>().all_lights);
+        // the sun owns the first slot
+        let (lights, culled_lights) = visible_lights(&ledger.read::<SysRecordLights>().all_lights, camera.frustrum(camera_index), camera.view_position(camera_index), MAX_LIGHTS - 1);
+        self.light_system[camera_index].update(&ledger.read::<SysRecordSun>().get_draw_call(), &lights);
+        ledger.write::<SysRecordLights>(|x| {
+            x.visible_lights = lights.len();
+            x.culled_lights = culled_lights;
+        });
 
         let s = Services::get();
         // let config = s.gpu.config();

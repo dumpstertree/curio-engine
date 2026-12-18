@@ -11,6 +11,9 @@ pub struct Mesh {
     pub matrix: Matrix4x4,
     vertex_buffer: Buffer,
     index_buffer: Buffer,
+    // local-space box around every vertex, taken once at build for frustrum culling
+    bounds_min: Vector3,
+    bounds_max: Vector3,
 }
 impl Eq for Mesh {}
 impl Hash for Mesh {
@@ -294,6 +297,7 @@ impl Mesh {
             contents: bytemuck::cast_slice(&verticies),
             usage: egui_wgpu::wgpu::BufferUsages::VERTEX,
         });
+        let (bounds_min, bounds_max) = Mesh::compute_bounds(&verticies);
         Mesh {
             name,
             verticies,
@@ -302,7 +306,27 @@ impl Mesh {
             vertex_buffer: v_buffer,
             index_buffer: i_buffer,
             matrix,
+            bounds_min,
+            bounds_max,
         }
+    }
+    /// The local-space box (min, max) around the vertices the mesh was built with.
+    pub fn bounds(&self) -> (Vector3, Vector3) {
+        (self.bounds_min, self.bounds_max)
+    }
+    fn compute_bounds(verticies: &[Vertex]) -> (Vector3, Vector3) {
+        let Some(first) = verticies.first() else {
+            return (Vector3::zero(), Vector3::zero());
+        };
+        let mut min = first.position;
+        let mut max = first.position;
+        for v in verticies {
+            for i in 0..3 {
+                min[i] = min[i].min(v.position[i]);
+                max[i] = max[i].max(v.position[i]);
+            }
+        }
+        (Vector3::new(min[0], min[1], min[2]), Vector3::new(max[0], max[1], max[2]))
     }
     pub fn get_num_verticies(&self) -> i32 {
         self.verticies.len() as i32
