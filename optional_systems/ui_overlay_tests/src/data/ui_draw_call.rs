@@ -22,4 +22,20 @@ mod tests {
         assert!(call.contains(50.0, 95.0));
         assert!(!call.contains(95.0, 50.0));
     }
+
+    #[test]
+    fn an_empty_text_node_paints_neither_box_nor_glyphs() {
+        let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 100.0, 20.0), Color::black(), UiKind::Text, 0.0, String::new(), 12.0, FormGuid::from_u128(1), 0);
+        assert!(!call.paints_box() && !call.paints_glyphs());
+        let call = UiDrawCall { text: "hi".to_owned(), ..call };
+        assert!(!call.paints_box() && call.paints_glyphs());
+    }
+
+    #[test]
+    fn a_block_paints_its_box_with_or_without_a_label() {
+        let call = UiDrawCall::new(UiRect::new(0.0, 0.0, 100.0, 20.0), Color::white(), UiKind::Block, 0.0, String::new(), 12.0, FormGuid::from_u128(2), 0);
+        assert!(call.paints_box() && !call.paints_glyphs());
+        let call = UiDrawCall { text: "hi".to_owned(), ..call };
+        assert!(call.paints_box() && call.paints_glyphs());
+    }
 }
