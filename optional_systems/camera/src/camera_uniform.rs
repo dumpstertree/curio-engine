@@ -9,12 +9,15 @@ use curio_core::Frustrum;
 pub struct CameraUniform {
     pub view_position: [f32; 4],
     pub view_proj: [[f32; 4]; 4],
+    /// x and y: the world curvature strengths along world x and z (`SysRecordWorldCurvature`); zw unused.
+    pub curvature: [f32; 4],
 }
 impl CameraUniform {
     pub fn new() -> Self {
         Self {
             view_position: [0.0; 4],
             view_proj: cgmath::Matrix4::identity().into(),
+            curvature: [0.0; 4],
         }
     }
 

@@ -2,9 +2,17 @@
 struct Camera {
     view_pos: vec4<f32>,
     view_proj: mat4x4<f32>,
+    // x, y: curvature strength along world x and z
+    curvature: vec4<f32>,
 }
 @group(1) @binding(0)
 var<uniform> camera: Camera;
+
+// Drops a world position by the world curvature, with distance from the camera on x and z.
+fn curve_world(world: vec3<f32>) -> vec3<f32> {
+    let d = world.xz - camera.view_pos.xz;
+    return vec3<f32>(world.x, world.y - camera.curvature.x * d.x * d.x - camera.curvature.y * d.y * d.y, world.z);
+}
 
 @group(0) @binding(0)
 var t_particle: texture_2d<f32>;
@@ -44,7 +52,7 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> VsOut {
     let t = c * 0.5 + vec2<f32>(0.5, 0.5);
 
     var out: VsOut;
-    out.clip_position = camera.view_proj * vec4<f32>(world, 1.0);
+    out.clip_position = camera.view_proj * vec4<f32>(curve_world(world), 1.0);
     // the top of the quad (c.y = 1) samples the top of the texture rectangle
     out.uv = vec2<f32>(mix(instance.uv.x, instance.uv.z, t.x), mix(instance.uv.w, instance.uv.y, t.y));
     out.corner = c;

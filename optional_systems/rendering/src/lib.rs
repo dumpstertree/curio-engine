@@ -13,6 +13,7 @@ pub use crate::data::mesh::Mesh;
 pub use crate::data::outline_settings::OutlineSettings;
 pub use crate::data::tone_mapping_operator::ToneMappingOperator;
 pub use crate::data::tone_mapping_settings::ToneMappingSettings;
+pub use crate::data::world_curvature_settings::WorldCurvatureSettings;
 // pub use crate::facet::renderer_common::RendererCommon;
 pub use crate::record::sys_record_ambient_occlusion::SysRecordAmbientOcclusion;
 pub use crate::record::sys_record_anti_aliasing::SysRecordAntiAliasing;
@@ -22,6 +23,7 @@ pub use crate::record::sys_record_fog::SysRecordFog;
 pub use crate::record::sys_record_outline::SysRecordOutline;
 pub use crate::record::sys_record_rendering::SysRecordRendering;
 pub use crate::record::sys_record_tone_mapping::SysRecordToneMapping;
+pub use crate::record::sys_record_world_curvature::SysRecordWorldCurvature;
 
 pub mod record {
     pub mod sys_record_ambient_occlusion;
@@ -32,6 +34,7 @@ pub mod record {
     pub mod sys_record_outline;
     pub mod sys_record_rendering;
     pub mod sys_record_tone_mapping;
+    pub mod sys_record_world_curvature;
 }
 pub mod data {
     pub mod ambient_occlusion_settings;
@@ -45,6 +48,7 @@ pub mod data {
     pub mod outline_settings;
     pub mod tone_mapping_operator;
     pub mod tone_mapping_settings;
+    pub mod world_curvature_settings;
 }
 pub mod facet {
     pub mod renderer_common;
