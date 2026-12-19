@@ -254,18 +254,15 @@ impl UiOverlayPass {
                     // the whole texture stretched over the box, v down like ui y
                     switch_texture(&mut batches, UiTexture::Image(uid), vertices.len());
                     emit_quad(&mut vertices, clip, [top_left, top_right, bottom_right, bottom_left], [0.0, 0.0, 1.0, 1.0], tint);
-                } else if !(draw_call.kind == UiKind::Text && !draw_call.text.is_empty()) {
-                    // a Text node with a label paints glyphs, not a box; an
-                    // empty Text node still paints its placeholder quad
-                    // one quad, two triangles — wound counter-clockwise in
-                    // NDC. the flat uv marks the fragment's no-texture path
+                } else if draw_call.paints_box() {
+                    // one quad, two triangles, wound counter-clockwise in NDC; the flat uv marks the fragment's no-texture path
                     emit_quad(&mut vertices, clip, [top_left, top_right, bottom_right, bottom_left], [-1.0, -1.0, -1.0, -1.0], tint);
                 }
 
                 // glyphs: monospace, one advance per character, centred in
                 // the box and clipped to its right edge. cells come from the
                 // shared atlas grid, exactly as 3D text reads them
-                if !draw_call.text.is_empty() && draw_call.font_size > 0.0 {
+                if draw_call.paints_glyphs() {
                     match &self.font_grid {
                         Some(grid) => {
                             switch_texture(&mut batches, UiTexture::Font, vertices.len());

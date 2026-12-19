@@ -89,4 +89,12 @@ impl UiDrawCall {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         self.rect.contains_turned(x, y, self.rotation, self.scale) && self.clip.as_ref().is_none_or(|clip| clip.contains(x, y))
     }
+    /// Does it paint a flat box when nothing else (image, spine, vector) covers it? A Text leaf never does: its colour is its ink.
+    pub fn paints_box(&self) -> bool {
+        self.kind != UiKind::Text
+    }
+    /// Does it paint glyphs from its label?
+    pub fn paints_glyphs(&self) -> bool {
+        !self.text.is_empty() && self.font_size > 0.0
+    }
 }
