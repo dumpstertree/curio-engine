@@ -4,7 +4,7 @@ mod tests {
     use ext_rendering::data::material::ShaderDesc;
     use ext_rendering::{
         AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordOutline, SysRecordRendering, SysRecordToneMapping,
-        ToneMappingOperator, ToneMappingSettings,
+        SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -386,5 +386,43 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings, edited);
+    }
+
+    // ---------- world curvature record ----------
+
+    #[test]
+    fn world_curvature_starts_off_and_bends_nothing() {
+        let record = SysRecordWorldCurvature::default();
+        assert!(!record.enabled);
+        assert_eq!(record.settings, WorldCurvatureSettings::default());
+        assert_eq!(record.strengths(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn world_curvature_strengths_follow_the_settings_while_on() {
+        let mut record = SysRecordWorldCurvature::default();
+        record.enabled = true;
+        record.settings = WorldCurvatureSettings { strength_x: 0.02, strength_z: -0.5 };
+        assert_eq!(record.strengths(), (0.02, -0.5));
+    }
+
+    #[test]
+    fn world_curvature_state_round_trips_and_ignores_bad_values() {
+        let mut record = SysRecordWorldCurvature::default();
+        record.set_state("enabled", "true");
+        record.set_state("strength_x", "0.25");
+        record.set_state("strength_z", "0.125");
+        assert!(record.enabled);
+        assert_eq!(record.settings, WorldCurvatureSettings { strength_x: 0.25, strength_z: 0.125 });
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "strength_x").as_f64(), Some(0.25));
+        assert_eq!(state(&fields, "strength_z").as_f64(), Some(0.125));
+
+        record.set_state("strength_x", "round");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings.strength_x, 0.25);
     }
 }

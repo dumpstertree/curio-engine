@@ -2,11 +2,19 @@
 struct Camera {
     view_pos: vec4<f32>,
     view_proj: mat4x4<f32>,
+    // x, y: curvature strength along world x and z
+    curvature: vec4<f32>,
 }
 
 
 @group(1) @binding(0)
 var<uniform> camera: Camera;
+
+// Drops a world position by the world curvature, with distance from the camera on x and z.
+fn curve_world(world: vec3<f32>) -> vec3<f32> {
+    let d = world.xz - camera.view_pos.xz;
+    return vec3<f32>(world.x, world.y - camera.curvature.x * d.x * d.x - camera.curvature.y * d.y * d.y, world.z);
+}
 
 // ----------------- Vertex Input -----------------
 struct VertexInput {
@@ -63,7 +71,7 @@ fn vs_main(model: VertexInput, instance: InstanceInput) -> VSOut {
     );
 
     var out: VSOut;
-    out.clip_position = camera.view_proj * world_position;
+    out.clip_position = camera.view_proj * vec4<f32>(curve_world(world_position.xyz), 1.0);
     out.tex_coords = model.uv0;
     out.world_pos = world_position.xyz;
     out.normal = normalize(normal_matrix * model.normal);

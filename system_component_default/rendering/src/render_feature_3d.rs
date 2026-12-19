@@ -4,7 +4,7 @@ use camera::SysRecordCamera;
 use curio_core::{ASSET_UID_SHADER_UNLIT, Assets, Color, GraphicsMapping, Ledger, Matrix4x4, Quaternion, TextureAsset, Vector2, Vector3};
 use egui_wgpu::wgpu::{AddressMode, BindGroup, BindGroupLayout, CompareFunction, Device, Extent3d, FilterMode, RenderPass, RenderPassDepthStencilAttachment, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureViewDescriptor};
 use ext_rendering::{
-    DrawCall, Material, Mesh, SysRecordRendering,
+    DrawCall, Material, Mesh, SysRecordRendering, SysRecordWorldCurvature,
     data::{material::ShaderDesc, mesh::Vertex},
 };
 use skybox::{SkyboxTypes, SysRecordSkybox};
@@ -127,7 +127,9 @@ impl RenderFeature3DHelper {
             render_pass.set_viewport(viewport.x, viewport.y, viewport.width, viewport.height, 0.0, 1.0);
 
             // calculate camera binding values
-            let camera_uniform = cur_camera_snapshot.get_uniform(viewport.width as i32, viewport.height as i32);
+            let mut camera_uniform = cur_camera_snapshot.get_uniform(viewport.width as i32, viewport.height as i32);
+            let (bend_x, bend_z) = ledger.read::<SysRecordWorldCurvature>().strengths();
+            camera_uniform.curvature = [bend_x, bend_z, 0.0, 0.0];
 
             //
             self.camera_rendering.update(i, &camera_uniform);
