@@ -238,10 +238,11 @@ fn shadow_maps_follow_the_camera_and_are_shared_and_reused() {
     assert!(!changed(&none, &shadowed).is_empty(), "a caster far from the origin threw no shadow");
     assert_ne!(scene.record(0).0, 0, "a seat with a sun that casts shadows should sample a shadow map");
 
-    // the shadow distance bounds it: a wall 30 units away is shadowed within the default distance, but left lit past a 5 unit one
+    // the shadow distance bounds it: a wall 30 units away is shadowed within a 50 unit distance, but left lit past a 5 unit one
+    scene.sun(0, Vector3::new(0.5, 0.0, 1.0), 50.0);
     let distant_none = wall_frame_at(&mut scene, far_eye, 30.0, false);
     let distant = wall_frame_at(&mut scene, far_eye, 30.0, true);
-    assert!(!changed(&distant_none, &distant).is_empty(), "a wall within the default shadow distance was not shadowed");
+    assert!(!changed(&distant_none, &distant).is_empty(), "a wall within the shadow distance was not shadowed");
     scene.sun(0, Vector3::new(0.5, 0.0, 1.0), 5.0);
     let short_none = wall_frame_at(&mut scene, far_eye, 30.0, false);
     let short = wall_frame_at(&mut scene, far_eye, 30.0, true);

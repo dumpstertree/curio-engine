@@ -20,7 +20,7 @@ use egui_wgpu::wgpu::{
 
 pub const SHADOW_SIZE: u32 = 2048;
 /// How far from the camera shadows reach when the sun's `shadow_distance` is not set.
-pub const DEFAULT_SHADOW_DISTANCE: f32 = 50.0;
+pub const DEFAULT_SHADOW_DISTANCE: f32 = 20.0;
 // casters this far toward the sun beyond the shadowed area still reach the map
 const SHADOW_CASTER_REACH: f32 = 200.0;
 // map 0 is never drawn: its matrix puts every point outside the map, so seats without shadows sample it as fully lit
@@ -260,14 +260,18 @@ impl ShadowSystem {
         let light_rotation = Matrix4x4::look_at(Vector3::zero(), direction, up);
 
         let corners = Self::view_corners(camera, width, height, if sun.shadow_distance > 0.0 { sun.shadow_distance } else { DEFAULT_SHADOW_DISTANCE })?;
-        let center = corners
-            .iter()
-            .fold(Vector3::zero(), |sum, corner| sum + *corner)
-            * (1.0 / corners.len() as f32);
-        let radius = corners
-            .iter()
-            .map(|corner| (*corner - center).magnitude())
-            .fold(0.0, f32::max);
+        // the smallest sphere around the slice: centred on the view axis where near and far corners are equally far,
+        // or on the far plane when the far corners alone decide it
+        // near corners sit at even indices and far corners at odd ones
+        let average = |first: usize| (0..4).fold(Vector3::zero(), |sum, i| sum + corners[first + i * 2]) * 0.25;
+        let (near_center, far_center) = (average(0), average(1));
+        let (near_half, far_half) = ((corners[0] - near_center).magnitude(), (corners[1] - far_center).magnitude());
+        let length = (far_center - near_center).magnitude();
+        let along = if length > 1e-6 { ((length * length + far_half * far_half - near_half * near_half) / (2.0 * length)).clamp(0.0, length) } else { 0.0 };
+        let center = if length > 1e-6 { near_center + (far_center - near_center) * (along / length) } else { near_center };
+        let radius = ((length - along) * (length - along) + far_half * far_half)
+            .sqrt()
+            .max((along * along + near_half * near_half).sqrt());
         // rounded up so float noise as the camera turns does not change the map's size
         let radius = ((radius * 16.0).ceil() / 16.0).max(1.0 / 16.0);
 
