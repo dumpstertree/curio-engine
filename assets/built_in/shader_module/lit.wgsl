@@ -188,7 +188,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     let N = normalize(in.normal);
     let V = normalize(camera.view_pos.xyz - in.world_pos);
 
-    let shadow_factor = compute_shadow_factor(in.shadow_pos) * SHADOW_STRENGTH;
+    let shadow_factor = compute_shadow_factor(in.shadow_pos);
     let light_color = compute_forward_lighting(N, V, in.world_pos, shadow_factor);
 
     let tint = tint_data.color * in.tint;
