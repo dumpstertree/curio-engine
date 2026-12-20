@@ -1,6 +1,7 @@
 use crate::Severity;
 use colored::Colorize;
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard};
 
 // all available colors for source_ids
 const COLORS: [(u8, u8, u8); 9] = [
@@ -18,54 +19,61 @@ const COLORS: [(u8, u8, u8); 9] = [
 /// An object for formating, displaying and storing logs
 #[repr(C)]
 pub struct Logger {
-    log_buffer: Vec<(Severity, String)>,
-    id_for_color: HashMap<i32, (u8, u8, u8)>,
+    // Locked because every thread logs through the one shared Logger in Services.
+    log_buffer: Mutex<Vec<(Severity, String)>>,
+    id_for_color: Mutex<HashMap<i32, (u8, u8, u8)>>,
     log_level: Severity,
 }
 impl Logger {
     /// Create a logger with desired log level
     pub fn new(log_level: Severity) -> Logger {
         Logger {
-            log_buffer: Vec::new(),
-            id_for_color: HashMap::new(),
+            log_buffer: Mutex::new(Vec::new()),
+            id_for_color: Mutex::new(HashMap::new()),
             log_level,
         }
     }
     // Get any logs that have been made since the last drain. Used for editor displays or log dumping.
-    pub fn drain(&mut self) -> Vec<(Severity, String)> {
-        let buf = self.log_buffer.to_vec();
-        self.log_buffer.clear();
-        buf
+    pub fn drain(&self) -> Vec<(Severity, String)> {
+        std::mem::take(&mut *Self::lock(&self.log_buffer))
+    }
+    // A panic while holding the lock (a failing test) must not stop every later log.
+    fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+        mutex
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Log a message. source_id corresponds to the owner and severity represents the log level
-    pub fn log(&mut self, source_id: i32, severity: Severity, contents: &str) {
+    pub fn log(&self, source_id: i32, severity: Severity, contents: &str) {
         // if severity is too low we ignore
         if severity < self.log_level {
             return;
         }
 
+        let mut id_for_color = Self::lock(&self.id_for_color);
         // add a color for our new source_id
-        if !self.id_for_color.contains_key(&source_id) {
+        if !id_for_color.contains_key(&source_id) {
             // if source is 0 we use white
             if source_id == 0 {
-                self.id_for_color.insert(source_id, (255, 255, 255));
+                id_for_color.insert(source_id, (255, 255, 255));
             } else {
                 // get a random color
-                let len = self.id_for_color.len();
+                let len = id_for_color.len();
                 if len <= COLORS.len() {
-                    self.id_for_color.insert(source_id, COLORS[0]);
+                    id_for_color.insert(source_id, COLORS[0]);
                     // map.insert(source_id, COLORS[len - 1]);
                 } else {
-                    self.id_for_color.insert(source_id, (255, 255, 255));
+                    id_for_color.insert(source_id, (255, 255, 255));
                 }
             }
         }
 
         // get the color
-        let Some(col) = self.id_for_color.get(&source_id) else {
+        let Some(&col) = id_for_color.get(&source_id) else {
             panic!("Failed to get Color for log");
         };
+        drop(id_for_color);
 
         // create an entry
         let log_entry = match severity {
@@ -75,7 +83,7 @@ impl Logger {
         };
 
         // add it to the buffer
-        self.log_buffer.push((severity.clone(), log_entry));
+        Self::lock(&self.log_buffer).push((severity.clone(), log_entry));
 
         // write line to console
         match severity {
