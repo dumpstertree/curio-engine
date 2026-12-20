@@ -12,6 +12,8 @@ mod render_feature_2ds {
 mod render_feature_3d;
 mod render_feature_3ds {
     pub mod mesh_batch;
+    pub mod painterly_bindings;
+    pub mod painterly_uniform;
     pub mod particle_gpu_instance;
     pub mod render_feature_draw_gizmos;
     pub mod render_feature_draw_mesh;
@@ -38,7 +40,7 @@ use curio_core::{Nerve, Services};
 use curio_core::{Formation, GraphicsMapping, Matrix4x4};
 use curio_core::{GpuProfile, Ledger, PluginCommon, TextureAsset};
 use egui_wgpu::wgpu::{Texture, TextureView};
-use ext_rendering::SysRecordRendering;
+use ext_rendering::{SysRecordRenderScale, SysRecordRendering};
 use lighting::SysRecordSun;
 use ui_overlay::{SysRecordUi, UiOverlayPass};
 use winit::event::WindowEvent;
@@ -49,7 +51,7 @@ pub struct SystemComponentDefaultGraphics {
     offscreen_view: TextureView,
     // written by the 3D pass and read by ambient occlusion, so it lives beside offscreen_view
     scene_depth: TextureAsset,
-    // size of offscreen_view and the post-process targets; follows the capture size
+    // size of offscreen_view and the post-process targets: the capture size times the render scale
     target_size: (u32, u32),
     // render_feature_2d_helper: RenderFeature2DHelper,
     render_feature_3d_helper: RenderFeature3DHelper,
@@ -72,7 +74,10 @@ impl PluginCommon for SystemComponentDefaultGraphics {
         // let output_view = output_texture.create_view(&TextureViewDescriptor::default());
         // let device = services().gpu.device();
         // let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
-        self.ensure_target_size();
+        let render_scale = ledger
+            .first()
+            .map_or(1.0, |l| l.read::<SysRecordRenderScale>().settings.clamped());
+        self.ensure_target_size(render_scale);
         self.gpu_pass_timer
             .begin_frame(Services::get().gpu.device());
 
@@ -305,9 +310,13 @@ impl SystemComponentDefaultGraphics {
         let gpu = &Services::get().gpu;
         (gpu.capture_width.max(1), gpu.capture_height.max(1))
     }
+    /// The 3D and post-process target size for a capture size and render scale, at least 1x1.
+    pub fn scaled_size((width, height): (u32, u32), scale: f32) -> (u32, u32) {
+        (((width as f32 * scale).round() as u32).max(1), ((height as f32 * scale).round() as u32).max(1))
+    }
     // the post-process features bind offscreen_view when built, so they are rebuilt with it
-    fn ensure_target_size(&mut self) {
-        let size = Self::capture_size();
+    fn ensure_target_size(&mut self, render_scale: f32) {
+        let size = Self::scaled_size(Self::capture_size(), render_scale);
         if size == self.target_size {
             return;
         }

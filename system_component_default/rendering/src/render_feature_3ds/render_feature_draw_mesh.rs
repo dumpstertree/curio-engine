@@ -1,7 +1,11 @@
-use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D, render_feature_3ds::mesh_batch::MeshBatch};
+use crate::{
+    camera_rendering_components::CameraRenderingComponents,
+    render_feature_3d::RenderFeature3D,
+    render_feature_3ds::{mesh_batch::MeshBatch, painterly_bindings::PainterlyBindings},
+};
 use curio_core::{Ledger, Matrix4x4, Services, TextureAsset, Vector3};
 use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, TextureFormat, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
-use ext_rendering::{DrawCall, MaterialShader, SysRecordRendering, data::mesh::Vertex};
+use ext_rendering::{DrawCall, MaterialShader, PaintVertex, SysRecordPainterly, SysRecordRendering, data::mesh::Vertex};
 use lighting::{LightSystem, MAX_LIGHTS, SysRecordLights, SysRecordSun, visible_lights};
 use std::{collections::HashMap, sync::Arc};
 
@@ -19,6 +23,8 @@ pub struct RenderFeatureDrawMesh {
     segments: Vec<(usize, usize, usize, InstanceTint)>,
     matrices: Vec<Matrix4x4>,
     tints: Vec<InstanceTint>,
+    // made on the first painterly draw
+    painterly: Option<PainterlyBindings>,
 }
 
 // one rgba tint per instance, beside the matrix buffer; the material shaders read it at location 9
@@ -57,6 +63,7 @@ impl RenderFeatureDrawMesh {
             segments: Vec::new(),
             matrices: Vec::new(),
             tints: Vec::new(),
+            painterly: None,
         });
 
         b
@@ -201,25 +208,34 @@ impl RenderFeatureDrawMesh {
                 let rp = self
                     .pipeline_cache
                     .entry(PipelineCacheKey { shader, wireframe: false })
-                    .or_insert_with(|| {
-                        RenderFeatureDrawMesh::get_render_pipeline(
-                            &camera.camera_bind_group_layout,
-                            &material.get_combined_binding_group().1,
-                            &self.light_system[camera_index].bind_group_layout,
-                            shadow_system_bind_group_layout,
-                            device,
-                            material.shader(),
-                            false,
-                        )
+                    .or_insert_with_key(|key| {
+                        let material_layout = match &self.painterly {
+                            Some(p) if key.shader == MaterialShader::Painterly => p.layout.clone(),
+                            _ => material.get_combined_binding_group().1.clone(),
+                        };
+                        RenderFeatureDrawMesh::get_render_pipeline(&camera.camera_bind_group_layout, &material_layout, &self.light_system[camera_index].bind_group_layout, shadow_system_bind_group_layout, device, material.shader(), key)
                     });
                 render_pass.set_pipeline(rp);
                 last_shader = Some(shader);
             }
-            if last_material != Some(material_id) {
+            let painterly = shader == MaterialShader::Painterly;
+            // a painterly group carries the mesh's volumes, so it changes with the mesh as well as the material
+            if painterly && (last_material != Some(material_id) || last_mesh != Some(mesh_id)) {
+                let group = self
+                    .painterly
+                    .as_mut()
+                    .unwrap()
+                    .bind_group(device, mesh, material);
+                render_pass.set_bind_group(0, group, &[]);
+                last_material = Some(material_id);
+            } else if !painterly && last_material != Some(material_id) {
                 render_pass.set_bind_group(0, &material.get_combined_binding_group().0, &[]);
                 last_material = Some(material_id);
             }
             if last_mesh != Some(mesh_id) {
+                if painterly {
+                    render_pass.set_vertex_buffer(3, mesh.paint().vertex_buffer.slice(..));
+                }
                 render_pass.set_vertex_buffer(0, mesh.get_vertex_buffer_for_device().slice(..));
                 render_pass.set_index_buffer(mesh.get_index_buffer_for_device().slice(..), egui_wgpu::wgpu::IndexFormat::Uint32);
                 last_mesh = Some(mesh_id);
@@ -266,8 +282,11 @@ impl RenderFeatureDrawMesh {
         // config: &SurfaceConfiguration,
         device: &Device,
         shader: Arc<ShaderModule>,
-        wireframe: bool,
+        key: &PipelineCacheKey,
     ) -> RenderPipeline {
+        let (wireframe, painterly) = (key.wireframe, key.shader == MaterialShader::Painterly);
+        let plain = [Vertex::desc(), Matrix4x4::desc(), instance_tint_desc()];
+        let with_paint = [Vertex::desc(), Matrix4x4::desc(), instance_tint_desc(), PaintVertex::desc()];
         let pipeline_layout = device.create_pipeline_layout(&egui_wgpu::wgpu::PipelineLayoutDescriptor {
             label: Some("Render Pipeline Layout"),
             bind_group_layouts: &[
@@ -286,7 +305,7 @@ impl RenderFeatureDrawMesh {
             vertex: egui_wgpu::wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Vertex::desc(), Matrix4x4::desc(), instance_tint_desc()],
+                buffers: if painterly { &with_paint } else { &plain },
                 compilation_options: Default::default(),
             },
             fragment: Some(FragmentState {
@@ -339,6 +358,14 @@ impl RenderFeature3D for RenderFeatureDrawMesh {
         let s = Services::get();
         // let config = s.gpu.config();
         let device = s.gpu.device();
+
+        let painterly = self
+            .painterly
+            .get_or_insert_with(|| PainterlyBindings::new(device));
+        // one settings buffer serves every seat, and every seat's writes land before the pass runs, so the first seat's look wins
+        if camera_index == 0 {
+            painterly.write_settings(&ledger.read::<SysRecordPainterly>().settings);
+        }
 
         self.draw_all_mesh(ledger, device, render_pass, camera, camera_index, shadow_system_bind_group_layout, shadow_system_bind_group);
     }

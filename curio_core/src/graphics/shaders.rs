@@ -11,6 +11,9 @@ impl Shaders {
     pub fn unlit() -> Arc<ShaderModule> {
         UNLIT.clone()
     }
+    pub fn painterly() -> Arc<ShaderModule> {
+        PAINTERLY.clone()
+    }
     pub fn vegetation() -> Arc<ShaderModule> {
         VEGETATION.clone()
     }
@@ -37,6 +40,17 @@ static UNLIT: LazyLock<Arc<ShaderModule>> = LazyLock::new(|| {
             .create_shader_module(ShaderModuleDescriptor {
                 label: Some("Lit Shader"),
                 source: ShaderSource::Wgsl(include_str!("../../../assets/built_in/shader_module/unlit.wgsl").into()),
+            }),
+    )
+});
+static PAINTERLY: LazyLock<Arc<ShaderModule>> = LazyLock::new(|| {
+    Arc::new(
+        Services::get()
+            .gpu
+            .device()
+            .create_shader_module(ShaderModuleDescriptor {
+                label: Some("Painterly Shader"),
+                source: ShaderSource::Wgsl(include_str!("../../../assets/built_in/shader_module/painterly.wgsl").into()),
             }),
     )
 });

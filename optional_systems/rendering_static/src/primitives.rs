@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use curio_core::{ASSET_UID_SHADER_LIT, Assets, Matrix4x4, TextureAsset};
+use curio_core::{ASSET_UID_SHADER_LIT, ASSET_UID_SHADER_PAINTERLY, Assets, Matrix4x4, TextureAsset};
 use ext_rendering::{
     Material, Mesh,
     data::{material::ShaderDesc, mesh::Vertex},
@@ -78,6 +78,16 @@ impl Primitives {
     /// Unit cylinder (diameter 1, height 1), centered, axis along +Y.
     pub fn cylinder(resolution: PrimitiveResolution) -> Arc<ModelAsset> {
         Self::get(PrimitiveType::Cylinder, resolution)
+    }
+
+    /// The same shape drawn with the painterly shader, its colour read from `palette` (white when `None`).
+    /// The mesh is shared with `primitive`, so its stroke data is baked once however many copies there are.
+    pub fn painterly(primitive: &ModelAsset, palette: Option<Arc<TextureAsset>>) -> Arc<ModelAsset> {
+        let shader = Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_PAINTERLY);
+        let mut material = Material::new("primitive painterly", shader, false);
+        material.set_texture_with_label(Some(palette.unwrap_or_else(white_texture)), "palette");
+        material.finalize();
+        Arc::new(ModelAsset::with_mesh_materials(primitive.mesh.clone(), vec![Arc::new(material)], Vec::new()))
     }
 
     fn get(kind: PrimitiveType, resolution: PrimitiveResolution) -> Arc<ModelAsset> {

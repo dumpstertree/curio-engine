@@ -73,6 +73,7 @@ impl Material {
         match self.shader {
             MaterialShader::Lit => Shaders::lit(),
             MaterialShader::Unlit => Shaders::unlit(),
+            MaterialShader::Painterly => Shaders::painterly(),
             MaterialShader::Unknown => panic!("Unknown shader type"),
         }
     }
@@ -133,6 +134,18 @@ impl Material {
                 return;
             }
         }
+    }
+
+    /// The texture in slot `index`, or the shared blank one when it is unset.
+    pub fn texture_or_none(&self, index: usize) -> &Arc<TextureAsset> {
+        self.textures
+            .get(index)
+            .and_then(|t| t.as_ref())
+            .unwrap_or(&self.none)
+    }
+    /// The uniform buffer behind colour slot `index`.
+    pub fn color_buffer(&self, index: usize) -> Option<&Buffer> {
+        self.color_buffers.get(index).and_then(|b| b.as_ref())
     }
 
     //=========================================

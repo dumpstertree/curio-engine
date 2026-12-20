@@ -3,6 +3,7 @@
 pub enum MaterialShader {
     Lit,
     Unlit,
+    Painterly,
     Unknown,
 }
 impl MaterialShader {
@@ -10,6 +11,7 @@ impl MaterialShader {
         match shader_module_path {
             "shader_module_lit" => MaterialShader::Lit,
             "shader_module_unlit" => MaterialShader::Unlit,
+            "shader_module_painterly" => MaterialShader::Painterly,
             _ => MaterialShader::Unknown,
         }
     }
