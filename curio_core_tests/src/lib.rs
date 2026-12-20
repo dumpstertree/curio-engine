@@ -25,6 +25,10 @@ pub mod engine {
     pub mod services;
 }
 
+pub mod graphics {
+    pub mod shaders;
+}
+
 pub mod input {
     pub mod axis_code;
     pub mod axis_state;
