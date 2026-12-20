@@ -36,8 +36,8 @@ impl Services {
     }
 }
 impl Services {
-    pub fn logger(&self) -> &mut Logger {
-        unsafe { &mut *self.logger }
+    pub fn logger(&self) -> &Logger {
+        unsafe { &*self.logger }
     }
     pub fn assets(&self) -> &mut AssetPipeline {
         unsafe { &mut *self.assets }
