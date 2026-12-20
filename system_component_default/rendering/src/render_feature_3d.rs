@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use camera::SysRecordCamera;
 use curio_core::{ASSET_UID_SHADER_UNLIT, Assets, Color, GraphicsMapping, Ledger, Matrix4x4, Quaternion, TextureAsset, Vector2, Vector3};
-use egui_wgpu::wgpu::{AddressMode, BindGroup, BindGroupLayout, CompareFunction, Device, Extent3d, FilterMode, RenderPass, RenderPassDepthStencilAttachment, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureViewDescriptor};
+use egui_wgpu::wgpu::{AddressMode, BindGroup, BindGroupLayout, CompareFunction, Device, Extent3d, FilterMode, RenderPass, RenderPassDepthStencilAttachment, RenderPassTimestampWrites, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureViewDescriptor};
 use ext_rendering::{
     DrawCall, Material, Mesh, SysRecordRendering, SysRecordWorldCurvature,
     data::{material::ShaderDesc, mesh::Vertex},
@@ -71,7 +71,17 @@ impl RenderFeature3DHelper {
 
         TextureAsset { texture, view, sampler }
     }
-    pub fn draw_3d_features(&mut self, graphics_mappings: &mut Vec<GraphicsMapping>, ledger: &mut Vec<Ledger>, encoder: &mut egui_wgpu::wgpu::CommandEncoder, target_view: &mut egui_wgpu::wgpu::TextureView, depth: &TextureAsset, (width, height): (u32, u32), shadow_system: &ShadowSystem) {
+    pub fn draw_3d_features(
+        &mut self,
+        graphics_mappings: &mut Vec<GraphicsMapping>,
+        ledger: &mut Vec<Ledger>,
+        encoder: &mut egui_wgpu::wgpu::CommandEncoder,
+        target_view: &mut egui_wgpu::wgpu::TextureView,
+        depth: &TextureAsset,
+        (width, height): (u32, u32),
+        shadow_system: &ShadowSystem,
+        timestamp_writes: Option<RenderPassTimestampWrites>,
+    ) {
         //
         let state_skybox = ledger[0].read::<SysRecordSkybox>();
         let clear_color = match &state_skybox.skybox {
@@ -104,7 +114,7 @@ impl RenderFeature3DHelper {
                 },
             })],
             depth_stencil_attachment: Self::get_depth_attatchment(depth),
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None, // keep or add depth if you use it
         });
 

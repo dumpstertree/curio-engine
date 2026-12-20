@@ -305,7 +305,8 @@ impl Simulation {
                 .request_device(
                     &DeviceDescriptor {
                         label: Some("curio_headless_device"),
-                        required_features: Features::POLYGON_MODE_LINE | Features::BUFFER_BINDING_ARRAY,
+                        // timestamp queries only where the adapter has them: the profiler then reports GPU timing as unavailable
+                        required_features: Features::POLYGON_MODE_LINE | Features::BUFFER_BINDING_ARRAY | (adapter.features() & Features::TIMESTAMP_QUERY),
                         required_limits: Limits::default(),
                         memory_hints: Default::default(),
                     },
@@ -512,6 +513,8 @@ impl Simulation {
         // one buffer, read right after the poll: the editor's ping-pong would save the previous capture
         readback_buf.slice(..).map_async(MapMode::Read, |_| {});
         device.poll(Maintain::Wait);
+        // after the wait, so this step's GPU pass times are already done and land in its own profile
+        loaded.curio.render_submitted();
 
         let bytes = {
             let view: BufferView = readback_buf.slice(..).get_mapped_range();

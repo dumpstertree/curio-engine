@@ -167,6 +167,9 @@ impl RenderFeaturePostProcessOutline {
 }
 
 impl RenderFeaturePostProcess for RenderFeaturePostProcessOutline {
+    fn name(&self) -> &'static str {
+        "outline"
+    }
     fn prepare(&mut self, ledger: Option<&Ledger>) -> bool {
         let Some(ledger) = ledger else {
             return false;
@@ -186,7 +189,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessOutline {
         true
     }
 
-    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource) {
+    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
         let index = match source {
             PostProcessSource::Offscreen => 0,
             PostProcessSource::ViewA => 1,
@@ -200,7 +203,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessOutline {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
         });
         pass.set_pipeline(&self.pipeline);

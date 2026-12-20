@@ -192,7 +192,10 @@ impl RenderFeaturePostProcessKuwahara {
 }
 
 impl RenderFeaturePostProcess for RenderFeaturePostProcessKuwahara {
-    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, postprocess_source: PostProcessSource) {
+    fn name(&self) -> &'static str {
+        "kuwahara"
+    }
+    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, postprocess_source: PostProcessSource, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
         let bind_group: &BindGroup;
         match postprocess_source {
             PostProcessSource::Offscreen => bind_group = &self.bind_group_input,
@@ -211,7 +214,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessKuwahara {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
         });
 

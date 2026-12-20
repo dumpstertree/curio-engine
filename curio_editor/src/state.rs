@@ -11,7 +11,7 @@ use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PRE
 use crate::project::Project;
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
 
-use curio_core::{Curio, FrameProfile, ObjectState, PluginGroupState, Severity};
+use curio_core::{Curio, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Severity};
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -129,6 +129,9 @@ pub struct EditorState {
     pub slowest_profile: FrameProfile,
     // index of the slowest frame in profile_history, for highlighting its bar
     pub slowest_index: Option<usize>,
+    // GPU pass times arrive a frame or more late, so each shown frame gets the newest measured at or before it
+    pub gpu_profile: Option<GpuProfile>,
+    pub slowest_gpu_profile: Option<GpuProfile>,
 
     pub project: Arc<Mutex<Project>>,
     pub project_path: String,
@@ -184,6 +187,8 @@ impl EditorState {
             profile_history: vec![],
             profiler_show_slowest: false,
             slowest_profile: FrameProfile::default(),
+            gpu_profile: None,
+            slowest_gpu_profile: None,
             slowest_index: None,
             project: Arc::new(Mutex::new(project)),
             project_path,
@@ -299,6 +304,8 @@ impl EditorState {
         self.profile_history.clear();
         self.slowest_profile = FrameProfile::default();
         self.slowest_index = None;
+        self.gpu_profile = None;
+        self.slowest_gpu_profile = None;
         self.selected_instance.clear();
         self.active_left_tab = 0;
         self.selected_object_path = None;
@@ -394,7 +401,7 @@ impl EditorState {
         if !self.profiler_open || self.profiler_frozen {
             return;
         }
-        let shared_data = SHARED_DATA.lock();
+        let mut shared_data = SHARED_DATA.lock();
         self.profile = shared_data.profile.clone();
         self.profile_history = shared_data
             .profile_history
@@ -408,6 +415,18 @@ impl EditorState {
             .max_by(|a, b| a.1.total_micros.total_cmp(&b.1.total_micros));
         self.slowest_index = slowest.map(|(i, _)| i);
         self.slowest_profile = slowest.map(|(_, p)| p.clone()).unwrap_or_default();
+        let history = shared_data.profile_history.make_contiguous();
+        self.gpu_profile = Self::gpu_at(history, history.len());
+        self.slowest_gpu_profile = self
+            .slowest_index
+            .and_then(|i| Self::gpu_at(history, i + 1));
+    }
+
+    // the newest measured GPU profile among the first `end` frames, else the newest unmeasured one (unavailable or waiting)
+    fn gpu_at(history: &[FrameProfile], end: usize) -> Option<GpuProfile> {
+        let mut reported = history[..end].iter().rev().filter_map(|p| p.gpu.as_ref());
+        let newest = reported.clone().next()?;
+        Some(reported.find(|g| g.is_measured()).unwrap_or(newest).clone())
     }
 
     // ── Logs ─────────────────────────────────────────────────────────────────

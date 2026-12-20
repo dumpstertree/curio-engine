@@ -5,7 +5,7 @@ use crate::{engine::metadata::identity::Identity, ButtonCode, ButtonPressed, Com
 use crate::{
     engine::{curio_common::CurioCommon, serialization::plugin_group_state::CurioState},
     input::axis_code::AxisCode,
-    Formation, FrameProfile, Ledger, PluginCommon, Portal, ProfileSample, Severity, Vector3, Version,
+    Formation, FrameProfile, GpuProfile, Ledger, PluginCommon, Portal, ProfileSample, Severity, Vector3, Version,
 };
 use egui_wgpu::wgpu::{Texture, TextureView};
 use std::{collections::HashMap, time::Instant};
@@ -143,6 +143,24 @@ impl Curio {
         Curio::log(Severity::Info, &nerve_impulse_log);
     }
 }
+// impl - Private profiling fns
+impl Curio {
+    // each plugin's passes go under its name, like the cpu `render` breakdown
+    fn collect_gpu_profile(&mut self) {
+        for x in self.plugins.iter_mut() {
+            let Some(plugin_gpu) = x.drain_gpu_profile() else {
+                continue;
+            };
+            let gpu = self.profile.gpu.get_or_insert_with(GpuProfile::unavailable);
+            gpu.available |= plugin_gpu.available;
+            if plugin_gpu.is_measured() {
+                let mut sample = ProfileSample::new(&x.name(), plugin_gpu.total_micros);
+                sample.children = plugin_gpu.samples;
+                gpu.set(sample);
+            }
+        }
+    }
+}
 // impl - CurioCommon fns
 impl CurioCommon for Curio {
     /// Render the Curio to the provided Texuture. Render will be called on all plugins in order and can be edited/overwritten.
@@ -156,6 +174,13 @@ impl CurioCommon for Curio {
         }
         render.micros = ProfileSample::elapsed_micros(render_start);
         self.profile.add(render);
+        self.collect_gpu_profile();
+    }
+    fn render_submitted(&mut self) {
+        for x in self.plugins.iter_mut() {
+            x.render_submitted();
+        }
+        self.collect_gpu_profile();
     }
     fn profile(&self) -> FrameProfile {
         self.profile.clone()

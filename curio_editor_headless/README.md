@@ -48,7 +48,7 @@ capture_dir: out/shots        # default "shots"
 capture_width: 640            # screenshot texture size (defaults 640x360)
 capture_height: 360
 capture_frames: [30, 60, 120] # frames to render + save as PNG
-profile_path: out/profile.json # CPU profile of the run (omitted = none)
+profile_path: out/profile.json # CPU (and GPU pass) profile of the run (omitted = none)
 time_target_frame_rate: 30.0  # each step advances game time by exactly
                               # 1/rate s (omitted = 60)
 events:
@@ -118,6 +118,14 @@ under `seat N` when the formation has several seats. `render` only
 appears on steps that capture a screenshot and measures command
 encoding, not GPU time. It is also written when the plugin panics
 (exit 5), covering the steps that completed.
+
+GPU time per rendering pass is in `gpu` (null until a step renders):
+`available`, `measured_steps`, `last` and `mean` (averaged over the
+measured steps only), each a `GpuProfile` with one sample per renderer
+plugin and a child per pass (`shadow seat N`, `3d`, `post <effect>`,
+`ui overlay`). A capture step's own pass times land in its `FrameProfile`
+as `gpu`. On an adapter without timestamp queries `available` is false
+and `note` says GPU timing is unavailable.
 
 A missing adapter (pinned wgpu 24.0.5 has no CPU backend) is not an
 error: the run prints `HEADLESS: no adapter — screenshots will be

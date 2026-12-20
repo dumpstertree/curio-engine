@@ -1,7 +1,7 @@
 use crate::runner::PROFILE_HISTORY_LEN;
 use crate::state::EditorState;
 use crate::theme;
-use curio_core::ProfileSample;
+use curio_core::{GpuProfile, ProfileSample};
 use eframe::egui::{self, RichText, Ui};
 
 // the 60 fps budget, drawn as a line on the frame graph
@@ -17,17 +17,54 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
     ui.add_space(6.0);
 
     let profile = if state.profiler_show_slowest { &state.slowest_profile } else { &state.profile };
-    let total = profile.total_micros;
+    let gpu = if state.profiler_show_slowest { &state.slowest_gpu_profile } else { &state.gpu_profile };
+    ui.columns(2, |columns| {
+        cpu_tree(&mut columns[0], &profile.samples, profile.total_micros);
+        gpu_tree(&mut columns[1], gpu.as_ref());
+    });
+}
+
+fn cpu_tree(ui: &mut Ui, samples: &[ProfileSample], total: f64) {
+    ui.label(RichText::new("CPU").strong().color(theme::TEXT_SECONDARY));
     egui::ScrollArea::vertical()
+        .id_salt("profiler cpu")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            if profile.samples.is_empty() {
+            if samples.is_empty() {
                 ui.label(RichText::new("No frames profiled yet: press Play").color(theme::TEXT_MUTED));
                 return;
             }
             let left = ui.cursor().min.x;
-            for sample in sorted(&profile.samples) {
+            for sample in sorted(samples) {
                 sample_tree(ui, sample, total, left, sample.name.clone(), 0);
+            }
+        });
+}
+
+/// Time per rendering pass on the GPU, measured a frame or more after the passes ran.
+fn gpu_tree(ui: &mut Ui, gpu: Option<&GpuProfile>) {
+    ui.label(RichText::new("GPU").strong().color(theme::TEXT_SECONDARY))
+        .on_hover_text("GPU time per rendering pass from timestamp queries; it arrives a frame or more after the frame ran");
+    egui::ScrollArea::vertical()
+        .id_salt("profiler gpu")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let message = match gpu {
+                None => Some("No GPU timing reported yet"),
+                Some(gpu) if !gpu.available => Some("GPU timing unavailable: this device has no timestamp-query support"),
+                Some(gpu) if !gpu.is_measured() => Some("Waiting for GPU pass times"),
+                Some(_) => None,
+            };
+            if let Some(message) = message {
+                ui.label(RichText::new(message).color(theme::TEXT_MUTED));
+                return;
+            }
+            let Some(gpu) = gpu else {
+                return;
+            };
+            let left = ui.cursor().min.x;
+            for sample in sorted(&gpu.samples) {
+                sample_tree(ui, sample, gpu.total_micros, left, format!("gpu/{}", sample.name), 0);
             }
         });
 }
@@ -43,6 +80,16 @@ fn header(ui: &mut Ui, state: &mut EditorState) {
         let (profile, which) = if state.profiler_show_slowest { (&state.slowest_profile, "slowest frame") } else { (&state.profile, "frame") };
         ui.label(RichText::new(format!("{} {}", which, profile.frame)).color(theme::TEXT_SECONDARY));
         ui.label(RichText::new(format!("{} CPU", ms(profile.total_micros))).color(theme::TEXT_PRIMARY));
+        let gpu = if state.profiler_show_slowest { &state.slowest_gpu_profile } else { &state.gpu_profile };
+        match gpu {
+            Some(gpu) if gpu.is_measured() => {
+                ui.label(RichText::new(format!("{} GPU", ms(gpu.total_micros))).color(theme::TEXT_PRIMARY));
+            }
+            Some(gpu) if !gpu.available => {
+                ui.label(RichText::new("GPU timing unavailable").color(theme::TEXT_MUTED));
+            }
+            _ => {}
+        }
 
         let history = &state.profile_history;
         if !history.is_empty() {

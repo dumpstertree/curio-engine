@@ -227,7 +227,8 @@ impl GameRunner {
             .request_device(
                 &DeviceDescriptor {
                     label: Some("curio_headless_device"),
-                    required_features: Features::POLYGON_MODE_LINE | Features::BUFFER_BINDING_ARRAY,
+                    // timestamp queries only where the adapter has them: the profiler then reports GPU timing as unavailable
+                    required_features: Features::POLYGON_MODE_LINE | Features::BUFFER_BINDING_ARRAY | (adapter.features() & Features::TIMESTAMP_QUERY),
                     required_limits: Limits::default(),
                     memory_hints: Default::default(),
                 },
@@ -344,6 +345,7 @@ impl GameRunner {
 
         queue.submit(std::iter::once(encoder.finish()));
         readback.kick_map();
+        loaded_app.app_instance.curio.render_submitted();
 
         let mut shared_data = SHARED_DATA.lock();
         // shared_data.forms = loaded_app.app_instance.curio.context_snapshot();

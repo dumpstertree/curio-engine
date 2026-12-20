@@ -1,6 +1,8 @@
 mod camera_rendering_components;
 mod egui_app_state;
 mod egui_tools;
+mod gpu_pass_readback;
+mod gpu_pass_timer;
 mod render_feature_2d;
 mod shadow_camera;
 mod shadow_system;
@@ -27,13 +29,14 @@ mod render_feature_post_processes {
     pub mod render_feature_post_process_sobel_outline;
 }
 // use crate::render_feature_2d::RenderFeature2DHelper;
+use crate::gpu_pass_timer::GpuPassTimer;
 use crate::render_feature_3d::RenderFeature3DHelper;
 use crate::render_feature_post_process::{PostProcessResources, RenderFeaturePostProcessHelper};
 use crate::shadow_system::ShadowSystem;
 use curio_core::{Nerve, Services};
 // use curio_core::built_in::record::sys_record_rendering::SysRecordRendering;
 use curio_core::{Formation, GraphicsMapping, Matrix4x4};
-use curio_core::{Ledger, PluginCommon, TextureAsset};
+use curio_core::{GpuProfile, Ledger, PluginCommon, TextureAsset};
 use egui_wgpu::wgpu::{Texture, TextureView};
 use ext_rendering::SysRecordRendering;
 use lighting::SysRecordSun;
@@ -54,6 +57,7 @@ pub struct SystemComponentDefaultGraphics {
     // ECS UI boxes (taffy layout habit) drawn over the swapchain
     ui_overlay_pass: UiOverlayPass,
     graphics_mappings: Vec<GraphicsMapping>,
+    gpu_pass_timer: GpuPassTimer,
     is_dirty: bool,
 }
 
@@ -69,6 +73,8 @@ impl PluginCommon for SystemComponentDefaultGraphics {
         // let device = services().gpu.device();
         // let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
         self.ensure_target_size();
+        self.gpu_pass_timer
+            .begin_frame(Services::get().gpu.device());
 
         // shadows
         self.shadow_system
@@ -79,9 +85,10 @@ impl PluginCommon for SystemComponentDefaultGraphics {
             if state_sun.cast_shadows {
                 self.shadow_system
                     .update_for_screen(i, &state_sun.direction);
+                let timestamp_writes = self.gpu_pass_timer.pass(&format!("shadow seat {}", i));
                 let (drawn, culled) = self
                     .shadow_system
-                    .render_for_screen(&mut encoder, i, &ledger[i].read::<SysRecordRendering>().draw_calls);
+                    .render_for_screen(&mut encoder, i, &ledger[i].read::<SysRecordRendering>().draw_calls, timestamp_writes);
                 ledger[i].write::<SysRecordRendering>(|x| {
                     x.shadow_drawn_instances = drawn;
                     x.shadow_culled_instances = culled;
@@ -89,16 +96,23 @@ impl PluginCommon for SystemComponentDefaultGraphics {
             }
         }
 
+        let timestamp_writes = self.gpu_pass_timer.pass("3d");
         self.render_feature_3d_helper
-            .draw_3d_features(&mut self.graphics_mappings, ledger, &mut encoder, &mut self.offscreen_view, &self.scene_depth, self.target_size, &self.shadow_system);
+            .draw_3d_features(&mut self.graphics_mappings, ledger, &mut encoder, &mut self.offscreen_view, &self.scene_depth, self.target_size, &self.shadow_system, timestamp_writes);
 
         // post-process offscreen → swapchain
         self.render_feature_pp_helper
-            .draw_post_features(&mut encoder, &self.offscreen_view, &output_view, ledger.first());
+            .draw_post_features(&mut encoder, &self.offscreen_view, &output_view, ledger.first(), &mut self.gpu_pass_timer);
 
         // UI overlay: taffy-resolved boxes over the finished frame
-        self.ui_overlay_pass
-            .draw_ui_overlays(ledger, &mut encoder, &output_view, &self.graphics_mappings);
+        let timestamp_writes = self.gpu_pass_timer.pass("ui overlay");
+        let drew_ui = self
+            .ui_overlay_pass
+            .draw_ui_overlays_timed(ledger, &mut encoder, &output_view, &self.graphics_mappings, timestamp_writes);
+        if !drew_ui {
+            self.gpu_pass_timer.unclaim_last();
+        }
+        self.gpu_pass_timer.end_frame(encoder);
 
         // ── capture step ────────────────────────────────────────
         // capture AFTER post-processing and 2D — from swapchain, not offscreen
@@ -130,6 +144,12 @@ impl PluginCommon for SystemComponentDefaultGraphics {
                 },
             );
         }
+    }
+    fn render_submitted(&mut self) {
+        self.gpu_pass_timer.collect(Services::get().gpu.device());
+    }
+    fn drain_gpu_profile(&mut self) -> Option<GpuProfile> {
+        Some(self.gpu_pass_timer.drain())
     }
     fn init(&mut self, _ledger: &mut Vec<Ledger>) {}
     fn tick(&mut self, _ledger: &mut Vec<Ledger>, _event_queue: &mut Vec<Nerve>) {
@@ -230,9 +250,12 @@ impl SystemComponentDefaultGraphics {
         let target_size = Self::capture_size();
         let (_offscreen_texture, offscreen_view) = Self::generate_render_texture(target_size);
         let scene_depth = Self::generate_depth_texture(target_size);
+        let gpu = &Services::get().gpu;
+        let gpu_pass_timer = GpuPassTimer::new(gpu.device(), gpu.queue().get_timestamp_period());
         let x = Box::new(SystemComponentDefaultGraphics {
             is_dirty: true,
             graphics_mappings: Vec::new(),
+            gpu_pass_timer,
             shadow_system: ShadowSystem::new(Matrix4x4::default(), 1),
             // render_feature_2d_helper: RenderFeature2DHelper::new(),
             render_feature_3d_helper: RenderFeature3DHelper::new(),

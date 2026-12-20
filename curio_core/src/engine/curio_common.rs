@@ -21,8 +21,10 @@ pub trait CurioCommon {
     fn serializable(&self) -> CurioState;
     // rendering
     fn render(&mut self, output_texture: &Texture, output_view: &TextureView, encoder: &mut CommandEncoder);
+    /// Called by the host after it submitted the encoder `render` filled.
+    fn render_submitted(&mut self) {}
     // profiling
-    /// Where the CPU time of the latest frame (its `update` and any `render` after it) went.
+    /// Where the CPU time of the latest frame (its `update` and any `render` after it) went, with any GPU pass times that arrived.
     fn profile(&self) -> FrameProfile {
         FrameProfile::default()
     }

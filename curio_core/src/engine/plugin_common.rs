@@ -1,5 +1,5 @@
 use crate::input::axis_code::AxisCode;
-use crate::{ButtonCode, ButtonPressed, ComponentState, Nerve, PluginState, ProfileSample};
+use crate::{ButtonCode, ButtonPressed, ComponentState, GpuProfile, Nerve, PluginState, ProfileSample};
 use crate::{Commands, Ledger};
 use crate::{Formation, Vector3};
 use egui_wgpu::wgpu::{CommandEncoder, Texture, TextureView};
@@ -55,5 +55,13 @@ pub trait PluginCommon {
     /// Breakdown of the time spent in the last `tick`, shown under this Plugin in the profiler. Optional.
     fn drain_profile(&mut self) -> Vec<ProfileSample> {
         vec![]
+    }
+
+    /// Event called after the host submitted the commands `render` encoded, so GPU results can be read back. Optional.
+    fn render_submitted(&mut self) {}
+
+    /// GPU pass times that arrived since the last call, one sample per pass; None if this Plugin does not time the GPU. Optional.
+    fn drain_gpu_profile(&mut self) -> Option<GpuProfile> {
+        None
     }
 }
