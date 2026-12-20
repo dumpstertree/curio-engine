@@ -158,6 +158,7 @@ fn compute_forward_lighting(
             total_light += light.color_intensity.rgb * light.color_intensity.a 
                          * (diff + spec * 0.3) * final_shadow;
         } else if (light_type == 1u) {
+            // The shadow map is the sun's, so it never occludes point lights.
             let L_vec = light.position.xyz - world_pos;
             let dist = length(L_vec);
             if (dist < light.direction_radius.w) {
@@ -168,7 +169,7 @@ fn compute_forward_lighting(
                 let spec = pow(max(dot(N, H), 0.0), 32.0);
 
                 total_light += light.color_intensity.rgb * light.color_intensity.a 
-                             * attenuation * (diff + spec * 0.3) * final_shadow;
+                             * attenuation * (diff + spec * 0.3);
             }
         }
     }
