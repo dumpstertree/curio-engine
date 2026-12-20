@@ -285,6 +285,52 @@ mod tests {
     }
 
     #[test]
+    fn tied_boxes_paint_parents_first_then_children_in_author_order_every_tick() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world);
+        let block = |context: &mut Context3D, name: &str, parent: Option<&Form>| {
+            let form = context
+                .spawner(name)
+                .facet(
+                    UiNode::builder()
+                        .kind(UiKind::Block)
+                        .size(100.0, 100.0)
+                        .build(),
+                )
+                .spawn();
+            form.set_parent(parent.cloned());
+            placed(form, Vector3::new(10.0, 10.0, 0.0), 0.0, Vector3::one())
+        };
+        // every box at z 0 and overlapping, two roots that tie with each other too
+        let plate = block(&mut context, "plate", None);
+        let first = block(&mut context, "first", Some(&plate));
+        let inner = block(&mut context, "inner", Some(&first));
+        let second = block(&mut context, "second", Some(&plate));
+        let other = block(&mut context, "other", None);
+        let other_child = block(&mut context, "other_child", Some(&other));
+
+        let mut expected: Vec<FormGuid> = Vec::new();
+        let mut roots = [(plate.instance_id(), vec![first.instance_id(), inner.instance_id(), second.instance_id()]), (other.instance_id(), vec![other_child.instance_id()])];
+        roots.sort_by_key(|root| root.0);
+        for (root, subtree) in roots {
+            expected.push(root);
+            expected.extend(subtree);
+        }
+        // each tick builds fresh hash maps with fresh seeds, so run enough of them to catch a tie left to chance
+        for _ in 0..64 {
+            let ledger = tick(&mut context, Vector2::new(-10.0, -10.0));
+            let order: Vec<FormGuid> = ledger
+                .read::<SysRecordUi>()
+                .draw_calls
+                .iter()
+                .map(|call| call.instance_id)
+                .collect();
+            assert_eq!(order, expected);
+        }
+    }
+
+    #[test]
     fn an_image_leaf_hands_its_texture_to_the_draw_call() {
         stand_up_services();
         let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));

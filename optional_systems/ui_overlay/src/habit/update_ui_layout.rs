@@ -337,6 +337,31 @@ impl Habit for Instance {
             ui_children.insert(*id, kids);
         }
 
+        // paint index from a pre-order walk, children in author order, so a parent paints under its
+        // children and siblings in author order. Roots (and nodes the walk misses) go by guid, stable across ticks
+        let mut starts: Vec<FormGuid> = entries
+            .iter()
+            .filter(|(_, entry)| entry.parent_ui.is_none())
+            .map(|(id, _)| *id)
+            .collect();
+        starts.sort();
+        let mut rest: Vec<FormGuid> = entries.keys().copied().collect();
+        rest.sort();
+        starts.extend(rest);
+        let mut orders: HashMap<FormGuid, u32> = HashMap::new();
+        for start in starts {
+            let mut stack: Vec<FormGuid> = vec![start];
+            while let Some(id) = stack.pop() {
+                if orders.contains_key(&id) {
+                    continue;
+                }
+                orders.insert(id, orders.len() as u32);
+                if let Some(kids) = ui_children.get(&id) {
+                    stack.extend(kids.iter().rev());
+                }
+            }
+        }
+
         // build the taffy tree deepest first so a parent's children already
         // exist when it takes them
         let mut deepest_first: Vec<(u32, FormGuid)> = Vec::new();
@@ -399,7 +424,6 @@ impl Habit for Instance {
         // copy the boxes onto the screen, parents first so a child starts from
         // its parent's resolved box, turn, scale and layer, and the clip it hands its children
         let mut placed: HashMap<FormGuid, (UiRect, f32, Vector2, f32, Option<UiClip>)> = HashMap::new();
-        let mut orders: HashMap<FormGuid, u32> = HashMap::new();
         let mut clips: HashMap<FormGuid, Option<UiClip>> = HashMap::new();
         for pair in deepest_first.iter().rev() {
             let id = pair.1;
@@ -407,7 +431,6 @@ impl Habit for Instance {
                 if let Some(node) = taffy_nodes.get(&id) {
                     match tree.layout(*node) {
                         Ok(resolved) => {
-                            orders.insert(id, resolved.order);
                             // a node that flexed to nothing is still worth
                             // drawing when it asked for a box
                             let mut width = safe_size(resolved.size.width);
@@ -515,7 +538,7 @@ impl Habit for Instance {
                     );
                 }
             }
-            // the authored depth wins, taffy's paint order breaks ties
+            // the authored depth wins, the tree's paint index breaks ties
             screen
                 .draw_calls
                 .sort_by(|a, b| a.depth.total_cmp(&b.depth).then(a.order.cmp(&b.order)));
