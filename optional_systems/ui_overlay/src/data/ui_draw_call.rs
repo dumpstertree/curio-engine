@@ -37,7 +37,7 @@ pub struct UiDrawCall {
     pub clip: Option<UiClip>,
     /// which taffy node produced this, for hit-test/debug tooling
     pub instance_id: FormGuid,
-    /// taffy's own paint order — the tie-breaker when depth matches
+    /// pre-order index in the ui tree (parents before children, siblings in author order); breaks depth ties
     pub order: u32,
 }
 
