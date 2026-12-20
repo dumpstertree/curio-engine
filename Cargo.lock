@@ -4098,6 +4098,7 @@ dependencies = [
  "lighting",
  "pollster 0.3.0",
  "rendering",
+ "skybox",
 ]
 
 [[package]]
