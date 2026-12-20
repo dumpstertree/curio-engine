@@ -1,7 +1,7 @@
-use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D};
+use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D, render_feature_3ds::mesh_batch::MeshBatch};
 use curio_core::{Ledger, Matrix4x4, Services, TextureAsset, Vector3};
 use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, TextureFormat, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
-use ext_rendering::{DrawCall, Material, Mesh, SysRecordRendering, data::mesh::Vertex};
+use ext_rendering::{DrawCall, MaterialShader, SysRecordRendering, data::mesh::Vertex};
 use lighting::{LightSystem, MAX_LIGHTS, SysRecordLights, SysRecordSun, visible_lights};
 use std::{collections::HashMap, sync::Arc};
 
@@ -10,6 +10,15 @@ pub struct RenderFeatureDrawMesh {
     pipeline_cache: HashMap<PipelineCacheKey, RenderPipeline>,
     // matrices, tints and capacity per camera, since every camera's writes land before the pass is submitted
     instance_buffers: Vec<Option<(Buffer, Buffer, usize)>>,
+    // per-frame scratch, kept so it is cleared rather than reallocated each frame
+    batch_index: HashMap<(usize, usize), usize>,
+    batches: Vec<MeshBatch>,
+    order: Vec<usize>,
+    visible: Vec<Matrix4x4>,
+    // a run of one draw call's visible matrices: start in `visible`, count, batch and tint
+    segments: Vec<(usize, usize, usize, InstanceTint)>,
+    matrices: Vec<Matrix4x4>,
+    tints: Vec<InstanceTint>,
 }
 
 // one rgba tint per instance, beside the matrix buffer; the material shaders read it at location 9
@@ -31,7 +40,7 @@ fn instance_tint_desc() -> VertexBufferLayout<'static> {
 
 #[derive(Hash, PartialEq, Eq)]
 struct PipelineCacheKey {
-    shader_id: usize, // some stable ID for the Arc<ShaderModule>
+    shader: MaterialShader,
     wireframe: bool,
 }
 
@@ -41,6 +50,13 @@ impl RenderFeatureDrawMesh {
             light_system: Vec::new(),
             pipeline_cache: HashMap::default(),
             instance_buffers: Vec::new(),
+            batch_index: HashMap::default(),
+            batches: Vec::new(),
+            order: Vec::new(),
+            visible: Vec::new(),
+            segments: Vec::new(),
+            matrices: Vec::new(),
+            tints: Vec::new(),
         });
 
         b
@@ -48,77 +64,96 @@ impl RenderFeatureDrawMesh {
 
     fn draw_all_mesh(&mut self, ledger: &mut Ledger, device: &Device, render_pass: &mut RenderPass, camera: &CameraRenderingComponents, camera_index: usize, shadow_system_bind_group_layout: &BindGroupLayout, shadow_system_bind_group: &BindGroup) {
         let state_draws = ledger.read::<SysRecordRendering>();
-        let mut draw_calls = state_draws.draw_calls.clone();
-        let skybox = state_draws.skybox.clone();
-        // per batch: matrices, tints and the squared distance of its nearest instance to the camera
-        let mut batching: HashMap<(Arc<Mesh>, Arc<Material>), (Vec<Matrix4x4>, Vec<InstanceTint>, f32)> = HashMap::new();
+        self.batch_index.clear();
+        self.batches.clear();
+        self.order.clear();
+        self.visible.clear();
+        self.segments.clear();
 
         let frustrum = camera.frustrum(camera_index);
         let eye = camera.view_position(camera_index);
         let mut culled_instances = 0;
-        let mut visible_of = |draw_call: DrawCall| -> Vec<Matrix4x4> {
+        let visible = &mut self.visible;
+        // appends the draw call's visible matrices to `visible`: (start, count, squared distance of the nearest)
+        let mut cull = |draw_call: &DrawCall| -> (usize, usize, f32) {
             let (bounds_min, bounds_max) = draw_call.mesh.bounds();
-            let submitted = draw_call.matrix.len();
-            let visible: Vec<Matrix4x4> = match frustrum {
-                Some(frustrum) => draw_call
-                    .matrix
-                    .into_iter()
-                    .filter(|m| frustrum.intersects_aabb(bounds_min, bounds_max, m))
-                    .collect(),
-                None => draw_call.matrix,
-            };
-            culled_instances += submitted - visible.len();
-            visible
+            let start = visible.len();
+            let mut nearest = f32::INFINITY;
+            for m in &draw_call.matrix {
+                if frustrum
+                    .as_ref()
+                    .is_some_and(|frustrum| !frustrum.intersects_aabb(bounds_min, bounds_max, m))
+                {
+                    continue;
+                }
+                let d = m.extract_position() - eye;
+                nearest = nearest.min(Vector3::dot(d, d));
+                visible.push(*m);
+            }
+            let count = visible.len() - start;
+            culled_instances += draw_call.matrix.len() - count;
+            (start, count, nearest)
         };
-        for draw_call in draw_calls.drain(..) {
-            let tint = [draw_call.tint.as_r_01(), draw_call.tint.as_g_01(), draw_call.tint.as_b_01(), draw_call.tint.as_a_01()];
-            let key = (draw_call.mesh.clone(), draw_call.materials.clone());
-            let visible = visible_of(draw_call);
-            if visible.is_empty() {
+        let tint_of = |draw_call: &DrawCall| -> InstanceTint { [draw_call.tint.as_r_01(), draw_call.tint.as_g_01(), draw_call.tint.as_b_01(), draw_call.tint.as_a_01()] };
+        let new_batch = |draw_call: &DrawCall, nearest: f32| MeshBatch {
+            mesh: draw_call.mesh.clone(),
+            material: draw_call.materials.clone(),
+            count: 0,
+            nearest,
+            first: 0,
+            filled: 0,
+        };
+
+        for draw_call in &state_draws.draw_calls {
+            let (start, count, nearest) = cull(draw_call);
+            if count == 0 {
                 continue;
             }
-            let nearest = visible
-                .iter()
-                .map(|m| {
-                    let d = m.extract_position() - eye;
-                    Vector3::dot(d, d)
-                })
-                .fold(f32::INFINITY, f32::min);
-            let (matrices, tints, batch_nearest) = batching
-                .entry(key)
-                .or_insert_with(|| (Vec::new(), Vec::new(), f32::INFINITY));
-            tints.extend(std::iter::repeat_n(tint, visible.len()));
-            matrices.extend(visible);
-            *batch_nearest = batch_nearest.min(nearest);
+            let key = (Arc::as_ptr(&draw_call.mesh) as usize, Arc::as_ptr(&draw_call.materials) as usize);
+            let batches = &mut self.batches;
+            let index = *self.batch_index.entry(key).or_insert_with(|| {
+                batches.push(new_batch(draw_call, f32::INFINITY));
+                batches.len() - 1
+            });
+            let batch = &mut self.batches[index];
+            batch.count += count;
+            batch.nearest = batch.nearest.min(nearest);
+            self.segments
+                .push((start, count, index, tint_of(draw_call)));
         }
-        let skybox = skybox.and_then(|sky| {
-            let tint = [sky.tint.as_r_01(), sky.tint.as_g_01(), sky.tint.as_b_01(), sky.tint.as_a_01()];
-            let key = (sky.mesh.clone(), sky.materials.clone());
-            let visible = visible_of(sky);
-            (!visible.is_empty()).then(|| (key, (vec![tint; visible.len()], visible)))
+        let skybox = state_draws.skybox.as_ref().and_then(|sky| {
+            let (start, count, _) = cull(sky);
+            (count > 0).then(|| {
+                let mut batch = new_batch(sky, f32::INFINITY);
+                batch.count = count;
+                self.batches.push(batch);
+                self.segments
+                    .push((start, count, self.batches.len() - 1, tint_of(sky)));
+                self.batches.len() - 1
+            })
         });
+        drop(state_draws);
 
         // shader, then material, then front to back; every mesh appears once per material, so the mesh only breaks ties
-        let mut batches: Vec<(Arc<Mesh>, Arc<Material>, Vec<Matrix4x4>, Vec<InstanceTint>, f32)> = batching
-            .into_iter()
-            .map(|((mesh, material), (matrices, tints, nearest))| (mesh, material, matrices, tints, nearest))
-            .collect();
-        batches.sort_by(|a, b| {
-            let key = |(_, material, _, _, _): &(Arc<Mesh>, Arc<Material>, Vec<Matrix4x4>, Vec<InstanceTint>, f32)| (Arc::as_ptr(&material.shader()) as usize, Arc::as_ptr(material) as usize);
+        let batches = &self.batches;
+        self.order
+            .extend((0..batches.len()).filter(|&i| Some(i) != skybox));
+        self.order.sort_unstable_by(|&a, &b| {
+            let (a, b) = (&batches[a], &batches[b]);
+            let key = |batch: &MeshBatch| (batch.material.shader_kind(), Arc::as_ptr(&batch.material) as usize);
             key(a)
                 .cmp(&key(b))
-                .then(a.4.total_cmp(&b.4))
-                .then((Arc::as_ptr(&a.0) as usize).cmp(&(Arc::as_ptr(&b.0) as usize)))
+                .then(a.nearest.total_cmp(&b.nearest))
+                .then((Arc::as_ptr(&a.mesh) as usize).cmp(&(Arc::as_ptr(&b.mesh) as usize)))
         });
         // the skybox goes last so the depth test rejects every pixel the opaque geometry already covers
-        if let Some(((mesh, material), (tints, matrices))) = skybox {
-            batches.push((mesh, material, matrices, tints, f32::INFINITY));
-        }
+        self.order.extend(skybox);
 
-        let total_instances: usize = batches
-            .iter()
-            .map(|(_, _, matrices, _, _)| matrices.len())
-            .sum();
+        let mut total_instances = 0;
+        for &index in &self.order {
+            self.batches[index].first = total_instances;
+            total_instances += self.batches[index].count;
+        }
         ledger.write::<SysRecordRendering>(|x| {
             x.drawn_instances = total_instances;
             x.culled_instances = culled_instances;
@@ -127,16 +162,24 @@ impl RenderFeatureDrawMesh {
             return;
         }
 
+        // gather every batch's instances in draw order, so each buffer takes a single write
+        self.matrices.clear();
+        self.matrices.resize(total_instances, Matrix4x4::default());
+        self.tints.clear();
+        self.tints.resize(total_instances, [0.0; 4]);
+        for &(start, count, index, tint) in &self.segments {
+            let batch = &mut self.batches[index];
+            let at = batch.first + batch.filled;
+            self.matrices[at..at + count].copy_from_slice(&self.visible[start..start + count]);
+            self.tints[at..at + count].fill(tint);
+            batch.filled += count;
+        }
+
         self.ensure_instance_buffers(device, camera_index, total_instances);
         let (instance_buffer, tint_buffer, _) = self.instance_buffers[camera_index].as_ref().unwrap();
-
         let queue = Services::get().gpu.queue();
-        let mut offset = 0;
-        for (_, _, matrices, tints, _) in &batches {
-            queue.write_buffer(instance_buffer, (offset * std::mem::size_of::<Matrix4x4>()) as u64, bytemuck::cast_slice(matrices));
-            queue.write_buffer(tint_buffer, (offset * std::mem::size_of::<InstanceTint>()) as u64, bytemuck::cast_slice(tints));
-            offset += matrices.len();
-        }
+        queue.write_buffer(instance_buffer, 0, bytemuck::cast_slice(&self.matrices));
+        queue.write_buffer(tint_buffer, 0, bytemuck::cast_slice(&self.tints));
 
         // state that holds for the whole camera: draws pick their instances by first_instance
         render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
@@ -145,20 +188,19 @@ impl RenderFeatureDrawMesh {
         render_pass.set_bind_group(2, &self.light_system[camera_index].bind_group, &[]);
         render_pass.set_bind_group(3, shadow_system_bind_group, &[]);
 
-        let mut last_shader: Option<usize> = None;
+        let mut last_shader: Option<MaterialShader> = None;
         let mut last_material: Option<usize> = None;
         let mut last_mesh: Option<usize> = None;
-        let mut first_instance = 0;
-        for (mesh, material, matrices, _, _) in &batches {
-            let shader = material.shader();
-            let shader_id = Arc::as_ptr(&shader) as usize;
+        for &index in &self.order {
+            let MeshBatch { mesh, material, count, first, .. } = &self.batches[index];
+            let shader = material.shader_kind();
             let material_id = Arc::as_ptr(material) as usize;
             let mesh_id = Arc::as_ptr(mesh) as usize;
 
-            if last_shader != Some(shader_id) {
+            if last_shader != Some(shader) {
                 let rp = self
                     .pipeline_cache
-                    .entry(PipelineCacheKey { shader_id, wireframe: false })
+                    .entry(PipelineCacheKey { shader, wireframe: false })
                     .or_insert_with(|| {
                         RenderFeatureDrawMesh::get_render_pipeline(
                             &camera.camera_bind_group_layout,
@@ -166,12 +208,12 @@ impl RenderFeatureDrawMesh {
                             &self.light_system[camera_index].bind_group_layout,
                             shadow_system_bind_group_layout,
                             device,
-                            shader,
+                            material.shader(),
                             false,
                         )
                     });
                 render_pass.set_pipeline(rp);
-                last_shader = Some(shader_id);
+                last_shader = Some(shader);
             }
             if last_material != Some(material_id) {
                 render_pass.set_bind_group(0, &material.get_combined_binding_group().0, &[]);
@@ -183,9 +225,8 @@ impl RenderFeatureDrawMesh {
                 last_mesh = Some(mesh_id);
             }
 
-            let count = matrices.len() as u32;
-            render_pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, first_instance..first_instance + count);
-            first_instance += count;
+            let (first, count) = (*first as u32, *count as u32);
+            render_pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, first..first + count);
         }
     }
 
@@ -199,19 +240,21 @@ impl RenderFeatureDrawMesh {
         {
             return;
         }
+        // grow geometrically, so a scene that slowly adds instances does not reallocate every frame
+        let capacity = count.next_power_of_two();
         let instance_buffer = device.create_buffer(&BufferDescriptor {
             label: Some("Instance Buffer"),
-            size: (count * std::mem::size_of::<Matrix4x4>()) as u64,
+            size: (capacity * std::mem::size_of::<Matrix4x4>()) as u64,
             usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let tint_buffer = device.create_buffer(&BufferDescriptor {
             label: Some("Instance Tint Buffer"),
-            size: (count * std::mem::size_of::<InstanceTint>()) as u64,
+            size: (capacity * std::mem::size_of::<InstanceTint>()) as u64,
             usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.instance_buffers[camera_index] = Some((instance_buffer, tint_buffer, count));
+        self.instance_buffers[camera_index] = Some((instance_buffer, tint_buffer, capacity));
     }
 
     fn get_render_pipeline(

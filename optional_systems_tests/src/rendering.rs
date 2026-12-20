@@ -2,6 +2,7 @@
 mod tests {
     use curio_core::{AssetCommon, Color, FieldState, RecordOverride};
     use ext_rendering::data::material::ShaderDesc;
+    use ext_rendering::MaterialShader;
     use ext_rendering::{
         AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordOutline, SysRecordRendering, SysRecordToneMapping,
         SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
@@ -33,6 +34,13 @@ mod tests {
         assert_eq!(desc.shader_module_path, "shader_module_unlit");
         assert!(desc.textures.is_empty());
         assert!(desc.colors.is_empty());
+    }
+
+    #[test]
+    fn material_shader_from_path_resolves_built_in_shaders() {
+        assert_eq!(MaterialShader::from_path("shader_module_lit"), MaterialShader::Lit);
+        assert_eq!(MaterialShader::from_path("shader_module_unlit"), MaterialShader::Unlit);
+        assert_eq!(MaterialShader::from_path("shader_module_nope"), MaterialShader::Unknown);
     }
 
     #[test]

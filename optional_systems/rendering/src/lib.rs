@@ -9,6 +9,7 @@ pub use crate::data::color_grading_settings::ColorGradingSettings;
 pub use crate::data::draw_call::DrawCall;
 pub use crate::data::fog_settings::FogSettings;
 pub use crate::data::material::Material;
+pub use crate::data::material_shader::MaterialShader;
 pub use crate::data::mesh::Mesh;
 pub use crate::data::outline_settings::OutlineSettings;
 pub use crate::data::tone_mapping_operator::ToneMappingOperator;
@@ -44,6 +45,7 @@ pub mod data {
     pub mod draw_call;
     pub mod fog_settings;
     pub mod material;
+    pub mod material_shader;
     pub mod mesh;
     pub mod outline_settings;
     pub mod tone_mapping_operator;

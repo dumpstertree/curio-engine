@@ -1,3 +1,4 @@
+use crate::MaterialShader;
 use core::panic;
 use curio_core::{AssetCommon, Color, Random, Services, Shaders, TextureAsset};
 use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, Buffer, ShaderModule, util::DeviceExt};
@@ -13,6 +14,7 @@ pub struct Material {
     pub instance_id: i32,
     // pub shader: Arc<ShaderModule>,
     shader_desc: Arc<ShaderDesc>,
+    shader: MaterialShader,
     textures: Vec<Option<Arc<TextureAsset>>>,
     colors: Vec<Color>,
     color_buffers: Vec<Option<Buffer>>,
@@ -49,6 +51,7 @@ impl Material {
         let mut m = Material {
             name: name.to_string(),
             instance_id: Random::range_int(-99999999, 9999999),
+            shader: MaterialShader::from_path(&shader_desc.shader_module_path),
             shader_desc,
             textures: Vec::new(),
             colors: Vec::new(),
@@ -67,13 +70,14 @@ impl Material {
     }
 
     pub fn shader(&self) -> Arc<ShaderModule> {
-        if self.shader_desc.shader_module_path == "shader_module_lit" {
-            return Shaders::lit();
+        match self.shader {
+            MaterialShader::Lit => Shaders::lit(),
+            MaterialShader::Unlit => Shaders::unlit(),
+            MaterialShader::Unknown => panic!("Unknown shader type"),
         }
-        if self.shader_desc.shader_module_path == "shader_module_unlit" {
-            return Shaders::unlit();
-        }
-        panic!("Unknown shader type");
+    }
+    pub fn shader_kind(&self) -> MaterialShader {
+        self.shader
     }
     pub fn instantiate(&self, name: &str) -> Material {
         Material {
@@ -81,6 +85,7 @@ impl Material {
             instance_id: Random::range_int(-9999999, 9999999),
             // shader: self.shader.clone(),
             shader_desc: self.shader_desc.clone(),
+            shader: self.shader,
             textures: self.textures.clone(),
             colors: self.colors.clone(),
             color_buffers: self.color_buffers.clone(),
