@@ -20,7 +20,8 @@ impl Scope for Instance {
     }
 }
 impl Habit for Instance {
-    fn tick(&mut self, state: &mut Ledger, world: &mut Context3D, _: &mut Nerve) {
+    // did_tick, so the transform tick has already stored this frame's world matrices
+    fn did_tick(&mut self, state: &mut Ledger, world: &mut Context3D, _: &mut Nerve) {
         // iterate over each camera in context
         world.edit::<(&Transform3D, &Light)>(|q| {
             // update records to match cameras in context
@@ -36,7 +37,8 @@ impl Habit for Instance {
                     l.intensity = light.intensity;
                     l.light_type = light.light_type;
                     l.radius = light.radius;
-                    l.position = [transform.position.x, transform.position.y, transform.position.z];
+                    let position = transform.get_world_matrix(world).extract_position();
+                    l.position = [position.x, position.y, position.z];
 
                     x.all_lights.push(l);
                 });

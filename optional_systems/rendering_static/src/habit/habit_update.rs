@@ -40,7 +40,7 @@ impl Habit for Instance {
                     // add one draw call per mesh, each with its own material
                     for (mesh, material) in asset.parts() {
                         x.draw_calls
-                            .push(DrawCall::draw_mesh_single(mesh.clone(), material.clone(), transform.get_matrix(), renderer.tint, true));
+                            .push(DrawCall::draw_mesh_single(mesh.clone(), material.clone(), *transform.get_world_matrix(world), renderer.tint, true));
                     }
                 }
             });

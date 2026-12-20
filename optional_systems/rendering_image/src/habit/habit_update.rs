@@ -43,7 +43,7 @@ impl Habit for Instance {
                         continue;
                     };
 
-                    let matrix = Matrix4x4::multiply(&transform.get_matrix(), &renderer.bounds_matrix);
+                    let matrix = Matrix4x4::multiply(transform.get_world_matrix(world), &renderer.bounds_matrix);
 
                     // add draw call
                     x.draw_calls
