@@ -12,7 +12,7 @@ use ext_rendering::{
 };
 use pollster::FutureExt;
 use rendering::SystemComponentDefaultGraphics;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const SIZE: (u32, u32) = (256, 128);
 
@@ -55,6 +55,18 @@ fn stand_up_services(device: &'static Device, queue: &'static Queue) {
         fixed_delta_time: 0.0,
     }));
     Services::set(services);
+}
+
+// one device and Services for the whole file: the process-wide Services and the shader LazyLocks keep the first device's objects
+fn shared_device() -> Option<(&'static Device, &'static Queue)> {
+    static SHARED: OnceLock<Option<(&'static Device, &'static Queue)>> = OnceLock::new();
+    *SHARED.get_or_init(|| {
+        let shared = device();
+        if let Some((device, queue)) = shared {
+            stand_up_services(device, queue);
+        }
+        shared
+    })
 }
 
 // a material on a white texture, so its colour is only the material colour (white) times the draw call's tint
@@ -159,11 +171,10 @@ fn is_green(p: [u8; 4]) -> bool {
 
 #[test]
 fn materials_resolve_their_shader_once() {
-    let Some((device, queue)) = device() else {
+    if shared_device().is_none() {
         println!("no gpu adapter: the material shader test is skipped");
         return;
-    };
-    stand_up_services(device, queue);
+    }
     assert_eq!(white_material("shader_module_lit").shader_kind(), MaterialShader::Lit);
     assert_eq!(white_material("shader_module_unlit").shader_kind(), MaterialShader::Unlit);
     let instance = white_material("shader_module_unlit").instantiate("copy");
@@ -172,11 +183,10 @@ fn materials_resolve_their_shader_once() {
 
 #[test]
 fn frames_that_add_instances_draw_and_count_the_same() {
-    let Some((device, queue)) = device() else {
+    let Some((device, queue)) = shared_device() else {
         println!("no gpu adapter: the draw mesh frames test is skipped");
         return;
     };
-    stand_up_services(device, queue);
 
     let network = CurioNetwork::new(vec![CurioNetworkParticipant::new(0, NetworkModes::LocalHost)], 0);
     let mut ledgers = vec![Ledger::new(network.clone()), Ledger::new(network)];
