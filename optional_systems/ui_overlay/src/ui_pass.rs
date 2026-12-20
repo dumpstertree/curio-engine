@@ -2,8 +2,8 @@ use bytemuck::{self, cast_slice};
 use curio_core::{ASSET_UID_TEXTURE_FONT_ATLAS, Assets, GraphicsMapping, Ledger, Services, Severity, TextureAsset, Vector2};
 use egui_wgpu::wgpu::{
     self, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, ColorWrites, CommandEncoder, FragmentState, LoadOp,
-    MultisampleState, Operations, PipelineLayout, PipelineLayoutDescriptor, PrimitiveState, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TextureFormat, TextureSampleType,
-    TextureView, TextureViewDimension, VertexAttribute, VertexBufferLayout, VertexFormat, VertexState, VertexStepMode,
+    MultisampleState, Operations, PipelineLayout, PipelineLayoutDescriptor, PrimitiveState, RenderPassColorAttachment, RenderPassDescriptor, RenderPassTimestampWrites, RenderPipeline, RenderPipelineDescriptor, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp,
+    TextureFormat, TextureSampleType, TextureView, TextureViewDimension, VertexAttribute, VertexBufferLayout, VertexFormat, VertexState, VertexStepMode,
 };
 use spine::{SpineAsset, SpineFrame};
 use std::collections::{HashMap, HashSet};
@@ -119,6 +119,11 @@ impl UiOverlayPass {
     }
 
     pub fn draw_ui_overlays(&mut self, ledger: &mut Vec<Ledger>, encoder: &mut CommandEncoder, output_view: &TextureView, mappings: &[GraphicsMapping]) {
+        self.draw_ui_overlays_timed(ledger, encoder, output_view, mappings, None);
+    }
+
+    /// `draw_ui_overlays` with GPU timestamps on its pass; false when there was nothing to draw, so no pass (and no timestamp) was recorded.
+    pub fn draw_ui_overlays_timed(&mut self, ledger: &mut Vec<Ledger>, encoder: &mut CommandEncoder, output_view: &TextureView, mappings: &[GraphicsMapping], timestamp_writes: Option<RenderPassTimestampWrites>) -> bool {
         let screens = ledger.len().min(mappings.len());
         // glyphs need the font grid while gathering, so build it before the first gather that has draw calls
         if self.pipeline.is_none()
@@ -301,9 +306,10 @@ impl UiOverlayPass {
             }
         }
         if vertices.is_empty() {
-            return;
+            return false;
         }
-        self.submit(&vertices, &batches, encoder, output_view);
+        self.submit(&vertices, &batches, encoder, output_view, timestamp_writes);
+        true
     }
 
     // `vector`'s triangles, cut finely enough for curves drawn `zoom` times their path size; built once per detail level
@@ -508,7 +514,7 @@ impl UiOverlayPass {
         }
     }
 
-    fn submit(&mut self, vertices: &[UiVertex], batches: &[(UiTexture, usize)], encoder: &mut CommandEncoder, output_view: &TextureView) {
+    fn submit(&mut self, vertices: &[UiVertex], batches: &[(UiTexture, usize)], encoder: &mut CommandEncoder, output_view: &TextureView, timestamp_writes: Option<RenderPassTimestampWrites>) {
         let device = Services::get().gpu.device();
         let queue = Services::get().gpu.queue();
 
@@ -533,7 +539,7 @@ impl UiOverlayPass {
                 ops: Operations { load: LoadOp::Load, store: StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
         });
         pass.set_vertex_buffer(0, self.vertex_buffer.as_ref().unwrap().slice(..));

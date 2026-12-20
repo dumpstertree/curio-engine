@@ -11,6 +11,7 @@ pub mod collections {
 pub mod engine {
     pub mod profiling {
         pub mod frame_profile;
+        pub mod gpu_profile;
         pub mod profile_sample;
     }
     pub mod curio;

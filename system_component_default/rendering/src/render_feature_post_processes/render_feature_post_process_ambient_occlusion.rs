@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::PostProcessResources;
+use crate::gpu_pass_timer::GpuPassTimer;
 use crate::render_feature_post_process::{PostProcessSource, RenderFeaturePostProcess};
 
 const VISIBILITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
@@ -211,7 +212,7 @@ impl RenderFeaturePostProcessAmbientOcclusion {
         }
     }
 
-    fn pass(encoder: &mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup) {
+    fn pass(encoder: &mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -220,7 +221,7 @@ impl RenderFeaturePostProcessAmbientOcclusion {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
         });
         pass.set_pipeline(pipeline);
@@ -230,6 +231,9 @@ impl RenderFeaturePostProcessAmbientOcclusion {
 }
 
 impl RenderFeaturePostProcess for RenderFeaturePostProcessAmbientOcclusion {
+    fn name(&self) -> &'static str {
+        "ambient occlusion"
+    }
     fn prepare(&mut self, ledger: Option<&Ledger>) -> bool {
         let Some(ledger) = ledger else {
             return false;
@@ -250,13 +254,15 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessAmbientOcclusion {
         true
     }
 
-    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource) {
+    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
         let index = match source {
             PostProcessSource::Offscreen => 0,
             PostProcessSource::ViewA => 1,
             PostProcessSource::ViewB => 2,
         };
-        Self::pass(encoder, "ambient occlusion pass", &self.visibility, &self.ao_pipeline, &self.ao_group);
-        Self::pass(encoder, "ambient occlusion composite pass", output_view, &self.composite_pipeline, &self.composite_groups[index]);
+        // the feature is timed as a whole, from its first pass to its last
+        let (first, last) = GpuPassTimer::split(timestamp_writes);
+        Self::pass(encoder, "ambient occlusion pass", &self.visibility, &self.ao_pipeline, &self.ao_group, first);
+        Self::pass(encoder, "ambient occlusion composite pass", output_view, &self.composite_pipeline, &self.composite_groups[index], last);
     }
 }

@@ -93,7 +93,10 @@ impl RenderFeaturePostProcessCopy {
 }
 
 impl RenderFeaturePostProcess for RenderFeaturePostProcessCopy {
-    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, _source: PostProcessSource) {
+    fn name(&self) -> &'static str {
+        "copy"
+    }
+    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, _source: PostProcessSource, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("copy pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -102,7 +105,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessCopy {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
         });
         pass.set_pipeline(&self.pipeline);

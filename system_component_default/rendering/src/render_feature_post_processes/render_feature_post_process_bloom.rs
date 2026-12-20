@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::PostProcessResources;
+use crate::gpu_pass_timer::GpuPassTimer;
 use crate::render_feature_post_process::{PostProcessSource, RenderFeaturePostProcess};
 
 // rgba16float keeps the glow from banding at half resolution
@@ -234,7 +235,7 @@ impl RenderFeaturePostProcessBloom {
         }
     }
 
-    fn pass(encoder: &mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup) {
+    fn pass(encoder: &mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -243,7 +244,7 @@ impl RenderFeaturePostProcessBloom {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
         });
         pass.set_pipeline(pipeline);
@@ -253,6 +254,9 @@ impl RenderFeaturePostProcessBloom {
 }
 
 impl RenderFeaturePostProcess for RenderFeaturePostProcessBloom {
+    fn name(&self) -> &'static str {
+        "bloom"
+    }
     fn prepare(&mut self, ledger: Option<&Ledger>) -> bool {
         let Some(record) = ledger.map(|l| l.read::<SysRecordBloom>()) else {
             return false;
@@ -270,15 +274,17 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessBloom {
         true
     }
 
-    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource) {
+    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
         let index = match source {
             PostProcessSource::Offscreen => 0,
             PostProcessSource::ViewA => 1,
             PostProcessSource::ViewB => 2,
         };
-        Self::pass(encoder, "bloom bright pass", &self.glow_a, &self.bright_pipeline, &self.bright_groups[index]);
-        Self::pass(encoder, "bloom blur h pass", &self.glow_b, &self.blur_h_pipeline, &self.blur_h_group);
-        Self::pass(encoder, "bloom blur v pass", &self.glow_a, &self.blur_v_pipeline, &self.blur_v_group);
-        Self::pass(encoder, "bloom composite pass", output_view, &self.composite_pipeline, &self.composite_groups[index]);
+        // the feature is timed as a whole, from its first pass to its last
+        let (first, last) = GpuPassTimer::split(timestamp_writes);
+        Self::pass(encoder, "bloom bright pass", &self.glow_a, &self.bright_pipeline, &self.bright_groups[index], first);
+        Self::pass(encoder, "bloom blur h pass", &self.glow_b, &self.blur_h_pipeline, &self.blur_h_group, None);
+        Self::pass(encoder, "bloom blur v pass", &self.glow_a, &self.blur_v_pipeline, &self.blur_v_group, None);
+        Self::pass(encoder, "bloom composite pass", output_view, &self.composite_pipeline, &self.composite_groups[index], last);
     }
 }

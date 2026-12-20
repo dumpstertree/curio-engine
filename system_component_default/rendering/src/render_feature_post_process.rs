@@ -1,8 +1,9 @@
 use curio_core::{Ledger, Services};
 use std::sync::Arc;
 
-use egui_wgpu::wgpu::{Device, Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
+use egui_wgpu::wgpu::{Device, Extent3d, RenderPassTimestampWrites, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
 
+use crate::gpu_pass_timer::GpuPassTimer;
 use crate::render_feature_post_processes::{
     render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_anti_aliasing::RenderFeaturePostProcessAntiAliasing, render_feature_post_process_bloom::RenderFeaturePostProcessBloom,
     render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_copy::RenderFeaturePostProcessCopy, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara,
@@ -10,11 +11,13 @@ use crate::render_feature_post_processes::{
 };
 
 pub trait RenderFeaturePostProcess {
+    /// Shown in the GPU profile as `post <name>`.
+    fn name(&self) -> &'static str;
     /// Reads this frame's settings from the first seat's ledger; false skips the feature this frame.
     fn prepare(&mut self, _ledger: Option<&Ledger>) -> bool {
         true
     }
-    fn render(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, source: PostProcessSource);
+    fn render(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, source: PostProcessSource, timestamp_writes: Option<RenderPassTimestampWrites>);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -60,7 +63,7 @@ impl RenderFeaturePostProcessHelper {
         RenderFeaturePostProcessHelper { pp_resource, features, copy }
     }
 
-    pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, ledger: Option<&Ledger>) {
+    pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, ledger: Option<&Ledger>, timer: &mut GpuPassTimer) {
         let mut src = input_view;
         let mut ping = &self.pp_resource.view_a;
         let mut pong = &self.pp_resource.view_b;
@@ -72,8 +75,9 @@ impl RenderFeaturePostProcessHelper {
             .collect();
         let post_features_len = active.len();
         if post_features_len == 0 {
+            let timestamp_writes = timer.pass(&format!("post {}", self.copy.name()));
             self.copy
-                .render(encoder, input_view, output_view, PostProcessSource::Offscreen);
+                .render(encoder, input_view, output_view, PostProcessSource::Offscreen, timestamp_writes);
             return;
         }
 
@@ -81,7 +85,8 @@ impl RenderFeaturePostProcessHelper {
             let is_last = i == post_features_len - 1;
             let target = if is_last { output_view } else { ping };
 
-            feature.render(encoder, src, target, current_source);
+            let timestamp_writes = timer.pass(&format!("post {}", feature.name()));
+            feature.render(encoder, src, target, current_source, timestamp_writes);
 
             if !is_last {
                 src = target;

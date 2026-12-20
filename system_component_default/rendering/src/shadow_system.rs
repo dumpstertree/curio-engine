@@ -343,7 +343,7 @@ impl ShadowSystem {
     }
 
     /// Render depth from the light's perspective for a single screen (screen_index); returns the caster instances (drawn, culled).
-    pub fn render_for_screen(&mut self, encoder: &mut CommandEncoder, screen_index: usize, draw_calls: &[DrawCall]) -> (usize, usize) {
+    pub fn render_for_screen(&mut self, encoder: &mut CommandEncoder, screen_index: usize, draw_calls: &[DrawCall], timestamp_writes: Option<egui_wgpu::wgpu::RenderPassTimestampWrites>) -> (usize, usize) {
         if screen_index >= self.depth_views.len() {
             // out of range; silently ignore
             return (0, 0);
@@ -395,7 +395,7 @@ impl ShadowSystem {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
         });
 

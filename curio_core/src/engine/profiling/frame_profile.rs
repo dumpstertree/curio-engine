@@ -1,17 +1,20 @@
-use crate::ProfileSample;
+use crate::{GpuProfile, ProfileSample};
 use serde::{Deserialize, Serialize};
 
 /// Where the CPU time of one Curio frame went: `update`, `tick` and `render`, each broken down by plugin.
+/// `gpu` is None until a renderer reports GPU timing; it holds the newest pass times that arrived during this frame.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FrameProfile {
     pub frame: u64,
     pub total_micros: f64,
     pub samples: Vec<ProfileSample>,
+    #[serde(default)]
+    pub gpu: Option<GpuProfile>,
 }
 
 impl FrameProfile {
     pub fn new(frame: u64) -> FrameProfile {
-        FrameProfile { frame, total_micros: 0.0, samples: vec![] }
+        FrameProfile { frame, total_micros: 0.0, samples: vec![], gpu: None }
     }
 
     /// Add a top-level sample, merging by name, and count it in the frame total.

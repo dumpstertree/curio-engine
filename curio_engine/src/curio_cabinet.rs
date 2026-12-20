@@ -153,6 +153,7 @@ impl CabinetWindowOwner {
         }
 
         queue.submit(std::iter::once(encoder.finish()));
+        app_instance.curio.render_submitted();
         current.present();
     }
 
@@ -232,7 +233,8 @@ impl ApplicationHandler for CabinetWindowOwner {
             .request_device(
                 &DeviceDescriptor {
                     label: Some("curio_runner_device"),
-                    required_features: Features::POLYGON_MODE_LINE | Features::BUFFER_BINDING_ARRAY,
+                    // timestamp queries only where the adapter has them: the profiler then reports GPU timing as unavailable
+                    required_features: Features::POLYGON_MODE_LINE | Features::BUFFER_BINDING_ARRAY | (adapter.features() & Features::TIMESTAMP_QUERY),
                     required_limits: Limits::default(),
                     memory_hints: Default::default(),
                 },
