@@ -125,7 +125,8 @@ fn compute_shadow_factor(shadow_pos: vec4<f32>) -> f32 {
     let uv = proj_coords.xy * 0.5 + vec2<f32>(0.5, 0.5);
     let depth = proj_coords.z;
 
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    // outside the map's volume (beyond the shadow distance) nothing is known to occlude it
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || depth > 1.0) {
         return 1.0;
     }
 

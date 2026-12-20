@@ -14,4 +14,5 @@ pollster = "0.3"
 ext_rendering = { workspace = true }
 ext_particles = { workspace = true }
 lighting = { workspace = true }
+camera = { workspace = true }
 skybox = { workspace = true }
