@@ -1,4 +1,6 @@
 use bytemuck::{Pod, Zeroable};
+use camera::SysRecordCamera;
+use camera::camera_snapshot::CameraSnapshot;
 use curio_core::{Ledger, Services};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use ext_rendering::{OutlineSettings, SysRecordOutline};
@@ -16,7 +18,9 @@ struct OutlineUniform {
     depth_edge_scale: f32,
     depth_threshold: f32,
     darkness: f32,
-    _pad: [f32; 3],
+    near: f32,
+    far: f32,
+    _pad: f32,
 }
 
 /// Edge outlines over the 3D frame (`SysRecordOutline`); skipped while it is off.
@@ -41,7 +45,7 @@ impl RenderFeaturePostProcessOutline {
         });
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("outline uniform"),
-            contents: bytemuck::bytes_of(&Self::uniform(&OutlineSettings::default())),
+            contents: bytemuck::bytes_of(&Self::uniform(&OutlineSettings::default(), &CameraSnapshot::default())),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -148,14 +152,16 @@ impl RenderFeaturePostProcessOutline {
         Box::new(Self { pipeline, uniform_buffer, groups, uploaded: None })
     }
 
-    fn uniform(settings: &OutlineSettings) -> OutlineUniform {
+    fn uniform(settings: &OutlineSettings, camera: &CameraSnapshot) -> OutlineUniform {
         OutlineUniform {
             threshold: settings.threshold,
             color_edge_scale: settings.color_edge_scale,
             depth_edge_scale: settings.depth_edge_scale,
             depth_threshold: settings.depth_threshold,
             darkness: settings.darkness.clamp(0.0, 1.0),
-            _pad: [0.0; 3],
+            near: camera.znear,
+            far: camera.zfar,
+            _pad: 0.0,
         }
     }
 }
@@ -169,7 +175,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessOutline {
         if !record.enabled {
             return false;
         }
-        let uniform = Self::uniform(&record.settings);
+        let uniform = Self::uniform(&record.settings, &ledger.read::<SysRecordCamera>().cameras);
         if self.uploaded != Some(uniform) {
             Services::get()
                 .gpu
