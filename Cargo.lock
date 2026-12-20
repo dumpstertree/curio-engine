@@ -4091,10 +4091,12 @@ dependencies = [
 name = "rendering-tests"
 version = "0.1.0"
 dependencies = [
+ "camera",
  "curio_core",
  "egui-wgpu",
  "ext_particles",
  "ext_rendering",
+ "image 0.24.9",
  "lighting",
  "pollster 0.3.0",
  "rendering",

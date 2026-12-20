@@ -25,6 +25,7 @@ pub use crate::io::asset_database_listing::AssetDatabaseListing;
 pub use crate::io::asset_pipeline::AssetPipeline;
 pub use crate::io::asset_pipeline::ASSET_UID_FONT_ASSET_DEFAULT;
 pub use crate::io::asset_pipeline::ASSET_UID_SHADER_LIT;
+pub use crate::io::asset_pipeline::ASSET_UID_SHADER_PAINTERLY;
 pub use crate::io::asset_pipeline::ASSET_UID_SHADER_UNLIT;
 pub use crate::io::asset_pipeline::ASSET_UID_TEXTURE_DEFAULT;
 pub use crate::io::asset_pipeline::ASSET_UID_TEXTURE_FONT_ATLAS;

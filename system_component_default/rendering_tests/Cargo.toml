@@ -15,3 +15,6 @@ ext_rendering = { workspace = true }
 ext_particles = { workspace = true }
 lighting = { workspace = true }
 skybox = { workspace = true }
+camera = { workspace = true }
+# the painterly test can save its frames as png for a look by eye
+image = { version = "0.24", default-features = false, features = ["png"] }

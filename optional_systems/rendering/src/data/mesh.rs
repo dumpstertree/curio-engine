@@ -1,6 +1,7 @@
+use crate::data::mesh_paint::MeshPaint;
 use curio_core::{ExtensionsF32, Matrix4x4, Random, Services, Vector3};
 use egui_wgpu::wgpu::{Buffer, BufferAddress, VertexAttribute, VertexBufferLayout, util::DeviceExt};
-use std::hash::Hash;
+use std::{hash::Hash, sync::OnceLock};
 
 #[derive(PartialEq)]
 pub struct Mesh {
@@ -14,6 +15,8 @@ pub struct Mesh {
     // local-space box around every vertex, taken once at build for frustrum culling
     bounds_min: Vector3,
     bounds_max: Vector3,
+    // built on the first painterly draw, so meshes drawn any other way never pay for it
+    paint: OnceLock<MeshPaint>,
 }
 impl Eq for Mesh {}
 impl Hash for Mesh {
@@ -308,6 +311,7 @@ impl Mesh {
             matrix,
             bounds_min,
             bounds_max,
+            paint: OnceLock::new(),
         }
     }
     /// The local-space box (min, max) around the vertices the mesh was built with.
@@ -334,6 +338,11 @@ impl Mesh {
 
     pub fn get_vertex_buffer_for_device(&self) -> &Buffer {
         &self.vertex_buffer
+    }
+    /// The painterly stroke data, baked from the vertices on first use.
+    pub fn paint(&self) -> &MeshPaint {
+        self.paint
+            .get_or_init(|| MeshPaint::new(&self.verticies, &self.indicies))
     }
     pub fn get_index_buffer_for_device(&self) -> &Buffer {
         &self.index_buffer

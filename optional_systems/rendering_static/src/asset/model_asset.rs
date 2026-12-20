@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use curio_core::{ASSET_UID_SHADER_LIT, ASSET_UID_SHADER_UNLIT, ASSET_UID_TEXTURE_DEFAULT, AssetCommon, Assets, Matrix4x4, Random, TextureAsset};
+use curio_core::{ASSET_UID_SHADER_LIT, ASSET_UID_SHADER_PAINTERLY, ASSET_UID_SHADER_UNLIT, ASSET_UID_TEXTURE_DEFAULT, AssetCommon, Assets, Matrix4x4, Random, TextureAsset};
 use ext_rendering::{
     Material, Mesh,
     data::{material::ShaderDesc, mesh::Vertex},
@@ -107,8 +107,13 @@ impl ModelAsset {
                 };
 
                 let shader_desc: Arc<ShaderDesc>;
+                // the painterly shader reads its colour from a "palette" texture rather than "diffuse"
+                let mut texture_label = "diffuse";
 
-                if material.name().unwrap().starts_with("lit:") {
+                if material.name().unwrap().starts_with("painterly:") {
+                    shader_desc = Assets::load_asset(&ASSET_UID_SHADER_PAINTERLY);
+                    texture_label = "palette";
+                } else if material.name().unwrap().starts_with("lit:") {
                     println!("lit material");
                     // shader_desc = shaders
                     //     .get("assets/shader/my_shader.shader")
@@ -141,7 +146,7 @@ impl ModelAsset {
                 }
 
                 let mut mat = Material::new("gltf", shader_desc.clone(), false);
-                mat.set_texture_with_label(Some(texture_asset), "diffuse");
+                mat.set_texture_with_label(Some(texture_asset), texture_label);
                 mat.finalize();
                 all_materials.push(Arc::new(mat));
             }

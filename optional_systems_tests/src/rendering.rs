@@ -2,11 +2,13 @@
 mod tests {
     use curio_core::{AssetCommon, Color, FieldState, RecordOverride};
     use ext_rendering::data::material::ShaderDesc;
+    use ext_rendering::data::mesh::Vertex;
     use ext_rendering::MaterialShader;
     use ext_rendering::{
         AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordOutline, SysRecordRendering, SysRecordToneMapping,
         SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
     };
+    use ext_rendering::{PaintVertex, PaintVolumes, PainterlySettings, RenderScaleSettings, SysRecordPainterly, SysRecordRenderScale};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -40,6 +42,7 @@ mod tests {
     fn material_shader_from_path_resolves_built_in_shaders() {
         assert_eq!(MaterialShader::from_path("shader_module_lit"), MaterialShader::Lit);
         assert_eq!(MaterialShader::from_path("shader_module_unlit"), MaterialShader::Unlit);
+        assert_eq!(MaterialShader::from_path("shader_module_painterly"), MaterialShader::Painterly);
         assert_eq!(MaterialShader::from_path("shader_module_nope"), MaterialShader::Unknown);
     }
 
@@ -432,5 +435,225 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings.strength_x, 0.25);
+    }
+
+    // ---------- painterly stroke data ----------
+
+    fn vertex(p: [f32; 3], n: [f32; 3], uv0: [f32; 2], uv1: [f32; 2]) -> Vertex {
+        Vertex::new(p, n, [1.0; 4], uv0, uv1)
+    }
+
+    // a flat quad in the xz plane facing +y, `size` across, with UV2 laid out by `uv2`
+    fn quad(origin: [f32; 3], size: f32, uv2: impl Fn(f32, f32) -> [f32; 2]) -> Vec<Vertex> {
+        [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+            .iter()
+            .map(|&(x, z)| vertex([origin[0] + x * size, origin[1], origin[2] + z * size], [0.0, 1.0, 0.0], [x, z], uv2(x, z)))
+            .collect()
+    }
+    const QUAD: [u32; 6] = [0, 2, 1, 0, 3, 2];
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1.0e-3
+    }
+
+    #[test]
+    fn paint_direction_follows_uv2_u() {
+        // U grows along z, so the stroke's long axis is z
+        let vertices = quad([0.0; 3], 1.0, |x, z| [z, x]);
+        let paint = PaintVertex::bake(&vertices, &QUAD);
+        for p in &paint {
+            assert!(close(p.direction[2].abs(), 1.0), "direction {:?} should run along z", p.direction);
+            assert!(close(p.stretch[0], 1.0) && close(p.stretch[1], 1.0), "a uniform layout has unit stretch, got {:?}", p.stretch);
+        }
+    }
+
+    #[test]
+    fn paint_without_uv2_falls_back_to_a_random_direction() {
+        let vertices = quad([0.0; 3], 1.0, |_, _| [0.0, 0.0]);
+        let paint = PaintVertex::bake(&vertices, &QUAD);
+        assert!(paint
+            .iter()
+            .all(|p| p.direction == [0.0; 3] && p.stretch == [1.0, 1.0]));
+    }
+
+    #[test]
+    fn paint_stretch_is_relative_to_the_mesh_mean() {
+        // two separate quads: the second packs twice as much U into the same surface
+        let mut vertices = quad([0.0; 3], 1.0, |x, z| [x, z]);
+        vertices.extend(quad([5.0, 0.0, 0.0], 1.0, |x, z| [x * 2.0, z]));
+        let indices: Vec<u32> = QUAD
+            .iter()
+            .chain(QUAD.iter().map(|i| i + 4).collect::<Vec<_>>().iter())
+            .copied()
+            .collect();
+        let paint = PaintVertex::bake(&vertices, &indices);
+        let (a, b) = (paint[0].stretch[0], paint[4].stretch[0]);
+        assert!(close(b / a, 2.0), "U stretch ratio should be 2, got {} / {}", b, a);
+        assert!(close(a * b, 1.0), "the geometric mean should be 1, got {} and {}", a, b);
+        assert!(close(paint[0].stretch[1], 1.0) && close(paint[4].stretch[1], 1.0));
+    }
+
+    #[test]
+    fn paint_smoothing_treats_a_flipped_direction_as_the_same_line() {
+        // two quads meeting along x = 1, the second with U running the other way: averaging must not cancel to zero
+        let mut vertices = quad([0.0; 3], 1.0, |x, z| [x, z]);
+        vertices.extend(quad([1.0, 0.0, 0.0], 1.0, |x, z| [1.0 - x, z]));
+        let indices: Vec<u32> = QUAD
+            .iter()
+            .chain(QUAD.iter().map(|i| i + 4).collect::<Vec<_>>().iter())
+            .copied()
+            .collect();
+        let paint = PaintVertex::bake(&vertices, &indices);
+        for p in &paint {
+            assert!(close(p.direction[0].abs(), 1.0), "direction {:?} should stay along x", p.direction);
+        }
+    }
+
+    #[test]
+    fn paint_smoothing_blends_directions_across_a_seam() {
+        // a strip of two quads whose U directions differ by 90 degrees: the shared edge takes a direction between them
+        let mut vertices = quad([0.0; 3], 1.0, |x, z| [x, z]);
+        vertices.extend(quad([1.0, 0.0, 0.0], 1.0, |x, z| [z, x]));
+        let indices: Vec<u32> = QUAD
+            .iter()
+            .chain(QUAD.iter().map(|i| i + 4).collect::<Vec<_>>().iter())
+            .copied()
+            .collect();
+        let paint = PaintVertex::bake(&vertices, &indices);
+        // vertex 1 sits on the seam in the first quad, vertex 4 is the same point in the second
+        assert_eq!(paint[1].direction, paint[4].direction, "welded vertices share one direction");
+        let d = paint[1].direction;
+        assert!(d[0].abs() > 0.2 && d[2].abs() > 0.2, "the seam direction {:?} should lie between x and z", d);
+    }
+
+    fn cube() -> (Vec<Vertex>, Vec<u32>) {
+        let faces: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
+            ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+            ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+            ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+            ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ([0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+        ];
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        for (f, (n, u, v)) in faces.iter().enumerate() {
+            let base = vertices.len() as u32;
+            for (a, b) in [(-0.5f32, -0.5f32), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                let p = [0, 1, 2].map(|i| n[i] * 0.5 + u[i] * a + v[i] * b);
+                // each face gets its own palette column, so the picked UV says which face a cell belongs to
+                vertices.push(vertex(p, *n, [f as f32 / 6.0, 0.5], [0.0, 0.0]));
+            }
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        (vertices, indices)
+    }
+
+    #[test]
+    fn paint_volumes_hold_the_face_normal_and_palette_uv_near_each_face() {
+        let (vertices, indices) = cube();
+        let volumes = PaintVolumes::bake(&vertices, &indices, PaintVolumes::RESOLUTION);
+        assert_eq!(volumes.normals.len(), 32 * 32 * 32);
+        let n = volumes.normal_at([0.5, 0.1, -0.2]);
+        assert!(n[0] > 0.99, "a cell on the +x face should face +x, got {:?}", n);
+        assert_eq!(volumes.uv_at([0.5, 0.1, -0.2]), [0.0, 0.5]);
+        let n = volumes.normal_at([0.1, -0.5, 0.2]);
+        assert!(n[1] < -0.99, "a cell on the -y face should face -y, got {:?}", n);
+        assert!(close(volumes.uv_at([0.1, -0.5, 0.2])[0], 3.0 / 6.0));
+    }
+
+    #[test]
+    fn paint_volumes_bevel_the_normal_on_an_edge() {
+        let (vertices, indices) = cube();
+        let volumes = PaintVolumes::bake(&vertices, &indices, PaintVolumes::RESOLUTION);
+        let n = volumes.normal_at([0.5, 0.5, 0.0]);
+        assert!(n[0] > 0.3 && n[1] > 0.3, "the +x/+y edge should average both faces, got {:?}", n);
+    }
+
+    #[test]
+    fn paint_volumes_fill_every_cell_and_never_blend_palette_uvs() {
+        let (vertices, indices) = cube();
+        let volumes = PaintVolumes::bake(&vertices, &indices, 8);
+        assert!(
+            volumes
+                .normals
+                .iter()
+                .all(|n| (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0).abs() < 1.0e-3),
+            "every cell, inside too, has a unit normal"
+        );
+        let columns: Vec<f32> = (0..6).map(|f| f as f32 / 6.0).collect();
+        assert!(
+            volumes
+                .uvs
+                .iter()
+                .all(|uv| columns.iter().any(|&c| close(uv[0], c))),
+            "every picked UV is one face's own palette column"
+        );
+    }
+
+    #[test]
+    fn paint_volumes_cover_a_flat_plane() {
+        let vertices = quad([-1.0, 0.0, -1.0], 2.0, |_, _| [0.0, 0.0]);
+        let volumes = PaintVolumes::bake(&vertices, &QUAD, PaintVolumes::RESOLUTION);
+        assert!(volumes.bounds_size.iter().all(|&s| s > 0.0), "a flat mesh still gets a grid, got {:?}", volumes.bounds_size);
+        let n = volumes.normal_at([0.3, 0.0, 0.4]);
+        assert!(n[1] > 0.99, "the plane faces +y, got {:?}", n);
+    }
+
+    #[test]
+    fn paint_bake_handles_an_empty_mesh() {
+        assert!(PaintVertex::bake(&[], &[]).is_empty());
+        let volumes = PaintVolumes::bake(&[], &[], 4);
+        assert_eq!(volumes.normals.len(), 64);
+        assert!(volumes.normals.iter().all(|n| *n == [0.0, 1.0, 0.0]));
+    }
+
+    // ---------- painterly and render scale records ----------
+
+    #[test]
+    fn painterly_defaults_are_the_settings_export() {
+        let s = SysRecordPainterly::default().settings;
+        assert_eq!(s, PainterlySettings::default());
+        assert_eq!((s.stroke_density, s.stroke_variance, s.direction_offset, s.stretch_amount), (1.55, 0.73, 0.4, 0.49));
+        assert_eq!((s.facet_amount, s.color_smear, s.color_shift, s.light_wrap, s.per_stroke_light), (1.0, 1.0, 0.42, 0.57, 0.5));
+    }
+
+    #[test]
+    fn painterly_state_lists_and_edits_every_setting() {
+        let mut record = SysRecordPainterly::default();
+        let fields = record.get_state();
+        for name in [
+            "stroke_density",
+            "stroke_variance",
+            "direction_offset",
+            "direction_rotation",
+            "stretch_amount",
+            "facet_amount",
+            "color_smear",
+            "color_shift",
+            "light_wrap",
+            "per_stroke_light",
+            "shadow_tint",
+            "light_tint",
+        ] {
+            state(&fields, name);
+        }
+        record.set_state("stroke_density", "3.0");
+        record.set_state("per_stroke_light", "not a number");
+        record.set_state("light_tint", "#ff0000");
+        assert_eq!(record.settings.stroke_density, 3.0);
+        assert_eq!(record.settings.per_stroke_light, 0.5);
+        assert_eq!(record.settings.light_tint, Color::new_hex("#ff0000"));
+    }
+
+    #[test]
+    fn render_scale_starts_at_full_resolution_and_clamps() {
+        let mut record = SysRecordRenderScale::default();
+        assert_eq!(record.settings.clamped(), 1.0);
+        record.set_state("scale", "0.75");
+        assert_eq!(*state(&record.get_state(), "scale"), serde_json::json!(0.75));
+        assert_eq!(record.settings.clamped(), 0.75);
+        assert_eq!(RenderScaleSettings { scale: 0.0 }.clamped(), RenderScaleSettings::MIN);
+        assert_eq!(RenderScaleSettings { scale: 3.0 }.clamped(), 1.0);
+        assert_eq!(RenderScaleSettings { scale: f32::NAN }.clamped(), 1.0);
     }
 }
