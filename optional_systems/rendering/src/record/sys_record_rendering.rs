@@ -5,6 +5,8 @@ use record::record;
 #[record(name = "Rendering", ownership = RecordScope::Instance)]
 pub struct SysRecordRendering {
     pub draw_calls: Vec<DrawCall>,
+    /// Drawn after the opaque draw calls, so it shades only the pixels they leave uncovered.
+    pub skybox: Option<DrawCall>,
     /// Mesh instances the last 3D pass drew, and those it skipped as outside the camera frustrum.
     pub drawn_instances: usize,
     pub culled_instances: usize,
