@@ -8,9 +8,8 @@ use std::{collections::HashMap, sync::Arc};
 pub struct RenderFeatureDrawMesh {
     light_system: Vec<LightSystem>,
     pipeline_cache: HashMap<PipelineCacheKey, RenderPipeline>,
-    instance_buffer: Option<Buffer>,
-    tint_buffer: Option<Buffer>,
-    instance_buffer_capacity: usize,
+    // matrices, tints and capacity per camera, since every camera's writes land before the pass is submitted
+    instance_buffers: Vec<Option<(Buffer, Buffer, usize)>>,
 }
 
 // one rgba tint per instance, beside the matrix buffer; the material shaders read it at location 9
@@ -41,9 +40,7 @@ impl RenderFeatureDrawMesh {
         let b = Box::new(RenderFeatureDrawMesh {
             light_system: Vec::new(),
             pipeline_cache: HashMap::default(),
-            instance_buffer: None,
-            tint_buffer: None,
-            instance_buffer_capacity: 0,
+            instance_buffers: Vec::new(),
         });
 
         b
@@ -90,29 +87,16 @@ impl RenderFeatureDrawMesh {
             return;
         }
 
-        if self.instance_buffer.is_none() || self.tint_buffer.is_none() || self.instance_buffer_capacity < total_instances {
-            self.instance_buffer = Some(device.create_buffer(&BufferDescriptor {
-                label: Some("Instance Buffer"),
-                size: (total_instances * std::mem::size_of::<Matrix4x4>()) as u64,
-                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            self.tint_buffer = Some(device.create_buffer(&BufferDescriptor {
-                label: Some("Instance Tint Buffer"),
-                size: (total_instances * std::mem::size_of::<InstanceTint>()) as u64,
-                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            self.instance_buffer_capacity = total_instances;
-        }
+        self.ensure_instance_buffers(device, camera_index, total_instances);
+        let (instance_buffer, tint_buffer, _) = self.instance_buffers[camera_index].as_ref().unwrap();
 
         let queue = Services::get().gpu.queue();
         let mut offset = 0;
         let mut batches_with_offsets: Vec<(Arc<Mesh>, Arc<Material>, Vec<Matrix4x4>, usize)> = Vec::new();
 
         for ((mesh, material), (matrix, tints)) in batching {
-            queue.write_buffer(self.instance_buffer.as_ref().unwrap(), (offset * std::mem::size_of::<Matrix4x4>()) as u64, bytemuck::cast_slice(&matrix));
-            queue.write_buffer(self.tint_buffer.as_ref().unwrap(), (offset * std::mem::size_of::<InstanceTint>()) as u64, bytemuck::cast_slice(&tints));
+            queue.write_buffer(instance_buffer, (offset * std::mem::size_of::<Matrix4x4>()) as u64, bytemuck::cast_slice(&matrix));
+            queue.write_buffer(tint_buffer, (offset * std::mem::size_of::<InstanceTint>()) as u64, bytemuck::cast_slice(&tints));
             let len = matrix.len();
             batches_with_offsets.push((mesh, material, matrix, offset));
             offset += len;
@@ -126,6 +110,31 @@ impl RenderFeatureDrawMesh {
         for (mesh, material, matrix, instance_offset) in batches_with_offsets {
             self.draw_draw_call(mesh, material, matrix, instance_offset, &mut last_shader_id, device, render_pass, camera, camera_index, shadow_system_bind_group_layout, shadow_system_bind_group);
         }
+    }
+
+    fn ensure_instance_buffers(&mut self, device: &Device, camera_index: usize, count: usize) {
+        if self.instance_buffers.len() <= camera_index {
+            self.instance_buffers.resize_with(camera_index + 1, || None);
+        }
+        if self.instance_buffers[camera_index]
+            .as_ref()
+            .is_some_and(|(_, _, capacity)| *capacity >= count)
+        {
+            return;
+        }
+        let instance_buffer = device.create_buffer(&BufferDescriptor {
+            label: Some("Instance Buffer"),
+            size: (count * std::mem::size_of::<Matrix4x4>()) as u64,
+            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let tint_buffer = device.create_buffer(&BufferDescriptor {
+            label: Some("Instance Tint Buffer"),
+            size: (count * std::mem::size_of::<InstanceTint>()) as u64,
+            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.instance_buffers[camera_index] = Some((instance_buffer, tint_buffer, count));
     }
 
     fn draw_draw_call(
@@ -165,14 +174,14 @@ impl RenderFeatureDrawMesh {
             *last_shader_id = Some(shader_id);
         }
 
-        let n_buffer = self.instance_buffer.as_ref().unwrap();
+        let (instance_buffer, tint_buffer, _) = self.instance_buffers[camera_index].as_ref().unwrap();
         let byte_offset = (instance_offset * std::mem::size_of::<Matrix4x4>()) as u64;
         let tint_byte_offset = (instance_offset * std::mem::size_of::<InstanceTint>()) as u64;
 
         let buffers = (mesh.get_vertex_buffer_for_device(), mesh.get_index_buffer_for_device());
         render_pass.set_vertex_buffer(0, buffers.0.slice(..));
-        render_pass.set_vertex_buffer(1, n_buffer.slice(byte_offset..));
-        render_pass.set_vertex_buffer(2, self.tint_buffer.as_ref().unwrap().slice(tint_byte_offset..));
+        render_pass.set_vertex_buffer(1, instance_buffer.slice(byte_offset..));
+        render_pass.set_vertex_buffer(2, tint_buffer.slice(tint_byte_offset..));
         render_pass.set_index_buffer(buffers.1.slice(..), egui_wgpu::wgpu::IndexFormat::Uint32);
 
         render_pass.set_bind_group(0, &diffuse_bind_group.0, &[]);
