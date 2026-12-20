@@ -61,7 +61,7 @@ impl Habit for Instance {
                         for m in &renderer.mesh {
                             for mesh in &m.mesh {
                                 x.draw_calls
-                                    .push(DrawCall::draw_mesh_single(mesh.clone(), m.materials[0].clone(), transform.get_matrix(), renderer.tint, true));
+                                    .push(DrawCall::draw_mesh_single(mesh.clone(), m.materials[0].clone(), *transform.get_world_matrix(world), renderer.tint, true));
                             }
                         }
                     }

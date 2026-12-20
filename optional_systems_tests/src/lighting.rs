@@ -158,9 +158,14 @@ mod tests {
 
 #[cfg(test)]
 mod habit_tests {
-    use curio_core::{AssetCache, AssetDatabase, AssetPipeline, CurioNetwork, CurioNetworkParticipant, Gpu, Ledger, Logger, Nerve, NetworkModes, Services, Severity};
-    use gameplay::{built_in::facet::transform::transform3d::Transform3D, context_3d::Context3D, form::Form, static_data::global_ecs::get_global_ecs_instances};
-    use lighting::{Light, SysRecordLights};
+    use curio_core::{AssetCache, AssetDatabase, AssetPipeline, CurioNetwork, CurioNetworkParticipant, Gpu, Ledger, Logger, Nerve, NetworkModes, Services, Severity, Vector3};
+    use gameplay::{
+        built_in::facet::transform::transform3d::{update_transform3d, Transform3D},
+        context_3d::Context3D,
+        form::Form,
+        static_data::global_ecs::get_global_ecs_instances,
+    };
+    use lighting::{DrawCallLight, Light, SysRecordLights};
 
     // the ledger logs through the Services singleton
     fn stand_up_services() {
@@ -199,6 +204,12 @@ mod habit_tests {
 
     // the lights habit is crate private, so it is picked from the global registry by type path
     fn lights_after_one_tick(context: &mut Context3D) -> usize {
+        drawn_lights(context).len()
+    }
+
+    // the transform tick stores world matrices before the lights habit reads them in did_tick
+    fn drawn_lights(context: &mut Context3D) -> Vec<DrawCallLight> {
+        update_transform3d(context);
         let network = CurioNetwork::new(vec![CurioNetworkParticipant::new(0, NetworkModes::LocalHost)], 0);
         let mut ledger = Ledger::new(network.clone());
         let mut nerve = Nerve::new(network);
@@ -207,8 +218,8 @@ mod habit_tests {
             .filter(|h| h.name() == "lighting::habit::update_lights::Instance")
             .collect();
         assert_eq!(habits.len(), 1, "lights habit not registered");
-        habits[0].tick(&mut ledger, context, &mut nerve);
-        ledger.read::<SysRecordLights>().all_lights.len()
+        habits[0].did_tick(&mut ledger, context, &mut nerve);
+        ledger.read::<SysRecordLights>().all_lights.clone()
     }
 
     #[test]
@@ -234,6 +245,22 @@ mod habit_tests {
         child.set_parent(Some(parent.clone()));
         parent.set_enabled(false);
         assert_eq!(lights_after_one_tick(&mut context), 0);
+    }
+
+    #[test]
+    fn light_under_moved_parent_is_placed_in_world_space() {
+        let mut context = new_context();
+        let parent = context.spawner("platform").position(10.0, 0.0, 0.0).spawn();
+        let child = context
+            .spawner("lamp")
+            .position(0.0, 2.0, 0.0)
+            .facet(Light::builder().build())
+            .spawn();
+        child.set_parent(Some(parent));
+        let lights = drawn_lights(&mut context);
+        assert_eq!(lights.len(), 1);
+        let p = lights[0].position;
+        assert!((Vector3::new(p[0], p[1], p[2]) - Vector3::new(10.0, 2.0, 0.0)).magnitude() < 0.0001, "light drawn at {:?}", p);
     }
 }
 
