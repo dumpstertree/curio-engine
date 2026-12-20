@@ -81,6 +81,11 @@ fn slanted() -> Matrix4x4 {
     Matrix4x4::new(Vector3::new(0.0, 0.0, 4.0), Quaternion::from_angle_axis(Vector3::new(0.0, 0.0, 1.0), 20.0), Vector3::new(2.0, 2.0, 1.0))
 }
 
+// a floor one unit below the camera that runs from behind it out to 400 units ahead
+fn floor() -> Matrix4x4 {
+    Matrix4x4::new(Vector3::new(0.0, -1.0, 200.0), Quaternion::from_angle_axis(Vector3::new(1.0, 0.0, 0.0), std::f32::consts::FRAC_PI_2), Vector3::new(400.0, 400.0, 1.0))
+}
+
 // renders one frame and reads it back as rgba8; Err(message) on a validation error
 fn render_and_read(graphics: &mut SystemComponentDefaultGraphics, ledgers: &mut Vec<Ledger>, device: &Device, queue: &Queue) -> Result<Vec<u8>, String> {
     let (width, height) = SIZE;
@@ -152,15 +157,16 @@ fn fog_and_outline_follow_their_records_from_frame_to_frame() {
 
     let mesh = quad();
     let unlit = white_material("shader_module_unlit");
-    let mut frame = |ledgers: &mut Vec<Ledger>, label: &str| {
+    let mut frame_of = |ledgers: &mut Vec<Ledger>, transform: Matrix4x4, label: &str| {
         // the habits refill the draw calls every tick; the graphics plugin does not clear them
         ledgers[0].write::<SysRecordRendering>(|x| {
             x.draw_calls.clear();
             x.draw_calls
-                .push(DrawCall::draw_mesh_single(mesh.clone(), unlit.clone(), slanted(), Color::white(), false));
+                .push(DrawCall::draw_mesh_single(mesh.clone(), unlit.clone(), transform, Color::white(), false));
         });
         render_and_read(&mut graphics, ledgers, device, queue).unwrap_or_else(|e| panic!("the {label} frame failed validation: {e}"))
     };
+    let mut frame = |ledgers: &mut Vec<Ledger>, label: &str| frame_of(ledgers, slanted(), label);
     let (width, height) = SIZE;
     let middle = |pixels: &[u8]| pixel(pixels, width / 2, height / 2);
     let corner = |pixels: &[u8]| pixel(pixels, 2, 2);
@@ -218,4 +224,16 @@ fn fog_and_outline_follow_their_records_from_frame_to_frame() {
 
     ledgers[0].write::<SysRecordOutline>(|o| o.enabled = false);
     assert!(frame(&mut ledgers, "outline off") == plain, "turning the outline off did not restore the plain frame");
+
+    // a flat floor seen at a slant is no edge however far it runs: only its far rim against the sky may darken
+    ledgers[0].write::<SysRecordOutline>(|o| {
+        o.enabled = true;
+        o.settings.darkness = 1.0;
+    });
+    let floor_outlined = frame_of(&mut ledgers, floor(), "outlined floor");
+    let below_horizon = (height / 2 + 4..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+    let dark: Vec<(u32, u32)> = below_horizon
+        .filter(|(x, y)| pixel(&floor_outlined, *x, *y) != [255, 255, 255, 255])
+        .collect();
+    assert!(dark.is_empty(), "the outline darkened {} pixels of the open floor, the first at {:?}", dark.len(), dark.first());
 }

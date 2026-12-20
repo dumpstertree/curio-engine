@@ -20,17 +20,18 @@ struct OutlineParams {
     depth_edge_scale: f32,
     depth_threshold: f32,
     darkness: f32,
+    // the first seat's camera range, to linearise depth
+    near: f32,
+    far: f32,
     _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
 };
 
 @group(0) @binding(3)
 var<uniform> params: OutlineParams;
 
 const LUMA_WEIGHTS: vec3<f32>       = vec3<f32>(0.3, 0.59, 0.11);
-const CAMERA_NEAR: f32             = 0.1;    // MUST match your camera near
-const CAMERA_FAR: f32              = 512.0;  // MUST match your camera far
+// a few f32 steps of raw depth near 1.0, below which a departure from the plane is rounding, not geometry
+const DEPTH_NOISE: f32             = 2.5e-7;
 
 // --- vertex output ---
 struct VSOut {
@@ -99,36 +100,34 @@ fn Sobel(uv: vec2<f32>) -> f32 {
     return length(vec2<f32>(gx, gy));
 }
 
-// --- Depth-based edge detection (uses texel fetch / textureLoad) ---
+// --- Depth-based edge detection ---
+// Raw depth is affine in screen space across any flat surface, so a pixel is a depth edge only where it leaves the plane
+// through its two opposite neighbours; a floor or wall seen at a slant is never one, however far away it runs.
 fn DepthEdge(uv: vec2<f32>) -> f32 {
-    // textureDimensions for depth returns vec2<u32>
     let dims_u: vec2<u32> = textureDimensions(myDepthTex);
     let max_coord: vec2<i32> = vec2<i32>(i32(dims_u.x) - 1, i32(dims_u.y) - 1);
+    let coord: vec2<i32> = clamp(vec2<i32>(i32(uv.x * f32(dims_u.x)), i32(uv.y * f32(dims_u.y))), vec2<i32>(0, 0), max_coord);
 
-    // convert uv -> integer texel coords (clamp to valid range)
-    var coord: vec2<i32> = vec2<i32>(i32(uv.x * f32(dims_u.x)), i32(uv.y * f32(dims_u.y)));
-    coord = clamp(coord, vec2<i32>(0, 0), max_coord);
+    let center: f32 = textureLoad(myDepthTex, coord, 0);
+    let centerLinear: f32 = linearizeDepth(center, params.near, params.far);
 
-    // fetch center depth (textureLoad returns f32 for depth textures)
-    let centerRaw: f32 = textureLoad(myDepthTex, coord, 0);
-    let centerLinear: f32 = linearizeDepth(centerRaw, CAMERA_NEAR, CAMERA_FAR);
-
+    var axes = array<vec2<i32>, 4>(vec2<i32>(1, 0), vec2<i32>(0, 1), vec2<i32>(1, 1), vec2<i32>(1, -1));
     var maxDiff: f32 = 0.0;
-    for (var xi: i32 = -1; xi <= 1; xi = xi + 1) {
-        for (var yi: i32 = -1; yi <= 1; yi = yi + 1) {
-            if (xi == 0 && yi == 0) { continue; }
-            var neighborCoord: vec2<i32> = coord + vec2<i32>(xi, yi);
-            neighborCoord = clamp(neighborCoord, vec2<i32>(0, 0), max_coord);
-
-            let neighborRaw: f32 = textureLoad(myDepthTex, neighborCoord, 0);
-            let neighborLinear: f32 = linearizeDepth(neighborRaw, CAMERA_NEAR, CAMERA_FAR);
-
-            let diff: f32 = abs(centerLinear - neighborLinear);
-            maxDiff = max(maxDiff, diff);
+    for (var i: i32 = 0; i < 4; i = i + 1) {
+        let a_coord: vec2<i32> = coord + axes[i];
+        let b_coord: vec2<i32> = coord - axes[i];
+        // a clamped neighbour would equal the centre and turn the slope at the screen's rim into an edge
+        if (any(a_coord < vec2<i32>(0, 0)) || any(a_coord > max_coord) || any(b_coord < vec2<i32>(0, 0)) || any(b_coord > max_coord)) {
+            continue;
         }
+        let predicted: f32 = 0.5 * (textureLoad(myDepthTex, a_coord, 0) + textureLoad(myDepthTex, b_coord, 0));
+        if (abs(predicted - center) <= DEPTH_NOISE) {
+            continue;
+        }
+        let diff: f32 = abs(centerLinear - linearizeDepth(predicted, params.near, params.far));
+        maxDiff = max(maxDiff, diff);
     }
 
-    // threshold + scale
     return step(params.depth_threshold, maxDiff) * clamp(maxDiff * params.depth_edge_scale, 0.0, 1.0);
 }
 
