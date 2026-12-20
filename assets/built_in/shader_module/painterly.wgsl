@@ -308,7 +308,12 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     w = max(w - min(w.x, min(w.y, w.z)), vec3<f32>(0.0));
     w = w / max(w.x + w.y + w.z, 1.0e-6);
 
-    let pixel_albedo = textureSampleLevel(t_palette, s_palette, in.uv0, 0.0).rgb;
+    // alpha cut-outs follow the texture per pixel, as in lit.wgsl, so a card's transparent part never paints
+    let pixel_sample = textureSampleLevel(t_palette, s_palette, in.uv0, 0.0);
+    if (pixel_sample.a < 0.5) {
+        discard;
+    }
+    let pixel_albedo = pixel_sample.rgb;
     let facet = settings.fill.y;
     let smear = settings.fill.z;
     var normal = vec3<f32>(0.0);
@@ -326,7 +331,10 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         if (r.coverage > 0.0) {
             let picked = select(smooth_normal, normalize(r.normal), length(r.normal) > 1.0e-3);
             plane_normal = normalize(mix(smooth_normal, picked, facet * r.coverage));
-            plane_albedo = mix(pixel_albedo, textureSampleLevel(t_palette, s_palette, r.uv, 0.0).rgb, smear * r.coverage);
+            // a centre on a transparent texel (often black) keeps the pixel's own colour
+            let picked_colour = textureSampleLevel(t_palette, s_palette, r.uv, 0.0);
+            let take = select(0.0, smear * r.coverage, picked_colour.a >= 0.5);
+            plane_albedo = mix(pixel_albedo, picked_colour.rgb, take);
         }
         normal += plane_normal * w[axis];
         albedo += plane_albedo * w[axis];
@@ -353,5 +361,5 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 
     let lit = mix(settings.shadow_tint.rgb, settings.light_tint.rgb * hue, level);
     let tint = tint_data.color * in.tint;
-    return vec4<f32>(albedo * tint.rgb * lit, tint.a);
+    return vec4<f32>(albedo * tint.rgb * lit, pixel_sample.a * tint.a);
 }

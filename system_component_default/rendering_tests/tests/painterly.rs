@@ -340,3 +340,32 @@ fn render_scale_draws_fewer_pixels_stretched_to_the_full_frame() {
     assert_eq!(pixel(&half, centre.0, centre.1), [255, 255, 255], "at half scale the quad is still stretched over the centre");
     assert!(is_background(pixel(&half, 2, 2)), "and the corner is still clear");
 }
+
+#[test]
+fn transparent_texels_cut_out_of_a_painterly_material() {
+    if gpu().is_none() {
+        println!("no gpu adapter: the painterly test is skipped");
+        return;
+    }
+    let (mut graphics, mut ledgers) = graphics_and_ledgers();
+    // a card whose texture is clear black on its left half (uv0.x < 0.5) and opaque yellow on its right
+    let corners = [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.5, 0.5, 0.0], [-0.5, 0.5, 0.0]];
+    let vertices = corners
+        .iter()
+        .map(|p| Vertex::new(*p, [0.0, 0.0, -1.0], [1.0; 4], [p[0] + 0.5, 0.5], [p[0] + 0.5, p[1] + 0.5]))
+        .collect();
+    let card = Arc::new(Mesh::new("card".to_string(), vertices, vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], Matrix4x4::default()));
+    let texture = TextureAsset::new_from_buffer(Some("half clear"), 4, 1, &[0, 0, 0, 0, 0, 0, 0, 0, 240, 230, 160, 255, 240, 230, 160, 255]);
+    let mut material = Material::new("cut-out", Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_PAINTERLY), false);
+    material.set_texture_with_label(Some(Arc::new(texture)), "palette");
+    material.finalize();
+    let material = Arc::new(material);
+
+    draw(&mut ledgers, &card, &material, Matrix4x4::new(Vector3::new(0.0, 0.0, 4.0), Quaternion::identity(), Vector3::new(3.0, 3.0, 1.0)));
+    let pixels = render(&mut graphics, &mut ledgers, "painterly_cut_out");
+    let (left, right) = (pixel(&pixels, SIZE.0 / 2 - 30, SIZE.1 / 2), pixel(&pixels, SIZE.0 / 2 + 30, SIZE.1 / 2));
+    // which half lands on the left of the screen depends on the camera's handedness, so only one of them must be clear
+    assert!(is_background(left) != is_background(right), "one half of the card should be cut out: left {left:?}, right {right:?}");
+    let painted = if is_background(left) { right } else { left };
+    assert!(painted[0] > 40, "the opaque half should take its yellow, not the clear texels' black: {painted:?}");
+}
