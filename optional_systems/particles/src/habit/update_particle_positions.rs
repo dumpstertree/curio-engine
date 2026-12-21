@@ -1,3 +1,4 @@
+use crate::live::live_world_matrix::{live_world_matrix, local_matrices};
 use crate::{EffectPosition, ParticleState, SysRecordParticles};
 use curio_core::{Ledger, Nerve, NetworkModes, Quaternion, Vector3};
 use gameplay::{
@@ -8,7 +9,7 @@ use gameplay::{
     traits_internal::world_context_common::ContextCommon,
 };
 use habit::habit;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Moves effects that follow a Form to its world position and rotation, and stops them when it is gone.
 #[habit]
@@ -23,20 +24,28 @@ impl Scope for Instance {
 }
 impl Habit for Instance {
     fn tick(&mut self, ledger: &mut Ledger, world: &mut Context3D, _: &mut Nerve) {
-        let follows_any = ledger
+        let followed: HashSet<FormGuid> = ledger
             .read::<SysRecordParticles>()
             .playbacks
             .iter()
-            .any(|p| matches!(p.effect.position, EffectPosition::Follow(_)));
-        if !follows_any {
+            .filter_map(|p| match p.effect.position {
+                EffectPosition::Follow(form_id) => Some(form_id),
+                _ => None,
+            })
+            .collect();
+        if followed.is_empty() {
             return;
         }
-        let mut forms: HashMap<FormGuid, (Vector3, Quaternion)> = HashMap::new();
-        world.edit::<&Transform3D>(|q| {
-            for (_entity, transform) in q {
-                forms.insert(transform.form().instance_id(), (transform.ws_matrix.extract_position(), transform.ws_matrix.extract_rotation()));
-            }
-        });
+        // this runs before the transform walk, so world matrices come from this tick's local transforms
+        let locals = local_matrices(world);
+        let forms: HashMap<FormGuid, (Vector3, Quaternion)> = locals
+            .iter()
+            .filter(|(form, _)| followed.contains(&form.instance_id()))
+            .map(|(form, local)| {
+                let matrix = live_world_matrix(form, *local, &locals);
+                (form.instance_id(), (matrix.extract_position(), matrix.extract_rotation()))
+            })
+            .collect();
 
         ledger.write::<SysRecordParticles>(|particles| {
             let mut gone = Vec::new();

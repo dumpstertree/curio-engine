@@ -771,6 +771,12 @@ mod habits {
         ext_particles::habit::update_particle_emitters::Instance {}.tick(&mut w.ledger, &mut w.context, &mut w.nerve);
         ext_particles::habit::update_particle_positions::Instance {}.tick(&mut w.ledger, &mut w.context, &mut w.nerve);
     }
+    /// One frame in the game's order: ctor-registered habits run before the transform walk.
+    fn tick_game_order(w: &mut World) {
+        ext_particles::habit::update_particle_emitters::Instance {}.tick(&mut w.ledger, &mut w.context, &mut w.nerve);
+        ext_particles::habit::update_particle_positions::Instance {}.tick(&mut w.ledger, &mut w.context, &mut w.nerve);
+        update_transform3d(&mut w.context);
+    }
     fn emitter_form(w: &mut World, emitter: ParticleEmitter) -> Form {
         w.context
             .spawner("torch")
@@ -983,5 +989,89 @@ mod habits {
         form.destroy();
         tick(&mut w);
         assert_eq!(w.ledger.particles().state(h), ParticleState::Stopping);
+    }
+
+    #[test]
+    fn fixed_emitter_on_a_new_form_starts_at_the_form_before_the_transform_walk() {
+        let mut w = world();
+        let form = emitter_form(
+            &mut w,
+            ParticleEmitter::builder()
+                .effect(1)
+                .follow(false)
+                .play_on_spawn(true)
+                .build(),
+        );
+        tick_game_order(&mut w);
+        tick_game_order(&mut w);
+        let h = handle(&form).unwrap();
+        let record = w.ledger.read::<SysRecordParticles>();
+        let p = record.playback(h).unwrap();
+        assert_eq!(p.effect.position, EffectPosition::At(Vector3::new(2.0, 0.0, 5.0)));
+        assert_eq!(p.position, Some(Vector3::new(2.0, 0.0, 5.0)));
+    }
+
+    #[test]
+    fn fixed_emitter_on_a_child_starts_at_its_world_position_before_the_transform_walk() {
+        let mut w = world();
+        let parent = w.context.spawner("wall").position(10.0, 0.0, 0.0).spawn();
+        let child = w
+            .context
+            .spawner("torch")
+            .position(1.0, 2.0, 0.0)
+            .facet(
+                ParticleEmitter::builder()
+                    .effect(1)
+                    .follow(false)
+                    .play_on_spawn(true)
+                    .build(),
+            )
+            .spawn();
+        child.set_parent(Some(parent.clone()));
+        tick_game_order(&mut w);
+        let h = handle(&child).unwrap();
+        let record = w.ledger.read::<SysRecordParticles>();
+        let position = record.playback(h).unwrap().position.unwrap();
+        assert!((position - Vector3::new(11.0, 2.0, 0.0)).magnitude() < 1e-4, "{position}");
+    }
+
+    #[test]
+    fn follow_emitter_on_a_new_form_starts_at_the_form_before_the_transform_walk() {
+        let mut w = world();
+        let form = emitter_form(
+            &mut w,
+            ParticleEmitter::builder()
+                .effect(1)
+                .play_on_spawn(true)
+                .build(),
+        );
+        tick_game_order(&mut w);
+        let h = handle(&form).unwrap();
+        assert_eq!(
+            w.ledger
+                .read::<SysRecordParticles>()
+                .playback(h)
+                .unwrap()
+                .position,
+            Some(Vector3::new(2.0, 0.0, 5.0))
+        );
+    }
+
+    #[test]
+    fn follow_effect_uses_this_ticks_move_before_the_transform_walk() {
+        let mut w = world();
+        let form = w.context.spawner("mover").position(1.0, 0.0, 0.0).spawn();
+        let h = w.ledger.particles().play(Effect::asset(1).follow(&form));
+        tick_game_order(&mut w);
+        form.edit_facet::<Transform3D>(|t| t.position = Vector3::new(4.0, 0.0, 0.0));
+        tick_game_order(&mut w);
+        assert_eq!(
+            w.ledger
+                .read::<SysRecordParticles>()
+                .playback(h)
+                .unwrap()
+                .position,
+            Some(Vector3::new(4.0, 0.0, 0.0))
+        );
     }
 }

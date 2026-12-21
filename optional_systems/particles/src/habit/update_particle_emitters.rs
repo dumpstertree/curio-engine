@@ -1,3 +1,4 @@
+use crate::live::live_world_matrix::{live_world_matrix, local_matrices};
 use crate::{ParticleEmitter, ParticleEmitterRequest, ParticleState, SysRecordParticles};
 use curio_core::{Ledger, Nerve, NetworkModes, Quaternion, Vector3};
 use gameplay::{
@@ -23,17 +24,28 @@ impl Scope for Instance {
 }
 impl Habit for Instance {
     fn tick(&mut self, ledger: &mut Ledger, world: &mut Context3D, _: &mut Nerve) {
+        // only a fixed emitter that may start this tick bakes its place, so the parent chain is walked only then
+        let mut places_needed = false;
+        world.edit::<&ParticleEmitter>(|q| {
+            places_needed = q
+                .into_iter()
+                .any(|(_entity, e)| !e.is_following() && (e.request.is_some() || !e.started || e.cleared_by_disable));
+        });
+        let locals = if places_needed { local_matrices(world) } else { Default::default() };
         world.edit::<(&Transform3D, &mut ParticleEmitter)>(|q| {
             for (_entity, (transform, emitter)) in q {
                 let form = emitter.form();
                 let enabled = form.enabled_in_hierachy();
-                let place = (transform.ws_matrix.extract_position(), transform.ws_matrix.extract_rotation());
+                let place = || {
+                    let matrix = live_world_matrix(&form, transform.get_matrix(), &locals);
+                    (matrix.extract_position(), matrix.extract_rotation())
+                };
                 ledger.write::<SysRecordParticles>(|particles| update_emitter(particles, emitter, form.instance_id(), place, enabled));
             }
         });
     }
 }
-fn update_emitter(particles: &mut SysRecordParticles, emitter: &mut ParticleEmitter, form_id: FormGuid, (position, rotation): (Vector3, Quaternion), enabled: bool) {
+fn update_emitter(particles: &mut SysRecordParticles, emitter: &mut ParticleEmitter, form_id: FormGuid, place: impl FnOnce() -> (Vector3, Quaternion), enabled: bool) {
     if emitter
         .handle
         .is_some_and(|h| particles.state(h) == ParticleState::Finished)
@@ -60,6 +72,8 @@ fn update_emitter(particles: &mut SysRecordParticles, emitter: &mut ParticleEmit
             if let Some(handle) = emitter.handle.take() {
                 particles.clear(handle);
             }
+            // a following effect is placed by update_particle_positions, so only a fixed one needs its place here
+            let (position, rotation) = if emitter.is_following() { (Vector3::zero(), Quaternion::identity()) } else { place() };
             emitter.handle = emitter
                 .to_effect(form_id, position, rotation)
                 .map(|effect| particles.play(effect));
