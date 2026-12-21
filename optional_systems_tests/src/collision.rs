@@ -293,16 +293,24 @@ mod tests {
     }
 
     #[test]
-    fn collider_under_a_parent_without_transform_is_skipped() {
+    fn collector_passes_through_a_parent_without_transform() {
         stand_up_services();
         let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
         let mut context = Context3D::new(world.clone());
+        let root = context.spawner("root").position(10.0, 0.0, 0.0).spawn();
         let entity = world.borrow_mut().spawn(());
         let plain = FormRef::new("plain", world.clone(), entity);
-        let kid = context.spawner("kid").facet(Collider::default()).spawn();
-        FormRef::set_parent(kid.clone(), Some(plain));
+        let kid = context
+            .spawner("kid")
+            .position(1.0, 2.0, 3.0)
+            .facet(Collider::default())
+            .spawn();
+        FormRef::set_parent(plain.clone(), Some(root));
+        FormRef::set_parent(kid.clone(), Some(plain.clone()));
 
-        assert!(live_world_matrix(&kid).is_none());
-        assert!(collect_live_colliders(&context).is_empty());
+        assert!(live_world_matrix(&plain).is_none());
+        let colliders = collect(&mut context);
+        assert_near(position_of(&colliders, &kid), Vector3::new(11.0, 2.0, 3.0));
+        assert_eq!(collect_live_colliders(&context).len(), 1);
     }
 }

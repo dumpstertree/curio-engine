@@ -28,20 +28,16 @@ pub fn collect_live_colliders(context: &Context3D) -> Vec<ColliderSnapshot> {
 }
 
 /// Composes the world matrix from the current local transforms along the parent chain,
-/// as `update_transform3d` does. None if any ancestor lacks a `Transform3D`.
+/// passing through ancestors without a `Transform3D` as `update_transform3d` does.
+/// None if the form itself has no `Transform3D`.
 pub fn live_world_matrix(form: &Form) -> Option<Matrix4x4> {
-    let mut chain: Vec<Matrix4x4> = Vec::new();
-    let mut current = form.clone();
-    loop {
-        chain.push(current.get_facet::<Transform3D>()?.get_matrix());
-        match current.parent() {
-            Some(parent) => current = parent,
-            None => break,
+    let mut world_matrix = form.get_facet::<Transform3D>()?.get_matrix();
+    let mut current = form.parent();
+    while let Some(ancestor) = current {
+        if let Some(transform) = ancestor.get_facet::<Transform3D>() {
+            world_matrix = Matrix4x4::multiply(&transform.get_matrix(), &world_matrix);
         }
-    }
-    let mut world_matrix = *chain.last()?;
-    for local in chain.iter().rev().skip(1) {
-        world_matrix = Matrix4x4::multiply(&world_matrix, local);
+        current = ancestor.parent();
     }
     Some(world_matrix)
 }
