@@ -8,63 +8,32 @@ use std::sync::Arc;
 use crate::PostProcessResources;
 use crate::gpu_pass_timer::GpuPassTimer;
 use crate::render_feature_post_process::{PostProcessSource, RenderFeaturePostProcess};
-
-// rgba16float keeps the glow from banding at half resolution
-const GLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+use crate::render_feature_post_processes::blur_pyramid::{BlurPyramid, PYRAMID_COMMON_WGSL, PYRAMID_FORMAT};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct BloomUniform {
     threshold: f32,
+    knee: f32,
     intensity: f32,
-    radius: f32,
-    _pad: f32,
-    texel: [f32; 2],
-    _pad2: [f32; 2],
+    scale: f32,
 }
 
 /// Bloom driven by `SysRecordBloom`: skipped while disabled, its settings uploaded whenever they change.
 pub struct RenderFeaturePostProcessBloom {
-    bright_pipeline: wgpu::RenderPipeline,
-    blur_h_pipeline: wgpu::RenderPipeline,
-    blur_v_pipeline: wgpu::RenderPipeline,
+    prefilter_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     uniform_buffer: wgpu::Buffer,
-    glow_a: wgpu::TextureView,
-    glow_b: wgpu::TextureView,
+    pyramid: BlurPyramid,
     // indexed by PostProcessSource: offscreen, view_a, view_b
-    bright_groups: [wgpu::BindGroup; 3],
+    prefilter_groups: [wgpu::BindGroup; 3],
     composite_groups: [wgpu::BindGroup; 3],
-    blur_h_group: wgpu::BindGroup,
-    blur_v_group: wgpu::BindGroup,
-    texel: [f32; 2],
     uploaded: Option<BloomSettings>,
 }
 
 impl RenderFeaturePostProcessBloom {
-    pub fn new(device: Arc<wgpu::Device>, format: wgpu::TextureFormat, post_resources: &PostProcessResources, offscreen_view: &wgpu::TextureView, (width, height): (u32, u32)) -> Box<Self> {
-        let glow_size = ((width / 2).max(1), (height / 2).max(1));
-        let texel = [1.0 / glow_size.0 as f32, 1.0 / glow_size.1 as f32];
-        let glow_view = |label| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: glow_size.0,
-                        height: glow_size.1,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: GLOW_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-                .create_view(&wgpu::TextureViewDescriptor::default())
-        };
-        let glow_a = glow_view("bloom glow A");
-        let glow_b = glow_view("bloom glow B");
+    pub fn new(device: Arc<wgpu::Device>, format: wgpu::TextureFormat, post_resources: &PostProcessResources, offscreen_view: &wgpu::TextureView, size: (u32, u32)) -> Box<Self> {
+        let pyramid = BlurPyramid::new(&device, "bloom pyramid", size);
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("bloom sampler"),
@@ -76,12 +45,12 @@ impl RenderFeaturePostProcessBloom {
         });
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bloom uniform"),
-            contents: bytemuck::bytes_of(&Self::uniform(&BloomSettings::default(), texel)),
+            contents: bytemuck::bytes_of(&Self::uniform(&BloomSettings::default(), 1.0, 1)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bloom shader"),
-            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("../postprocess_bloom.wgsl"))),
+            source: wgpu::ShaderSource::Wgsl(Cow::Owned(format!("{PYRAMID_COMMON_WGSL}\n{}", include_str!("../postprocess_bloom.wgsl")))),
         });
 
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
@@ -152,9 +121,7 @@ impl RenderFeaturePostProcessBloom {
                 cache: None,
             })
         };
-        let bright_pipeline = pipeline("bloom bright", &single_layout, "fs_bright", GLOW_FORMAT);
-        let blur_h_pipeline = pipeline("bloom blur h", &single_layout, "fs_blur_h", GLOW_FORMAT);
-        let blur_v_pipeline = pipeline("bloom blur v", &single_layout, "fs_blur_v", GLOW_FORMAT);
+        let prefilter_pipeline = pipeline("bloom prefilter", &single_layout, "fs_prefilter", PYRAMID_FORMAT);
         let composite_pipeline = pipeline("bloom composite", &composite_layout, "fs_composite", format);
 
         let single_group = |label, source: &wgpu::TextureView| {
@@ -196,42 +163,33 @@ impl RenderFeaturePostProcessBloom {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&glow_a),
+                        resource: wgpu::BindingResource::TextureView(pyramid.first_level()),
                     },
                 ],
             })
         };
         let sources = [offscreen_view, &post_resources.view_a, &post_resources.view_b];
-        let bright_groups = sources.map(|source| single_group("bloom bright group", source));
+        let prefilter_groups = sources.map(|source| single_group("bloom prefilter group", source));
         let composite_groups = sources.map(|source| composite_group("bloom composite group", source));
-        let blur_h_group = single_group("bloom blur h group", &glow_a);
-        let blur_v_group = single_group("bloom blur v group", &glow_b);
 
         Box::new(Self {
-            bright_pipeline,
-            blur_h_pipeline,
-            blur_v_pipeline,
+            prefilter_pipeline,
             composite_pipeline,
             uniform_buffer,
-            glow_a,
-            glow_b,
-            bright_groups,
+            pyramid,
+            prefilter_groups,
             composite_groups,
-            blur_h_group,
-            blur_v_group,
-            texel,
             uploaded: None,
         })
     }
 
-    fn uniform(settings: &BloomSettings, texel: [f32; 2]) -> BloomUniform {
+    // the pyramid sums its levels, so the glow is divided by their count to keep its brightness at any resolution
+    fn uniform(settings: &BloomSettings, scale: f32, level_count: usize) -> BloomUniform {
         BloomUniform {
             threshold: settings.threshold,
-            intensity: settings.intensity,
-            radius: settings.radius,
-            _pad: 0.0,
-            texel,
-            _pad2: [0.0; 2],
+            knee: settings.knee,
+            intensity: settings.intensity / level_count as f32,
+            scale,
         }
     }
 
@@ -265,10 +223,11 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessBloom {
             return false;
         }
         if self.uploaded != Some(record.settings) {
+            let scale = self.pyramid.set_radius(record.settings.radius);
             Services::get()
                 .gpu
                 .queue()
-                .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&Self::uniform(&record.settings, self.texel)));
+                .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&Self::uniform(&record.settings, scale, self.pyramid.level_count())));
             self.uploaded = Some(record.settings);
         }
         true
@@ -282,9 +241,8 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessBloom {
         };
         // the feature is timed as a whole, from its first pass to its last
         let (first, last) = GpuPassTimer::split(timestamp_writes);
-        Self::pass(encoder, "bloom bright pass", &self.glow_a, &self.bright_pipeline, &self.bright_groups[index], first);
-        Self::pass(encoder, "bloom blur h pass", &self.glow_b, &self.blur_h_pipeline, &self.blur_h_group, None);
-        Self::pass(encoder, "bloom blur v pass", &self.glow_a, &self.blur_v_pipeline, &self.blur_v_group, None);
+        Self::pass(encoder, "bloom prefilter pass", self.pyramid.first_level(), &self.prefilter_pipeline, &self.prefilter_groups[index], first);
+        self.pyramid.blur(encoder);
         Self::pass(encoder, "bloom composite pass", output_view, &self.composite_pipeline, &self.composite_groups[index], last);
     }
 }
