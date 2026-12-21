@@ -1,4 +1,4 @@
-use egui_wgpu::wgpu::{Device, Queue, Texture};
+use egui_wgpu::wgpu::{Device, Queue, Texture, TextureFormat};
 
 /// Access to the GPU and GPU params on the host system
 #[repr(C)]
@@ -10,6 +10,8 @@ pub struct Gpu {
     pub capture_height: u32,
 }
 impl Gpu {
+    /// The 3D pass and the post-process chain up to tone mapping hold linear light here, so values above 1.0 survive until tone mapping.
+    pub const SCENE_COLOR_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
     pub fn device(&self) -> &Device {
         unsafe { &*(self.device as *const Device) }
     }

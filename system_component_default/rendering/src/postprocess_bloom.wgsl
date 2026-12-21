@@ -39,9 +39,11 @@ fn vs_fullscreen(@builtin(vertex_index) i: u32) -> VSOut {
 fn fs_bright(in: VSOut) -> @location(0) vec4<f32> {
     let color = textureSample(source_tex, bloom_sampler, in.uv).rgb;
     let luma = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
-    // the frame is 8-bit, so the glow ramps from the threshold to full at white, keeping the hue
-    let keep = clamp((luma - params.threshold) / max(1.0 - params.threshold, 0.0001), 0.0, 1.0);
-    return vec4<f32>(color * keep, 1.0);
+    // the light above the threshold glows, with a quadratic knee half the threshold wide so the glow fades in; keeps the hue
+    let knee = max(params.threshold * 0.5, 0.0001);
+    let soft = clamp(luma - params.threshold + knee, 0.0, 2.0 * knee);
+    let above = max(soft * soft / (4.0 * knee), luma - params.threshold);
+    return vec4<f32>(color * (above / max(luma, 0.0001)), 1.0);
 }
 
 fn tap(uv: vec2<f32>, offset: vec2<f32>, weight: f32) -> vec3<f32> {

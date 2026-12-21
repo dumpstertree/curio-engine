@@ -2,16 +2,18 @@ use egui_wgpu::wgpu;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use crate::PostProcessResources;
 use crate::render_feature_post_process::{PostProcessSource, RenderFeaturePostProcess};
 
-/// Copies the 3D frame to the output as it is; the helper runs it only when no other effect is on, so the frame still reaches the screen.
+/// Copies the scene frame to a display target as it is, clamping it to 0..1; the helper runs it where tone mapping is off.
 pub struct RenderFeaturePostProcessCopy {
     pipeline: wgpu::RenderPipeline,
-    group: wgpu::BindGroup,
+    // indexed by PostProcessSource: offscreen, view_a, view_b
+    groups: [wgpu::BindGroup; 3],
 }
 
 impl RenderFeaturePostProcessCopy {
-    pub fn new(device: Arc<wgpu::Device>, format: wgpu::TextureFormat, offscreen_view: &wgpu::TextureView) -> Box<Self> {
+    pub fn new(device: Arc<wgpu::Device>, format: wgpu::TextureFormat, post_resources: &PostProcessResources, offscreen_view: &wgpu::TextureView) -> Box<Self> {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("copy sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -73,22 +75,25 @@ impl RenderFeaturePostProcessCopy {
             multiview: None,
             cache: None,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("copy group"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(offscreen_view),
-                },
-            ],
-        });
+        let group = |source: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("copy group"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(source),
+                    },
+                ],
+            })
+        };
+        let groups = [offscreen_view, &post_resources.view_a, &post_resources.view_b].map(group);
 
-        Box::new(Self { pipeline, group })
+        Box::new(Self { pipeline, groups })
     }
 }
 
@@ -96,7 +101,12 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessCopy {
     fn name(&self) -> &'static str {
         "copy"
     }
-    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, _source: PostProcessSource, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
+    fn render(&mut self, encoder: &mut wgpu::CommandEncoder, _input_view: &wgpu::TextureView, output_view: &wgpu::TextureView, source: PostProcessSource, timestamp_writes: Option<wgpu::RenderPassTimestampWrites>) {
+        let index = match source {
+            PostProcessSource::Offscreen => 0,
+            PostProcessSource::ViewA => 1,
+            PostProcessSource::ViewB => 2,
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("copy pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -109,7 +119,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessCopy {
             occlusion_query_set: None,
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(0, &self.groups[index], &[]);
         pass.draw(0..3, 0..1);
     }
 }

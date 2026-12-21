@@ -1,6 +1,6 @@
 use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D, render_feature_3ds::mesh_batch::MeshBatch};
 use curio_core::{Ledger, Matrix4x4, Services, TextureAsset, Vector3};
-use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, TextureFormat, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
+use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
 use ext_rendering::{DrawCall, MaterialShader, SysRecordRendering, data::mesh::Vertex};
 use lighting::{LightSystem, MAX_LIGHTS, SysRecordLights, SysRecordSun, visible_lights};
 use std::{collections::HashMap, sync::Arc};
@@ -293,7 +293,7 @@ impl RenderFeatureDrawMesh {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 targets: &[Some(ColorTargetState {
-                    format: TextureFormat::Rgba8UnormSrgb,
+                    format: curio_core::Gpu::SCENE_COLOR_FORMAT,
                     blend: Some(BlendState::REPLACE),
                     write_mask: egui_wgpu::wgpu::ColorWrites::ALL,
                 })],

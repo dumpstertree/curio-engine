@@ -316,7 +316,7 @@ impl SystemComponentDefaultGraphics {
             mip_level_count: 1,
             sample_count: 1,
             dimension: egui_wgpu::wgpu::TextureDimension::D2,
-            format: egui_wgpu::wgpu::TextureFormat::Rgba8UnormSrgb,
+            format: curio_core::Gpu::SCENE_COLOR_FORMAT,
             usage: egui_wgpu::wgpu::TextureUsages::RENDER_ATTACHMENT | egui_wgpu::wgpu::TextureUsages::TEXTURE_BINDING | egui_wgpu::wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });

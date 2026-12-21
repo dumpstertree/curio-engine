@@ -1,7 +1,7 @@
 use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D, render_feature_3ds::particle_gpu_instance::ParticleGpuInstance};
 use camera::SysRecordCamera;
 use curio_core::{Assets, Ledger, Services, TextureAsset};
-use egui_wgpu::wgpu::{self, BindGroup, BindGroupLayout, BlendComponent, BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages, ColorTargetState, CompareFunction, DepthStencilState, Device, FragmentState, RenderPass, RenderPipeline, TextureFormat};
+use egui_wgpu::wgpu::{self, BindGroup, BindGroupLayout, BlendComponent, BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages, ColorTargetState, CompareFunction, DepthStencilState, Device, FragmentState, RenderPass, RenderPipeline};
 use ext_particles::{ParticleBlend, SysRecordParticleDraws};
 use std::{borrow::Cow, collections::HashMap};
 
@@ -86,7 +86,7 @@ impl RenderFeatureDrawParticles {
                     module: &shader,
                     entry_point: Some("fs_main"),
                     targets: &[Some(ColorTargetState {
-                        format: TextureFormat::Rgba8UnormSrgb,
+                        format: curio_core::Gpu::SCENE_COLOR_FORMAT,
                         blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
