@@ -5,6 +5,7 @@ mod gpu_pass_readback;
 mod gpu_pass_timer;
 mod render_feature_2d;
 mod shadow_camera;
+mod shadow_map;
 mod shadow_system;
 mod render_feature_2ds {
     pub mod render_feature_draw_ui;
@@ -35,11 +36,9 @@ use crate::render_feature_post_process::{PostProcessResources, RenderFeaturePost
 use crate::shadow_system::ShadowSystem;
 use curio_core::{Nerve, Services};
 // use curio_core::built_in::record::sys_record_rendering::SysRecordRendering;
-use curio_core::{Formation, GraphicsMapping, Matrix4x4};
+use curio_core::{Formation, GraphicsMapping};
 use curio_core::{GpuProfile, Ledger, PluginCommon, TextureAsset};
 use egui_wgpu::wgpu::{Texture, TextureView};
-use ext_rendering::SysRecordRendering;
-use lighting::SysRecordSun;
 use ui_overlay::{SysRecordUi, UiOverlayPass};
 use winit::event::WindowEvent;
 
@@ -76,25 +75,8 @@ impl PluginCommon for SystemComponentDefaultGraphics {
         self.gpu_pass_timer
             .begin_frame(Services::get().gpu.device());
 
-        // shadows
         self.shadow_system
-            .ensure_screens(ledger.len(), Matrix4x4::default());
-
-        for i in 0..ledger.len() {
-            let state_sun = ledger[i].read::<SysRecordSun>();
-            if state_sun.cast_shadows {
-                self.shadow_system
-                    .update_for_screen(i, &state_sun.direction);
-                let timestamp_writes = self.gpu_pass_timer.pass(&format!("shadow seat {}", i));
-                let (drawn, culled) = self
-                    .shadow_system
-                    .render_for_screen(&mut encoder, i, &ledger[i].read::<SysRecordRendering>().draw_calls, timestamp_writes);
-                ledger[i].write::<SysRecordRendering>(|x| {
-                    x.shadow_drawn_instances = drawn;
-                    x.shadow_culled_instances = culled;
-                });
-            }
-        }
+            .draw_seats(&mut encoder, ledger, &self.graphics_mappings, self.target_size, &mut self.gpu_pass_timer);
 
         let timestamp_writes = self.gpu_pass_timer.pass("3d");
         self.render_feature_3d_helper
@@ -256,7 +238,7 @@ impl SystemComponentDefaultGraphics {
             is_dirty: true,
             graphics_mappings: Vec::new(),
             gpu_pass_timer,
-            shadow_system: ShadowSystem::new(Matrix4x4::default(), 1),
+            shadow_system: ShadowSystem::new(),
             // render_feature_2d_helper: RenderFeature2DHelper::new(),
             render_feature_3d_helper: RenderFeature3DHelper::new(),
             render_feature_pp_helper: RenderFeaturePostProcessHelper::new(&offscreen_view, &scene_depth.view, target_size),

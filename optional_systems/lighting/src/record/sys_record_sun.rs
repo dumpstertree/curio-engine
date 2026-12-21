@@ -7,6 +7,8 @@ pub struct SysRecordSun {
     pub cast_shadows: bool,
     pub direction: Vector3,
     pub color: Color,
+    /// How far from the camera the sun's shadows reach; 0 uses the renderer's default.
+    pub shadow_distance: f32,
 }
 impl SysRecordSun {
     pub fn get_draw_call(&self) -> DrawCallLight {
@@ -27,6 +29,7 @@ impl RecordOverride for SysRecordSun {
             FieldState::new("cast_shadows", self.cast_shadows), //
             FieldState::new("direction", self.direction),
             FieldState::new("color", self.color),
+            FieldState::new("shadow_distance", self.shadow_distance),
         ]
     }
 }

@@ -99,17 +99,22 @@ fn each_pass_gets_its_gpu_time() {
         Seat::new(GraphicsMapping::new(Vector2::new(0.5, 0.0), Vector2::one()), Vec::new(), NetworkModes::LocalHost),
     ]);
     graphics.set_formation(&mut ledgers, &formation);
-    for ledger in ledgers.iter_mut() {
-        ledger.write::<SysRecordSun>(|sun| {
-            sun.cast_shadows = true;
-            sun.direction = Vector3::new(0.3, -1.0, 0.2);
-        });
-    }
+    // each seat's sun differs and turns every frame, so neither seat shares or reuses a shadow map and both are drawn each frame
+    let turn_suns = |ledgers: &mut Vec<Ledger>, frame: usize| {
+        for (seat, ledger) in ledgers.iter_mut().enumerate() {
+            ledger.write::<SysRecordSun>(|sun| {
+                sun.cast_shadows = true;
+                sun.direction = Vector3::new(0.3 + seat as f32 * 0.2 + frame as f32 * 0.01, -1.0, 0.2);
+            });
+        }
+    };
 
     // frames submitted back to back without waiting: more than the timer can have in flight, so some go untimed instead of stalling
-    for _ in 0..12 {
+    for frame in 0..12 {
+        turn_suns(&mut ledgers, frame);
         render(&mut graphics, &mut ledgers, device, queue, false).expect("a timed frame failed validation");
     }
+    turn_suns(&mut ledgers, 12);
     render(&mut graphics, &mut ledgers, device, queue, true).expect("a timed frame failed validation");
 
     let gpu = graphics

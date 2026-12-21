@@ -22,6 +22,7 @@ ext_particles = { workspace = true }
 
 egui = "0.31.1"
 egui-winit = "0.31.1"
+cgmath = "0.18"
 bytemuck = { version = "1.16", features = ["derive"] }
 egui-wgpu = { version = "0.31.1", features = ["winit"] }
 winit = { version = "0.30", features = ["android-native-activity"] }
