@@ -1,11 +1,14 @@
 #[cfg(test)]
 mod tests {
+    use curio_core::{Composition, CompositionFacet, Vector3};
+    use gameplay::built_in::facet::transform::transform3d::Transform3D;
     use gameplay::context_3d::Context3D;
     use gameplay::form::Form;
     use gameplay::form_ref::FormRef;
     use hecs::World;
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     fn make_form(name: &str, world: &Rc<RefCell<World>>) -> Form {
         let entity = world.borrow_mut().spawn(());
@@ -72,5 +75,64 @@ mod tests {
 
         assert!(form.enabled());
         assert!(form.children().is_empty());
+    }
+
+    fn transformed_composition() -> Arc<Composition> {
+        gameplay::static_fns::register_built_in_facets::register_built_in_component();
+        let transform = || CompositionFacet {
+            r#type: "Transform3D".to_owned(),
+            fields: vec!["position:(5,6,7)".to_owned(), "scale:(2,2,2)".to_owned()],
+        };
+        let child = Composition {
+            enabled: true,
+            base: String::new(),
+            name: "child".to_owned(),
+            components: vec![transform()],
+            children: Vec::new(),
+        };
+        Arc::new(Composition {
+            enabled: true,
+            base: String::new(),
+            name: "root".to_owned(),
+            components: vec![transform()],
+            children: vec![child],
+        })
+    }
+
+    fn position_and_scale(form: &Form) -> (Vector3, Vector3) {
+        let transform = form.get_facet::<Transform3D>().unwrap();
+        (transform.position, transform.scale)
+    }
+
+    #[test]
+    fn spawner_keeps_the_composition_root_transform() {
+        let mut ctx = Context3D::new(Rc::new(RefCell::new(World::new())));
+        let root = ctx
+            .spawner("root")
+            .composition(Some(transformed_composition()))
+            .spawn();
+
+        assert_eq!(position_and_scale(&root), (Vector3::new(5.0, 6.0, 7.0), Vector3::new(2.0, 2.0, 2.0)));
+        assert_eq!(position_and_scale(&root.children()[0]), (Vector3::new(5.0, 6.0, 7.0), Vector3::new(2.0, 2.0, 2.0)));
+    }
+
+    #[test]
+    fn spawner_overrides_only_the_set_parts_of_a_composition_root_transform() {
+        let mut ctx = Context3D::new(Rc::new(RefCell::new(World::new())));
+        let root = ctx
+            .spawner("root")
+            .composition(Some(transformed_composition()))
+            .position(1, 2, 3)
+            .spawn();
+
+        assert_eq!(position_and_scale(&root), (Vector3::new(1.0, 2.0, 3.0), Vector3::new(2.0, 2.0, 2.0)));
+    }
+
+    #[test]
+    fn spawner_without_composition_defaults_to_origin_and_unit_scale() {
+        let mut ctx = Context3D::new(Rc::new(RefCell::new(World::new())));
+        let form = ctx.spawner("plain").spawn();
+
+        assert_eq!(position_and_scale(&form), (Vector3::zero(), Vector3::one()));
     }
 }

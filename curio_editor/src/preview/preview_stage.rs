@@ -5,7 +5,6 @@ use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
     form::Form,
-    static_data::global_components::get_global_ecs_instances,
     traits::{habit::Habit, scope::Scope},
     traits_internal::world_context_common::ContextCommon,
 };
@@ -183,22 +182,11 @@ impl PreviewStage {
                 return;
             }
         };
-        let root_transform: Option<Vec<String>> = composition
-            .components
-            .iter()
-            .find(|c| c.r#type == "Transform3D")
-            .map(|c| c.fields.clone());
         let name = composition.name.clone();
         let root = world
             .spawner(&name)
             .composition(Some(Arc::new(composition)))
             .spawn();
-
-        // FormBuilder3D::spawn resets the root's transform to the builder's; put the authored one back
-        if let (Some(fields), Some(apply)) = (root_transform, get_global_ecs_instances("Transform3D")) {
-            let mut form = root.clone();
-            apply(&mut form, &fields);
-        }
 
         collect_paths(&root, Vec::new(), &mut self.paths);
 
