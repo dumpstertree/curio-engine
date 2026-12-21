@@ -75,6 +75,7 @@ mod tests {
         assert_eq!(record.settings, BloomSettings::default());
         assert!(record.settings.intensity > 0.0 && record.settings.radius > 0.0);
         assert!(record.settings.threshold > 0.0);
+        assert!(record.settings.knee > 0.0 && record.settings.knee <= 1.0);
     }
 
     #[test]
@@ -86,6 +87,7 @@ mod tests {
         assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
         assert_eq!(state(&fields, "intensity").as_f64(), Some(2.5));
         assert!(state(&fields, "threshold").is_number());
+        assert!(state(&fields, "knee").is_number());
         assert!(state(&fields, "radius").is_number());
     }
 
@@ -94,10 +96,19 @@ mod tests {
         let mut record = SysRecordBloom::default();
         record.set_state("enabled", "true");
         record.set_state("threshold", "0.5");
+        record.set_state("knee", "0.25");
         record.set_state("intensity", "3");
-        record.set_state("radius", "2.25");
+        record.set_state("radius", "4.5");
         assert!(record.enabled);
-        assert_eq!(record.settings, BloomSettings { threshold: 0.5, intensity: 3.0, radius: 2.25 });
+        assert_eq!(
+            record.settings,
+            BloomSettings {
+                threshold: 0.5,
+                knee: 0.25,
+                intensity: 3.0,
+                radius: 4.5
+            }
+        );
 
         record.set_state("intensity", "lots");
         record.set_state("enabled", "yes");

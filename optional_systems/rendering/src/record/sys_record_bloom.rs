@@ -14,6 +14,7 @@ impl RecordOverride for SysRecordBloom {
         match field {
             "enabled" => self.enabled = value.parse().unwrap_or(self.enabled),
             "threshold" => settings.threshold = value.parse().unwrap_or(settings.threshold),
+            "knee" => settings.knee = value.parse().unwrap_or(settings.knee),
             "intensity" => settings.intensity = value.parse().unwrap_or(settings.intensity),
             "radius" => settings.radius = value.parse().unwrap_or(settings.radius),
             _ => {}
@@ -23,6 +24,7 @@ impl RecordOverride for SysRecordBloom {
         vec![
             FieldState::new("enabled", self.enabled),
             FieldState::new("threshold", self.settings.threshold),
+            FieldState::new("knee", self.settings.knee),
             FieldState::new("intensity", self.settings.intensity),
             FieldState::new("radius", self.settings.radius),
         ]
