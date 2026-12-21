@@ -1,18 +1,21 @@
 use curio_core::{Gpu, Ledger, Services};
 use std::sync::Arc;
 
-use egui_wgpu::wgpu::{Device, Extent3d, RenderPassTimestampWrites, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
+use egui_wgpu::wgpu::{BindGroupLayout, Device, Extent3d, RenderPassTimestampWrites, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
 
 use crate::gpu_pass_timer::GpuPassTimer;
+use crate::post_process_seats::PostProcessSeats;
 use crate::render_feature_post_processes::{
     render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_anti_aliasing::RenderFeaturePostProcessAntiAliasing, render_feature_post_process_bloom::RenderFeaturePostProcessBloom,
     render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_copy::RenderFeaturePostProcessCopy, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_fog_scattering::RenderFeaturePostProcessFogScattering,
-    render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
+    render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline, render_feature_post_process_sun_shafts::RenderFeaturePostProcessSunShafts,
 };
 
 pub trait RenderFeaturePostProcess {
     /// Shown in the GPU profile as `post <name>`.
     fn name(&self) -> &'static str;
+    /// Called before `prepare` with every seat, for features that draw per seat.
+    fn prepare_seats(&mut self, _seats: &PostProcessSeats) {}
     /// Reads this frame's settings from the first seat's ledger; false skips the feature this frame.
     fn prepare(&mut self, _ledger: Option<&Ledger>) -> bool {
         true
@@ -46,7 +49,7 @@ pub struct RenderFeaturePostProcessHelper {
 }
 
 impl RenderFeaturePostProcessHelper {
-    pub fn new(offscreen_view: &TextureView, scene_depth_view: &TextureView, (width, height): (u32, u32)) -> RenderFeaturePostProcessHelper {
+    pub fn new(offscreen_view: &TextureView, scene_depth_view: &TextureView, shadow_layout: &BindGroupLayout, (width, height): (u32, u32)) -> RenderFeaturePostProcessHelper {
         println!("pp");
         let s = Services::get();
         let device = Arc::new(s.gpu.device().clone());
@@ -63,6 +66,8 @@ impl RenderFeaturePostProcessHelper {
             RenderFeaturePostProcessFog::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
             // right after fog, so it blurs the fogged frame, and before bloom, so the glow is not blurred twice
             RenderFeaturePostProcessFogScattering::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view, (width, height)),
+            // after the fog and its scattering, which would otherwise blur or fog the shafts again, and before bloom so bright shafts glow
+            RenderFeaturePostProcessSunShafts::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view, shadow_layout, (width, height)),
             // last, so its glow also spreads over the fog
             RenderFeaturePostProcessBloom::new(device.clone(), scene, &scene_resource, offscreen_view, (width, height)),
         ];
@@ -84,11 +89,15 @@ impl RenderFeaturePostProcessHelper {
         }
     }
 
-    pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, ledger: Option<&Ledger>, timer: &mut GpuPassTimer) {
+    pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, seats: &PostProcessSeats, timer: &mut GpuPassTimer) {
+        let ledger = seats.ledgers.first();
         let scene: Vec<&mut Box<dyn RenderFeaturePostProcess>> = self
             .scene_features
             .iter_mut()
-            .filter_map(|f| if f.prepare(ledger) { Some(f) } else { None })
+            .filter_map(|f| {
+                f.prepare_seats(seats);
+                if f.prepare(ledger) { Some(f) } else { None }
+            })
             .collect();
         let display: Vec<&mut Box<dyn RenderFeaturePostProcess>> = self
             .display_features

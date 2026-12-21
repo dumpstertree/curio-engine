@@ -4,8 +4,8 @@ mod tests {
     use ext_rendering::data::material::ShaderDesc;
     use ext_rendering::MaterialShader;
     use ext_rendering::{
-        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering,
-        SysRecordOutline, SysRecordRendering, SysRecordToneMapping, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
+        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, SunShaftsSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog,
+        SysRecordFogScattering, SysRecordOutline, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -425,6 +425,66 @@ mod tests {
         record.set_state("tint", "misty");
         record.set_state("resolution", "eighth");
         record.set_state("fast_upsample", "sometimes");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings, edited);
+    }
+
+    // ---------- sun shafts record ----------
+
+    #[test]
+    fn sun_shafts_start_off_with_visible_settings() {
+        let record = SysRecordSunShafts::default();
+        assert!(!record.enabled);
+        // turning them on without touching the settings must still draw shafts
+        let s = record.settings;
+        assert_eq!(s, SunShaftsSettings::default());
+        assert!(s.intensity > 0.0 && s.density > 0.0);
+        assert!(s.anisotropy > 0.0 && s.anisotropy < 1.0);
+        assert_eq!(s.tint, Color::white());
+        // 0 follows the sun's shadow distance, so every sample can be shadowed
+        assert_eq!(s.max_distance, 0.0);
+        assert!((16..=32).contains(&s.steps));
+    }
+
+    #[test]
+    fn sun_shafts_state_round_trips_and_ignores_bad_values() {
+        let mut record = SysRecordSunShafts::default();
+        for (field, value) in [("enabled", "true"), ("intensity", "1.5"), ("density", "0.05"), ("anisotropy", "0.7"), ("tint", "#FF0000"), ("max_distance", "45"), ("steps", "32")] {
+            record.set_state(field, value);
+        }
+        assert!(record.enabled);
+        let edited = SunShaftsSettings {
+            intensity: 1.5,
+            density: 0.05,
+            anisotropy: 0.7,
+            tint: Color::red(),
+            max_distance: 45.0,
+            steps: 32,
+        };
+        assert_eq!(record.settings, edited);
+
+        // what get_state writes reads back through set_state
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "tint").as_str(), Some("#FF0000FF"));
+        assert_eq!(state(&fields, "steps").as_u64(), Some(32));
+        let mut copy = SysRecordSunShafts::default();
+        for f in &fields {
+            let value = f
+                .data
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| f.data.to_string());
+            copy.set_state(&f.field_name, &value);
+        }
+        assert!(copy.enabled);
+        assert_eq!(copy.settings, edited);
+
+        record.set_state("density", "thick");
+        record.set_state("tint", "golden");
+        record.set_state("steps", "-3");
         record.set_state("enabled", "yes");
         record.set_state("unknown", "1");
         assert!(record.enabled);

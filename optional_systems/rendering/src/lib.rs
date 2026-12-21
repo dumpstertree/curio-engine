@@ -14,6 +14,7 @@ pub use crate::data::material::Material;
 pub use crate::data::material_shader::MaterialShader;
 pub use crate::data::mesh::Mesh;
 pub use crate::data::outline_settings::OutlineSettings;
+pub use crate::data::sun_shafts_settings::SunShaftsSettings;
 pub use crate::data::tone_mapping_operator::ToneMappingOperator;
 pub use crate::data::tone_mapping_settings::ToneMappingSettings;
 pub use crate::data::world_curvature_settings::WorldCurvatureSettings;
@@ -26,6 +27,7 @@ pub use crate::record::sys_record_fog::SysRecordFog;
 pub use crate::record::sys_record_fog_scattering::SysRecordFogScattering;
 pub use crate::record::sys_record_outline::SysRecordOutline;
 pub use crate::record::sys_record_rendering::SysRecordRendering;
+pub use crate::record::sys_record_sun_shafts::SysRecordSunShafts;
 pub use crate::record::sys_record_tone_mapping::SysRecordToneMapping;
 pub use crate::record::sys_record_world_curvature::SysRecordWorldCurvature;
 
@@ -38,6 +40,7 @@ pub mod record {
     pub mod sys_record_fog_scattering;
     pub mod sys_record_outline;
     pub mod sys_record_rendering;
+    pub mod sys_record_sun_shafts;
     pub mod sys_record_tone_mapping;
     pub mod sys_record_world_curvature;
 }
@@ -54,6 +57,7 @@ pub mod data {
     pub mod material_shader;
     pub mod mesh;
     pub mod outline_settings;
+    pub mod sun_shafts_settings;
     pub mod tone_mapping_operator;
     pub mod tone_mapping_settings;
     pub mod world_curvature_settings;
