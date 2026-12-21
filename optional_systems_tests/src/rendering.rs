@@ -4,8 +4,8 @@ mod tests {
     use ext_rendering::data::material::ShaderDesc;
     use ext_rendering::MaterialShader;
     use ext_rendering::{
-        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordOutline, SysRecordRendering, SysRecordToneMapping,
-        SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
+        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering, SysRecordOutline,
+        SysRecordRendering, SysRecordToneMapping, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -356,6 +356,62 @@ mod tests {
         assert!(record.enabled);
         assert_eq!(record.settings.color, Color::new_01(0.5, 0.25, 1.0, 1.0));
         assert_eq!(record.settings.end, 8.5);
+    }
+
+    // ---------- fog scattering record ----------
+
+    #[test]
+    fn fog_scattering_starts_off_with_visible_settings() {
+        let record = SysRecordFogScattering::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings must still blur the fog
+        let s = record.settings;
+        assert_eq!(s, FogScatteringSettings::default());
+        assert!(s.intensity > 0.0 && s.radius > 0.0 && s.blur_weight > 0.0);
+        assert_eq!(s.tint, Color::white());
+        // no fade of its own: it follows the fog
+        assert!(s.end <= s.start && s.start <= 0.0);
+    }
+
+    #[test]
+    fn fog_scattering_state_round_trips_and_ignores_bad_values() {
+        let mut record = SysRecordFogScattering::default();
+        for (field, value) in [("enabled", "true"), ("intensity", "0.5"), ("radius", "4"), ("blur_weight", "1.5"), ("tint", "#FF0000"), ("start", "20"), ("end", "80")] {
+            record.set_state(field, value);
+        }
+        assert!(record.enabled);
+        let edited = FogScatteringSettings {
+            intensity: 0.5,
+            radius: 4.0,
+            blur_weight: 1.5,
+            tint: Color::red(),
+            start: 20.0,
+            end: 80.0,
+        };
+        assert_eq!(record.settings, edited);
+
+        // what get_state writes reads back through set_state
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "tint").as_str(), Some("#FF0000FF"));
+        let mut copy = SysRecordFogScattering::default();
+        for f in &fields {
+            let value = f
+                .data
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| f.data.to_string());
+            copy.set_state(&f.field_name, &value);
+        }
+        assert!(copy.enabled);
+        assert_eq!(copy.settings, edited);
+
+        record.set_state("blur_weight", "mushy");
+        record.set_state("tint", "misty");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings, edited);
     }
 
     // ---------- outline record ----------

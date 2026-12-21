@@ -13,7 +13,8 @@ const MAX_LEVELS: usize = 8;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct PyramidUniform {
     scale: f32,
-    _pad: [f32; 3],
+    weight: f32,
+    _pad: [f32; 2],
 }
 
 /// A wide, soft blur: the caller renders its input into `first_level` (half the frame), `blur` halves it down a chain of levels and adds them back up into it.
@@ -29,6 +30,7 @@ pub struct BlurPyramid {
     // levels below the first used this frame, and the upsample step
     depth: usize,
     scale: f32,
+    weight: f32,
 }
 
 impl BlurPyramid {
@@ -69,7 +71,7 @@ impl BlurPyramid {
         });
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
-            contents: bytemuck::bytes_of(&PyramidUniform { scale: 1.0, _pad: [0.0; 3] }),
+            contents: bytemuck::bytes_of(&PyramidUniform { scale: 1.0, weight: 1.0, _pad: [0.0; 2] }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -180,6 +182,7 @@ impl BlurPyramid {
             frame_height: height,
             depth: 0,
             scale: 0.0,
+            weight: 1.0,
         }
     }
 
@@ -195,18 +198,37 @@ impl BlurPyramid {
         let (depth, scale) = Self::depth_for(self.frame_height, radius);
         self.depth = depth.min(self.levels.len() - 1);
         if scale != self.scale {
-            Services::get()
-                .gpu
-                .queue()
-                .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&PyramidUniform { scale, _pad: [0.0; 3] }));
             self.scale = scale;
+            self.upload();
         }
         scale
+    }
+
+    /// Sets how much each coarser level counts against the finer one it is added to on the way up (1 by default: all levels alike).
+    pub fn set_weight(&mut self, weight: f32) {
+        let weight = weight.max(0.0);
+        if weight != self.weight {
+            self.weight = weight;
+            self.upload();
+        }
+    }
+
+    fn upload(&self) {
+        let uniform = PyramidUniform { scale: self.scale, weight: self.weight, _pad: [0.0; 2] };
+        Services::get()
+            .gpu
+            .queue()
+            .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
     }
 
     /// Levels the last `blur` summed into `first_level`, itself included: divide by it to keep the input's brightness.
     pub fn level_count(&self) -> usize {
         self.depth + 1
+    }
+
+    /// What the last `blur` summed into `first_level` with its weight, level k counting weight^k: divide by it to keep the input's brightness.
+    pub fn weight_sum(&self) -> f32 {
+        (0..=self.depth).map(|k| self.weight.powi(k as i32)).sum()
     }
 
     /// Half the frame: render the input here before `blur`, and read the result from it after.
