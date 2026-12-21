@@ -164,7 +164,7 @@ impl Form {
     }
     /// Destroy this Form
     pub fn destroy(&self) {
-        self.form_ref.borrow().destroy();
+        FormRef::destroy(self);
     }
 }
 // Hash

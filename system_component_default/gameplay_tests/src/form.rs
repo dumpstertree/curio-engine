@@ -135,4 +135,58 @@ mod tests {
 
         assert_eq!(position_and_scale(&form), (Vector3::zero(), Vector3::one()));
     }
+
+    #[test]
+    fn destroy_detaches_child_from_parent() {
+        let world = Rc::new(RefCell::new(World::new()));
+        let parent = make_form("parent", &world);
+        let keep = make_form("keep", &world);
+        let gone = make_form("gone", &world);
+        FormRef::set_parent(keep.clone(), Some(parent.clone()));
+        FormRef::set_parent(gone.clone(), Some(parent.clone()));
+
+        gone.destroy();
+
+        assert!(parent.children() == vec![keep]);
+        assert!(gone.parent().is_none());
+        assert!(world.borrow().contains(parent.entity()));
+        assert!(!world.borrow().contains(gone.entity()));
+    }
+
+    #[test]
+    fn destroy_despawns_descendants_and_frees_the_hierarchy() {
+        let world = Rc::new(RefCell::new(World::new()));
+        let parent = make_form("parent", &world);
+        let child = make_form("child", &world);
+        let grandchild = make_form("grandchild", &world);
+        FormRef::set_parent(child.clone(), Some(parent.clone()));
+        FormRef::set_parent(grandchild.clone(), Some(child.clone()));
+        let weak_child = Rc::downgrade(&child.form_ref());
+        let grandchild_entity = grandchild.entity();
+        drop(grandchild);
+
+        child.destroy();
+        drop(child);
+
+        assert!(parent.children().is_empty());
+        assert!(!world.borrow().contains(grandchild_entity));
+        assert!(weak_child.upgrade().is_none());
+    }
+
+    #[test]
+    fn set_parent_keeps_sibling_with_same_name() {
+        let world = Rc::new(RefCell::new(World::new()));
+        let old = make_form("old", &world);
+        let new = make_form("new", &world);
+        let a = make_form("twin", &world);
+        let b = make_form("twin", &world);
+        FormRef::set_parent(a.clone(), Some(old.clone()));
+        FormRef::set_parent(b.clone(), Some(old.clone()));
+
+        FormRef::set_parent(a.clone(), Some(new.clone()));
+
+        assert_eq!(old.children().len(), 1);
+        assert!(Rc::ptr_eq(&old.children()[0].form_ref(), &b.form_ref()));
+        assert_eq!(new.children().len(), 1);
+    }
 }
