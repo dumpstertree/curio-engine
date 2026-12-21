@@ -77,9 +77,10 @@ impl FormRef {
             // borrow mut
             let mut borrow = old_parent_ref.borrow_mut();
             // remove this as child
+            // match by pointer: instance ids can collide and would drop a sibling
             borrow
                 .children
-                .retain(|child| child.instance_id() != child_form.instance_id());
+                .retain(|child| !Rc::ptr_eq(&child.form_ref(), &child_form.form_ref()));
         }
         // if we were given a new parent set it
         if let Some(parent_form) = parent_form {
@@ -180,14 +181,28 @@ impl FormRef {
         self.world.borrow().get::<&T>(self.entity).is_ok()
     }
 
-    /// Destroy this form and remove it from the world
-    pub fn destroy(&self) {
-        // destroy self
-        let _ = self.world.borrow_mut().despawn(self.entity);
-
-        // destroy children
-        for child in &self.children {
-            child.destroy();
+    /// Destroy this form and its children, detaching it from its parent so no walk reaches a dead form
+    pub fn destroy(form: &Form) {
+        if let Some(parent) = form.parent() {
+            parent
+                .form_ref()
+                .borrow_mut()
+                .children
+                .retain(|child| !Rc::ptr_eq(&child.form_ref(), &form.form_ref()));
+        }
+        Self::destroy_detached(form);
+    }
+    // clearing the edges also breaks the parent/child Rc cycle so the hierarchy can be freed
+    fn destroy_detached(form: &Form) {
+        let form_ref = form.form_ref();
+        let (children, world, entity) = {
+            let mut borrow = form_ref.borrow_mut();
+            borrow.parent.clear();
+            (std::mem::take(&mut borrow.children), borrow.world.clone(), borrow.entity)
+        };
+        let _ = world.borrow_mut().despawn(entity);
+        for child in &children {
+            Self::destroy_detached(child);
         }
     }
 }

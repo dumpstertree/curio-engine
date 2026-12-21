@@ -80,4 +80,22 @@ mod tests {
         assert_near(ws_position(&a), Vector3::new(0.0, 5.0, 0.0));
         assert_near(ws_position(&b), Vector3::new(0.0, 5.0, 7.0));
     }
+
+    #[test]
+    fn destroyed_child_does_not_break_the_next_walk() {
+        let world = Rc::new(RefCell::new(World::new()));
+        let mut ctx = Context3D::new(world.clone());
+        let root = ctx.spawner("root").position(1.0, 0.0, 0.0).spawn();
+        let gone = ctx.spawner("gone").position(0.0, 1.0, 0.0).spawn();
+        let keep = ctx.spawner("keep").position(0.0, 0.0, 1.0).spawn();
+        FormRef::set_parent(gone.clone(), Some(root.clone()));
+        FormRef::set_parent(keep.clone(), Some(root.clone()));
+        update_transform3d(&mut ctx);
+
+        gone.destroy();
+        update_transform3d(&mut ctx);
+
+        assert_near(ws_position(&keep), Vector3::new(1.0, 0.0, 1.0));
+        assert!(root.children() == vec![keep]);
+    }
 }
