@@ -166,12 +166,14 @@ fn bloom_follows_its_record_from_frame_to_frame() {
 
     let mesh = quad();
     let unlit = white_material("shader_module_unlit");
+    // above the default threshold of 1.0, as a light or emissive is
+    let emissive = Color::new_01(4.0, 4.0, 4.0, 1.0);
     let mut frame = |ledgers: &mut Vec<Ledger>, label: &str| {
         // the habits refill the draw calls every tick; the graphics plugin does not clear them
         ledgers[0].write::<SysRecordRendering>(|x| {
             x.draw_calls.clear();
             x.draw_calls
-                .push(DrawCall::draw_mesh_single(mesh.clone(), unlit.clone(), at(0.0), Color::white(), false));
+                .push(DrawCall::draw_mesh_single(mesh.clone(), unlit.clone(), at(0.0), emissive, false));
         });
         render_and_read(&mut graphics, ledgers, device, queue).unwrap_or_else(|e| panic!("the {label} frame failed validation: {e}"))
     };

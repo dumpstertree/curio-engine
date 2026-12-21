@@ -74,7 +74,7 @@ mod tests {
         // turning it on without touching the settings must still glow
         assert_eq!(record.settings, BloomSettings::default());
         assert!(record.settings.intensity > 0.0 && record.settings.radius > 0.0);
-        assert!(record.settings.threshold > 0.0 && record.settings.threshold < 1.0);
+        assert!(record.settings.threshold > 0.0);
     }
 
     #[test]

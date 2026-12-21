@@ -1,4 +1,4 @@
-use curio_core::{Ledger, Services};
+use curio_core::{Gpu, Ledger, Services};
 use std::sync::Arc;
 
 use egui_wgpu::wgpu::{Device, Extent3d, RenderPassTimestampWrites, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor};
@@ -27,10 +27,21 @@ pub enum PostProcessSource {
     ViewB,
 }
 
+// what the chain hands to the output view: the swapchain, the editor preview and headless capture are all this format
+const DISPLAY_FORMAT: TextureFormat = TextureFormat::Rgba8UnormSrgb;
+
 pub struct RenderFeaturePostProcessHelper {
-    pp_resource: PostProcessResources,
-    features: Vec<Box<dyn RenderFeaturePostProcess>>,
-    // writes the output on frames where every feature is off
+    // ping-pong targets in the scene format, for the effects before tone mapping
+    scene_resource: PostProcessResources,
+    // ping-pong targets in the display format, for the effects after tone mapping
+    display_resource: PostProcessResources,
+    // read and write linear light above 1.0
+    scene_features: Vec<Box<dyn RenderFeaturePostProcess>>,
+    // tone mapping: the step from the scene targets to the display targets
+    tone: Box<RenderFeaturePostProcessColor>,
+    // see the displayable 0..1 frame, as before the scene target was float
+    display_features: Vec<Box<dyn RenderFeaturePostProcess>>,
+    // takes tone mapping's place on frames where it is off, so the frame clamps at 1.0 as before
     copy: Box<RenderFeaturePostProcessCopy>,
 }
 
@@ -40,64 +51,85 @@ impl RenderFeaturePostProcessHelper {
         let s = Services::get();
         let device = Arc::new(s.gpu.device().clone());
 
-        let format = TextureFormat::Rgba8UnormSrgb; // TextureFormat added to GpuHandle
+        let scene = Gpu::SCENE_COLOR_FORMAT;
+        let scene_resource = PostProcessResources::new(device.clone(), width, height, scene);
+        let display_resource = PostProcessResources::new(device.clone(), width, height, DISPLAY_FORMAT);
 
-        let pp_resource = PostProcessResources::new(device.clone(), width, height, format);
-
-        let features: Vec<Box<dyn RenderFeaturePostProcess>> = vec![
+        let scene_features: Vec<Box<dyn RenderFeaturePostProcess>> = vec![
             // first, so the outline and fog draw over the darkened frame rather than being darkened
-            RenderFeaturePostProcessAmbientOcclusion::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view, (width, height)),
-            // RenderFeaturePostProcessKuwahara::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view),
-            RenderFeaturePostProcessOutline::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view),
-            RenderFeaturePostProcessFog::new(device.clone(), format, &pp_resource, scene_depth_view, offscreen_view),
+            RenderFeaturePostProcessAmbientOcclusion::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view, (width, height)),
+            // RenderFeaturePostProcessKuwahara::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
+            RenderFeaturePostProcessOutline::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
+            RenderFeaturePostProcessFog::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
             // last, so its glow also spreads over the fog
-            RenderFeaturePostProcessBloom::new(device.clone(), format, &pp_resource, offscreen_view, (width, height)),
-            // after every effect that adds light, so the grade sees the whole frame
-            RenderFeaturePostProcessColor::new(device.clone(), format, &pp_resource, offscreen_view),
-            // last, so it smooths the edges as they will be shown, after the grade
-            RenderFeaturePostProcessAntiAliasing::new(device.clone(), format, &pp_resource, offscreen_view),
+            RenderFeaturePostProcessBloom::new(device.clone(), scene, &scene_resource, offscreen_view, (width, height)),
         ];
+        // after every effect that adds light, so the grade sees the whole frame
+        let tone = RenderFeaturePostProcessColor::new(device.clone(), DISPLAY_FORMAT, &scene_resource, offscreen_view);
+        let display_features: Vec<Box<dyn RenderFeaturePostProcess>> = vec![
+            // last, so it smooths the edges as they will be shown, after the grade
+            RenderFeaturePostProcessAntiAliasing::new(device.clone(), DISPLAY_FORMAT, &display_resource, offscreen_view),
+        ];
+        let copy = RenderFeaturePostProcessCopy::new(device.clone(), DISPLAY_FORMAT, &scene_resource, offscreen_view);
 
-        let copy = RenderFeaturePostProcessCopy::new(device.clone(), format, offscreen_view);
-
-        RenderFeaturePostProcessHelper { pp_resource, features, copy }
+        RenderFeaturePostProcessHelper {
+            scene_resource,
+            display_resource,
+            scene_features,
+            tone,
+            display_features,
+            copy,
+        }
     }
 
     pub fn draw_post_features(&mut self, encoder: &mut egui_wgpu::wgpu::CommandEncoder, input_view: &TextureView, output_view: &TextureView, ledger: Option<&Ledger>, timer: &mut GpuPassTimer) {
-        let mut src = input_view;
-        let mut ping = &self.pp_resource.view_a;
-        let mut pong = &self.pp_resource.view_b;
-        let mut current_source = PostProcessSource::Offscreen;
-        let mut active: Vec<&mut Box<dyn RenderFeaturePostProcess>> = self
-            .features
+        let scene: Vec<&mut Box<dyn RenderFeaturePostProcess>> = self
+            .scene_features
             .iter_mut()
             .filter_map(|f| if f.prepare(ledger) { Some(f) } else { None })
             .collect();
-        let post_features_len = active.len();
-        if post_features_len == 0 {
-            let timestamp_writes = timer.pass(&format!("post {}", self.copy.name()));
-            self.copy
-                .render(encoder, input_view, output_view, PostProcessSource::Offscreen, timestamp_writes);
-            return;
-        }
+        let display: Vec<&mut Box<dyn RenderFeaturePostProcess>> = self
+            .display_features
+            .iter_mut()
+            .filter_map(|f| if f.prepare(ledger) { Some(f) } else { None })
+            .collect();
+        let tone: &mut dyn RenderFeaturePostProcess = if self.tone.prepare(ledger) { self.tone.as_mut() } else { self.copy.as_mut() };
 
-        for (i, feature) in active.iter_mut().enumerate() {
-            let is_last = i == post_features_len - 1;
-            let target = if is_last { output_view } else { ping };
+        // the scene half never writes the output: the step to display format always follows it
+        let (src, source) = Self::run(scene, encoder, input_view, PostProcessSource::Offscreen, &self.scene_resource, None, timer);
 
+        let target = if display.is_empty() { output_view } else { &self.display_resource.view_a };
+        let timestamp_writes = timer.pass(&format!("post {}", tone.name()));
+        tone.render(encoder, src, target, source, timestamp_writes);
+
+        Self::run(display, encoder, &self.display_resource.view_a, PostProcessSource::ViewA, &self.display_resource, Some(output_view), timer);
+    }
+
+    // renders the features in order through the resource's ping-pong targets, the last one into `output` when given; returns where the frame ended up
+    fn run<'a>(
+        features: Vec<&mut Box<dyn RenderFeaturePostProcess>>,
+        encoder: &mut egui_wgpu::wgpu::CommandEncoder,
+        mut src: &'a TextureView,
+        mut source: PostProcessSource,
+        resource: &'a PostProcessResources,
+        output: Option<&'a TextureView>,
+        timer: &mut GpuPassTimer,
+    ) -> (&'a TextureView, PostProcessSource) {
+        let len = features.len();
+        for (i, feature) in features.into_iter().enumerate() {
+            let (target, next) = match (output, i == len - 1) {
+                (Some(output), true) => (output, source),
+                _ => match source {
+                    PostProcessSource::ViewA => (&resource.view_b, PostProcessSource::ViewB),
+                    _ => (&resource.view_a, PostProcessSource::ViewA),
+                },
+            };
             let timestamp_writes = timer.pass(&format!("post {}", feature.name()));
-            feature.render(encoder, src, target, current_source, timestamp_writes);
-
-            if !is_last {
-                src = target;
-                current_source = match current_source {
-                    PostProcessSource::Offscreen => PostProcessSource::ViewA,
-                    PostProcessSource::ViewA => PostProcessSource::ViewB,
-                    PostProcessSource::ViewB => PostProcessSource::ViewA,
-                };
-                std::mem::swap(&mut ping, &mut pong);
-            }
+            feature.render(encoder, src, target, source, timestamp_writes);
+            src = target;
+            source = next;
         }
+        (src, source)
     }
 }
 
