@@ -1,8 +1,9 @@
 #[cfg(test)]
 mod tests {
-    use collision::{Collider, ColliderShapeDef, ColliderSnapshot, CollisionPair, Contact, SysRecordCollider, SysRecordCollision};
-    use curio_core::{FieldState, Matrix4x4, RecordOverride, Vector3};
-    use gameplay::{form_guid::FormGuid, traits::field_override::FieldOverride};
+    use collision::{collect_live_colliders, live_world_matrix, Collider, ColliderCollector, ColliderShapeDef, ColliderSnapshot, CollisionPair, Contact, SysRecordCollider, SysRecordCollision};
+    use curio_core::{AssetCache, AssetDatabase, AssetPipeline, CurioNetwork, CurioNetworkParticipant, FieldState, Gpu, Ledger, Logger, Matrix4x4, Nerve, NetworkModes, RecordOverride, Services, Severity, Vector3};
+    use gameplay::built_in::facet::transform::transform3d::{update_transform3d, Transform3D};
+    use gameplay::{context_3d::Context3D, form::Form, form_guid::FormGuid, form_ref::FormRef, traits::field_override::FieldOverride, traits::habit::Habit};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -207,5 +208,109 @@ mod tests {
         assert_eq!(state(&fields, "overlaps").as_str(), Some("0"));
         assert_eq!(state(&fields, "started").as_str(), Some("0"));
         assert_eq!(state(&fields, "ended").as_str(), Some("0"));
+    }
+
+    // ---------- collector habit ----------
+
+    // the ledger logs through the Services singleton
+    fn stand_up_services() {
+        static SERVICES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            let null_void: *const () = std::ptr::null();
+            let services: *mut Services = Box::into_raw(Box::new(Services {
+                logger: Box::into_raw(Box::new(Logger::new(Severity::Info))),
+                assets: Box::into_raw(Box::new(AssetPipeline::new(AssetCache::new(10), AssetDatabase::new()))),
+                gpu: Gpu {
+                    device: null_void,
+                    queue: null_void,
+                    capture_texture: null_void,
+                    capture_width: 0,
+                    capture_height: 0,
+                },
+                fixed_delta_time: 0.0,
+            }));
+            Services::set(services);
+            true
+        });
+        assert!(*SERVICES);
+    }
+
+    fn new_context() -> Context3D {
+        stand_up_services();
+        Context3D::new(std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new())))
+    }
+
+    // runs the collector once, without the transform walk, as it runs before it in a game
+    fn collect(context: &mut Context3D) -> Vec<ColliderSnapshot> {
+        let network = CurioNetwork::new(vec![CurioNetworkParticipant::new(0, NetworkModes::LocalHost)], 0);
+        let mut ledger = Ledger::new(network.clone());
+        let mut nerve = Nerve::new(network);
+        ColliderCollector {}.did_tick(&mut ledger, context, &mut nerve);
+        ledger.read::<SysRecordCollider>().colliders.clone()
+    }
+
+    fn position_of(colliders: &[ColliderSnapshot], form: &Form) -> Vector3 {
+        colliders
+            .iter()
+            .find(|c| c.guid == form.instance_id())
+            .expect("collider missing from the record")
+            .matrix
+            .extract_position()
+    }
+
+    fn assert_near(a: Vector3, b: Vector3) {
+        assert!((a - b).magnitude() < 0.0001, "{:?} != {:?}", (a.x, a.y, a.z), (b.x, b.y, b.z));
+    }
+
+    #[test]
+    fn collector_records_a_collider_spawned_this_tick_under_its_parent() {
+        let mut context = new_context();
+        let parent = context.spawner("parent").position(10.0, 0.0, 0.0).spawn();
+        let kid = context
+            .spawner("kid")
+            .position(3.0, 0.0, 0.0)
+            .facet(Collider::default())
+            .spawn();
+        FormRef::set_parent(kid.clone(), Some(parent));
+
+        let colliders = collect(&mut context);
+        assert_eq!(colliders.len(), 1);
+        assert_near(position_of(&colliders, &kid), Vector3::new(13.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn collector_records_this_ticks_move_not_the_cached_world_matrix() {
+        let mut context = new_context();
+        let form = context
+            .spawner("mover")
+            .position(1.0, 0.0, 0.0)
+            .facet(Collider::default())
+            .spawn();
+        update_transform3d(&mut context);
+        form.edit_facet::<Transform3D>(|t| t.position = Vector3::new(4.0, 2.0, 0.0));
+
+        let colliders = collect(&mut context);
+        assert_near(position_of(&colliders, &form), Vector3::new(4.0, 2.0, 0.0));
+    }
+
+    #[test]
+    fn collector_passes_through_a_parent_without_transform() {
+        stand_up_services();
+        let world = std::rc::Rc::new(std::cell::RefCell::new(hecs::World::new()));
+        let mut context = Context3D::new(world.clone());
+        let root = context.spawner("root").position(10.0, 0.0, 0.0).spawn();
+        let entity = world.borrow_mut().spawn(());
+        let plain = FormRef::new("plain", world.clone(), entity);
+        let kid = context
+            .spawner("kid")
+            .position(1.0, 2.0, 3.0)
+            .facet(Collider::default())
+            .spawn();
+        FormRef::set_parent(plain.clone(), Some(root));
+        FormRef::set_parent(kid.clone(), Some(plain.clone()));
+
+        assert!(live_world_matrix(&plain).is_none());
+        let colliders = collect(&mut context);
+        assert_near(position_of(&colliders, &kid), Vector3::new(11.0, 2.0, 3.0));
+        assert_eq!(collect_live_colliders(&context).len(), 1);
     }
 }
