@@ -325,6 +325,13 @@ impl ShadowSystem {
         hasher.finish()
     }
 
+    /// True when the seat sampled a drawn shadow map this frame, false when its sun casts no shadows.
+    pub fn has_map(&self, seat: usize) -> bool {
+        self.seat_maps
+            .get(seat)
+            .is_some_and(|&map| map != NO_SHADOW_MAP)
+    }
+
     /// The bind group the main pass samples a seat's shadow map through: the fully lit map for a seat without one.
     pub fn sampling_bind_group_for(&self, seat: usize) -> Option<&BindGroup> {
         let map = self.seat_maps.get(seat).copied().unwrap_or(NO_SHADOW_MAP);

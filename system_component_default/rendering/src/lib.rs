@@ -3,6 +3,7 @@ mod egui_app_state;
 mod egui_tools;
 mod gpu_pass_readback;
 mod gpu_pass_timer;
+mod post_process_seats;
 mod render_feature_2d;
 mod shadow_camera;
 mod shadow_map;
@@ -30,9 +31,11 @@ mod render_feature_post_processes {
     pub mod render_feature_post_process_fog_scattering;
     pub mod render_feature_post_process_kuwahara;
     pub mod render_feature_post_process_sobel_outline;
+    pub mod render_feature_post_process_sun_shafts;
 }
 // use crate::render_feature_2d::RenderFeature2DHelper;
 use crate::gpu_pass_timer::GpuPassTimer;
+use crate::post_process_seats::PostProcessSeats;
 use crate::render_feature_3d::RenderFeature3DHelper;
 use crate::render_feature_post_process::{PostProcessResources, RenderFeaturePostProcessHelper};
 use crate::shadow_system::ShadowSystem;
@@ -85,8 +88,14 @@ impl PluginCommon for SystemComponentDefaultGraphics {
             .draw_3d_features(&mut self.graphics_mappings, ledger, &mut encoder, &mut self.offscreen_view, &self.scene_depth, self.target_size, &self.shadow_system, timestamp_writes);
 
         // post-process offscreen → swapchain
+        let seats = PostProcessSeats {
+            ledgers: ledger,
+            mappings: &self.graphics_mappings,
+            shadows: &self.shadow_system,
+            size: self.target_size,
+        };
         self.render_feature_pp_helper
-            .draw_post_features(&mut encoder, &self.offscreen_view, &output_view, ledger.first(), &mut self.gpu_pass_timer);
+            .draw_post_features(&mut encoder, &self.offscreen_view, output_view, &seats, &mut self.gpu_pass_timer);
 
         // UI overlay: taffy-resolved boxes over the finished frame
         let timestamp_writes = self.gpu_pass_timer.pass("ui overlay");
@@ -236,14 +245,16 @@ impl SystemComponentDefaultGraphics {
         let scene_depth = Self::generate_depth_texture(target_size);
         let gpu = &Services::get().gpu;
         let gpu_pass_timer = GpuPassTimer::new(gpu.device(), gpu.queue().get_timestamp_period());
+        let shadow_system = ShadowSystem::new();
+        let render_feature_pp_helper = RenderFeaturePostProcessHelper::new(&offscreen_view, &scene_depth.view, &shadow_system.bind_group_layout, target_size);
         let x = Box::new(SystemComponentDefaultGraphics {
             is_dirty: true,
             graphics_mappings: Vec::new(),
             gpu_pass_timer,
-            shadow_system: ShadowSystem::new(),
+            shadow_system,
             // render_feature_2d_helper: RenderFeature2DHelper::new(),
             render_feature_3d_helper: RenderFeature3DHelper::new(),
-            render_feature_pp_helper: RenderFeaturePostProcessHelper::new(&offscreen_view, &scene_depth.view, target_size),
+            render_feature_pp_helper,
             ui_overlay_pass: UiOverlayPass::new(),
             // offscreen_texture,
             offscreen_view,
@@ -297,7 +308,7 @@ impl SystemComponentDefaultGraphics {
         }
         let (_offscreen_texture, offscreen_view) = Self::generate_render_texture(size);
         let scene_depth = Self::generate_depth_texture(size);
-        self.render_feature_pp_helper = RenderFeaturePostProcessHelper::new(&offscreen_view, &scene_depth.view, size);
+        self.render_feature_pp_helper = RenderFeaturePostProcessHelper::new(&offscreen_view, &scene_depth.view, &self.shadow_system.bind_group_layout, size);
         self.offscreen_view = offscreen_view;
         self.scene_depth = scene_depth;
         self.target_size = size;
