@@ -185,9 +185,10 @@ type AddFacetFn = Box<dyn FnOnce(&Form)>;
 pub struct FormBuilder3D {
     pub(crate) comp: Option<Arc<Composition>>,
     pub(crate) name: String,
-    pub(crate) pos: Vector3,
-    pub(crate) rot: Quaternion,
-    pub(crate) scl: Vector3,
+    // None leaves a composition's authored value alone
+    pub(crate) pos: Option<Vector3>,
+    pub(crate) rot: Option<Quaternion>,
+    pub(crate) scl: Option<Vector3>,
     pub(crate) enabled: bool,
     pub(crate) children: Vec<Form>,
     pub(crate) facets: Vec<AddFacetFn>,
@@ -223,7 +224,7 @@ impl FormBuilder3D {
         Y: NumCast,
         Z: NumCast,
     {
-        self.pos = Vector3::new(NumCast::from(x).unwrap(), NumCast::from(y).unwrap(), NumCast::from(z).unwrap());
+        self.pos = Some(Vector3::new(NumCast::from(x).unwrap(), NumCast::from(y).unwrap(), NumCast::from(z).unwrap()));
         self
     }
 
@@ -234,7 +235,7 @@ impl FormBuilder3D {
         Y: NumCast,
         Z: NumCast,
     {
-        self.rot = Quaternion::from_euler(Vector3::new(NumCast::from(x).unwrap(), NumCast::from(y).unwrap(), NumCast::from(z).unwrap()));
+        self.rot = Some(Quaternion::from_euler(Vector3::new(NumCast::from(x).unwrap(), NumCast::from(y).unwrap(), NumCast::from(z).unwrap())));
         self
     }
     /// Sets the local scale of the required Transforms3D.
@@ -244,7 +245,7 @@ impl FormBuilder3D {
         Y: NumCast,
         Z: NumCast,
     {
-        self.scl = Vector3::new(NumCast::from(x).unwrap(), NumCast::from(y).unwrap(), NumCast::from(z).unwrap());
+        self.scl = Some(Vector3::new(NumCast::from(x).unwrap(), NumCast::from(y).unwrap(), NumCast::from(z).unwrap()));
         self
     }
 
@@ -314,18 +315,24 @@ impl FormBuilder3D {
         if !form.has_facet::<Transform3D>() {
             // generate transform
             let mut transform = Transform3D::default();
-            transform.position = self.pos;
-            transform.rotation = self.rot;
-            transform.scale = self.scl;
+            transform.position = self.pos.unwrap_or(Vector3::zero());
+            transform.rotation = self.rot.unwrap_or(Quaternion::identity());
+            transform.scale = self.scl.unwrap_or(Vector3::one());
 
             // add the tranform - must be added like this in order to properly set the owner
             FormRef::add_facet(&form, transform);
         } else {
             // edit the existing transform
             form.edit_facet::<Transform3D>(|transform| {
-                transform.position = self.pos;
-                transform.rotation = self.rot;
-                transform.scale = self.scl;
+                if let Some(pos) = self.pos {
+                    transform.position = pos;
+                }
+                if let Some(rot) = self.rot {
+                    transform.rotation = rot;
+                }
+                if let Some(scl) = self.scl {
+                    transform.scale = scl;
+                }
             });
         }
 

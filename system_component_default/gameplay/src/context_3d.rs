@@ -1,6 +1,5 @@
 use crate::form::FormBuilder3D;
 use crate::traits_internal::world_context_common::ContextCommon;
-use curio_core::{Quaternion, Vector3};
 use hecs::World;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,9 +23,9 @@ impl Context3D {
         FormBuilder3D {
             comp: None,
             name: name.to_owned(),
-            pos: Vector3::zero(),
-            rot: Quaternion::identity(),
-            scl: Vector3::one(),
+            pos: None,
+            rot: None,
+            scl: None,
             enabled: true,
             children: Vec::new(),
             facets: Vec::new(),
