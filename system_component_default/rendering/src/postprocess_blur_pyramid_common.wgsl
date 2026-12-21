@@ -32,7 +32,12 @@ fn pyramid_box(tex: texture_2d<f32>, smp: sampler, uv: vec2<f32>, t: vec2<f32>, 
 
 // 13 taps into a target half the source's size: a centre box and four overlapping corner boxes; unrolled, as lavapipe loses the device on indexed weight arrays
 fn pyramid_downsample(tex: texture_2d<f32>, smp: sampler, uv: vec2<f32>, karis: bool) -> vec3<f32> {
-    let t = 1.0 / vec2<f32>(textureDimensions(tex));
+    return pyramid_downsample_step(tex, smp, uv, karis, 1.0);
+}
+
+// the same 13 taps `step` source texels apart: 2 reaches a target a quarter of the source's size in one pass
+fn pyramid_downsample_step(tex: texture_2d<f32>, smp: sampler, uv: vec2<f32>, karis: bool, step: f32) -> vec3<f32> {
+    let t = step / vec2<f32>(textureDimensions(tex));
     let centre = pyramid_box(tex, smp, uv, t, vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, 1.0), karis) * 0.5;
     let tl = pyramid_box(tex, smp, uv, t, vec2<f32>(-2.0, -2.0), vec2<f32>(0.0, -2.0), vec2<f32>(-2.0, 0.0), vec2<f32>(0.0, 0.0), karis) * 0.125;
     let tr = pyramid_box(tex, smp, uv, t, vec2<f32>(0.0, -2.0), vec2<f32>(2.0, -2.0), vec2<f32>(0.0, 0.0), vec2<f32>(2.0, 0.0), karis) * 0.125;

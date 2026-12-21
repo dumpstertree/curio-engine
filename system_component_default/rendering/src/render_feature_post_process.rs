@@ -6,8 +6,8 @@ use egui_wgpu::wgpu::{Device, Extent3d, RenderPassTimestampWrites, TextureDescri
 use crate::gpu_pass_timer::GpuPassTimer;
 use crate::render_feature_post_processes::{
     render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_anti_aliasing::RenderFeaturePostProcessAntiAliasing, render_feature_post_process_bloom::RenderFeaturePostProcessBloom,
-    render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_copy::RenderFeaturePostProcessCopy, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara,
-    render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
+    render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_copy::RenderFeaturePostProcessCopy, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_fog_scattering::RenderFeaturePostProcessFogScattering,
+    render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
 };
 
 pub trait RenderFeaturePostProcess {
@@ -61,6 +61,8 @@ impl RenderFeaturePostProcessHelper {
             // RenderFeaturePostProcessKuwahara::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
             RenderFeaturePostProcessOutline::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
             RenderFeaturePostProcessFog::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
+            // right after fog, so it blurs the fogged frame, and before bloom, so the glow is not blurred twice
+            RenderFeaturePostProcessFogScattering::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view, (width, height)),
             // last, so its glow also spreads over the fog
             RenderFeaturePostProcessBloom::new(device.clone(), scene, &scene_resource, offscreen_view, (width, height)),
         ];

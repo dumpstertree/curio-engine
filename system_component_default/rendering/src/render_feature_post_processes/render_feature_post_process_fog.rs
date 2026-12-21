@@ -1,4 +1,6 @@
 use bytemuck::{Pod, Zeroable};
+use camera::SysRecordCamera;
+use camera::camera_snapshot::CameraSnapshot;
 use curio_core::{Ledger, Services};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use ext_rendering::{FogSettings, SysRecordFog};
@@ -8,13 +10,17 @@ use std::sync::Arc;
 use crate::PostProcessResources;
 use crate::render_feature_post_process::{PostProcessSource, RenderFeaturePostProcess};
 
+/// Prepended to the fog and fog scattering shaders: `fog_load_depth`, `fog_linear_depth`, `fog_ramp`.
+pub const FOG_COMMON_WGSL: &str = include_str!("../postprocess_fog_common.wgsl");
+
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 struct FogUniform {
     color: [f32; 4],
     start: f32,
     end: f32,
-    _pad: [f32; 2],
+    near: f32,
+    far: f32,
 }
 
 /// Distance fog over the 3D frame (`SysRecordFog`); skipped while it is off.
@@ -39,12 +45,12 @@ impl RenderFeaturePostProcessFog {
         });
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fog uniform"),
-            contents: bytemuck::bytes_of(&Self::uniform(&FogSettings::default())),
+            contents: bytemuck::bytes_of(&Self::uniform(&FogSettings::default(), &CameraSnapshot::default())),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fog shader"),
-            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("../postprocess_fog.wgsl"))),
+            source: wgpu::ShaderSource::Wgsl(Cow::Owned(format!("{FOG_COMMON_WGSL}\n{}", include_str!("../postprocess_fog.wgsl")))),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fog layout"),
@@ -146,13 +152,14 @@ impl RenderFeaturePostProcessFog {
         Box::new(Self { pipeline, uniform_buffer, groups, uploaded: None })
     }
 
-    fn uniform(settings: &FogSettings) -> FogUniform {
+    fn uniform(settings: &FogSettings, camera: &CameraSnapshot) -> FogUniform {
         let c = settings.color;
         FogUniform {
             color: [c.as_r_01(), c.as_g_01(), c.as_b_01(), 1.0],
             start: settings.start,
             end: settings.end,
-            _pad: [0.0; 2],
+            near: camera.znear,
+            far: camera.zfar,
         }
     }
 }
@@ -169,7 +176,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessFog {
         if !record.enabled {
             return false;
         }
-        let uniform = Self::uniform(&record.settings);
+        let uniform = Self::uniform(&record.settings, &ledger.read::<SysRecordCamera>().cameras);
         if self.uploaded != Some(uniform) {
             Services::get()
                 .gpu
