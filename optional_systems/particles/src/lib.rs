@@ -67,6 +67,9 @@ pub mod habit {
     pub mod update_particle_emitters;
     pub mod update_particle_positions;
 }
+pub(crate) mod live {
+    pub(crate) mod live_world_matrix;
+}
 pub(crate) mod record {
     pub(crate) mod sys_record_particle_draws;
     pub(crate) mod sys_record_particle_settings;
