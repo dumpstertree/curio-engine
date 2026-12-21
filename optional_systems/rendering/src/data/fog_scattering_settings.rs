@@ -1,3 +1,4 @@
+use crate::FogScatteringResolution;
 use curio_core::Color;
 use serde::Serialize;
 
@@ -16,6 +17,10 @@ pub struct FogScatteringSettings {
     pub start: f32,
     /// Distance where scattering is full; at or below `start` it is a hard step at `start`, so 0 and 0 follow the fog alone.
     pub end: f32,
+    /// The size the blur starts at; `Quarter` is cheaper, `Half` keeps finer detail in the scattered light.
+    pub resolution: FogScatteringResolution,
+    /// Spreads the blur back over the frame with 4 taps instead of 9: cheaper, and nearly the same.
+    pub fast_upsample: bool,
 }
 impl Default for FogScatteringSettings {
     fn default() -> Self {
@@ -26,6 +31,8 @@ impl Default for FogScatteringSettings {
             tint: Color::white(),
             start: 0.0,
             end: 0.0,
+            resolution: FogScatteringResolution::Quarter,
+            fast_upsample: true,
         }
     }
 }

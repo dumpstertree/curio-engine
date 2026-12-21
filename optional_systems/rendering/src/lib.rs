@@ -7,6 +7,7 @@ pub use crate::data::anti_aliasing_settings::AntiAliasingSettings;
 pub use crate::data::bloom_settings::BloomSettings;
 pub use crate::data::color_grading_settings::ColorGradingSettings;
 pub use crate::data::draw_call::DrawCall;
+pub use crate::data::fog_scattering_resolution::FogScatteringResolution;
 pub use crate::data::fog_scattering_settings::FogScatteringSettings;
 pub use crate::data::fog_settings::FogSettings;
 pub use crate::data::material::Material;
@@ -46,6 +47,7 @@ pub mod data {
     pub mod bloom_settings;
     pub mod color_grading_settings;
     pub mod draw_call;
+    pub mod fog_scattering_resolution;
     pub mod fog_scattering_settings;
     pub mod fog_settings;
     pub mod material;

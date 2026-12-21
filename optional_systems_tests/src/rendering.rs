@@ -4,8 +4,8 @@ mod tests {
     use ext_rendering::data::material::ShaderDesc;
     use ext_rendering::MaterialShader;
     use ext_rendering::{
-        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering, SysRecordOutline,
-        SysRecordRendering, SysRecordToneMapping, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
+        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering,
+        SysRecordOutline, SysRecordRendering, SysRecordToneMapping, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -369,6 +369,9 @@ mod tests {
         assert_eq!(s, FogScatteringSettings::default());
         assert!(s.intensity > 0.0 && s.radius > 0.0 && s.blur_weight > 0.0);
         assert_eq!(s.tint, Color::white());
+        // the cheap choices by default
+        assert_eq!(s.resolution, FogScatteringResolution::Quarter);
+        assert!(s.fast_upsample);
         // no fade of its own: it follows the fog
         assert!(s.end <= s.start && s.start <= 0.0);
     }
@@ -376,7 +379,17 @@ mod tests {
     #[test]
     fn fog_scattering_state_round_trips_and_ignores_bad_values() {
         let mut record = SysRecordFogScattering::default();
-        for (field, value) in [("enabled", "true"), ("intensity", "0.5"), ("radius", "4"), ("blur_weight", "1.5"), ("tint", "#FF0000"), ("start", "20"), ("end", "80")] {
+        for (field, value) in [
+            ("enabled", "true"),
+            ("intensity", "0.5"),
+            ("radius", "4"),
+            ("blur_weight", "1.5"),
+            ("tint", "#FF0000"),
+            ("start", "20"),
+            ("end", "80"),
+            ("resolution", "half"),
+            ("fast_upsample", "false"),
+        ] {
             record.set_state(field, value);
         }
         assert!(record.enabled);
@@ -387,6 +400,8 @@ mod tests {
             tint: Color::red(),
             start: 20.0,
             end: 80.0,
+            resolution: FogScatteringResolution::Half,
+            fast_upsample: false,
         };
         assert_eq!(record.settings, edited);
 
@@ -408,6 +423,8 @@ mod tests {
 
         record.set_state("blur_weight", "mushy");
         record.set_state("tint", "misty");
+        record.set_state("resolution", "eighth");
+        record.set_state("fast_upsample", "sometimes");
         record.set_state("enabled", "yes");
         record.set_state("unknown", "1");
         assert!(record.enabled);

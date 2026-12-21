@@ -8,7 +8,7 @@ use egui_wgpu::wgpu::{
     TexelCopyTextureInfo, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
 };
 use ext_rendering::{
-    DrawCall, Material, Mesh, SysRecordFog, SysRecordFogScattering, SysRecordRendering,
+    DrawCall, FogScatteringResolution, Material, Mesh, SysRecordFog, SysRecordFogScattering, SysRecordRendering,
     data::{material::ShaderDesc, mesh::Vertex},
 };
 use pollster::FutureExt;
@@ -215,12 +215,28 @@ fn fog_scattering_and_the_camera_range() {
         mesh: quad(),
         unlit: white_material("shader_module_unlit"),
     };
-    scatters_light_in_the_distance_only(&mut scene);
-    scene.scatter(false);
+    // every mix of the cost settings must still soften the distance, halo lights and leave the rest alone
+    let mut looks = Vec::new();
+    for resolution in [FogScatteringResolution::Quarter, FogScatteringResolution::Half] {
+        for fast_upsample in [true, false] {
+            scene.ledgers[0].write::<SysRecordFogScattering>(|s| {
+                s.settings.resolution = resolution;
+                s.settings.fast_upsample = fast_upsample;
+            });
+            looks.push(scatters_light_in_the_distance_only(&mut scene));
+            scene.scatter(false);
+        }
+    }
+    for (i, a) in looks.iter().enumerate() {
+        for b in &looks[i + 1..] {
+            assert!(a != b, "two cost settings drew the same frame, so one of them does nothing");
+        }
+    }
     follows_the_camera_far_plane(&mut scene);
 }
 
-fn scatters_light_in_the_distance_only(scene: &mut Scene) {
+// returns the scattered far-square frame, to compare settings
+fn scatters_light_in_the_distance_only(scene: &mut Scene) -> Vec<u8> {
     scene.far_plane(512.0);
     let (width, height) = SIZE;
     let mid = height / 2;
@@ -311,6 +327,7 @@ fn scatters_light_in_the_distance_only(scene: &mut Scene) {
         }
     }
     assert!(sky_scattered != sky_fogged, "the far square against the sky was not blurred");
+    scattered
 }
 
 fn follows_the_camera_far_plane(scene: &mut Scene) {

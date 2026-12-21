@@ -3,7 +3,7 @@ use camera::SysRecordCamera;
 use camera::camera_snapshot::CameraSnapshot;
 use curio_core::{Ledger, Services};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
-use ext_rendering::{FogScatteringSettings, FogSettings, SysRecordFog, SysRecordFogScattering};
+use ext_rendering::{FogScatteringResolution, FogScatteringSettings, FogSettings, SysRecordFog, SysRecordFogScattering};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -26,7 +26,9 @@ struct ScatterUniform {
     intensity: f32,
     scale: f32,
     norm: f32,
-    _pad: [f32; 3],
+    prefilter_step: f32,
+    fast_upsample: u32,
+    _pad: f32,
 }
 
 /// Fog that scatters light (`SysRecordFogScattering`, SSMS style): fogged pixels blend toward a wide blur of the frame, so the distance softens and lights halo; skipped unless fog is on too.
@@ -37,7 +39,9 @@ pub struct RenderFeaturePostProcessFogScattering {
     pyramid: BlurPyramid,
     // indexed by PostProcessSource: offscreen, view_a, view_b
     prefilter_groups: [wgpu::BindGroup; 3],
-    composite_groups: [wgpu::BindGroup; 3],
+    // [first pyramid level][source]: the composite reads the level the blur started at
+    composite_groups: [[wgpu::BindGroup; 3]; 2],
+    first: usize,
     uploaded: Option<ScatterUniform>,
 }
 
@@ -154,7 +158,7 @@ impl RenderFeaturePostProcessFogScattering {
                 entries: &[entry(0, wgpu::BindingResource::Sampler(&sampler)), entry(1, wgpu::BindingResource::TextureView(source)), entry(2, uniform_buffer.as_entire_binding())],
             })
         };
-        let composite_group = |source: &wgpu::TextureView| {
+        let composite_group = |level: usize, source: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("fog scattering composite group"),
                 layout: &composite_layout,
@@ -162,14 +166,14 @@ impl RenderFeaturePostProcessFogScattering {
                     entry(0, wgpu::BindingResource::Sampler(&sampler)),
                     entry(1, wgpu::BindingResource::TextureView(source)),
                     entry(2, uniform_buffer.as_entire_binding()),
-                    entry(3, wgpu::BindingResource::TextureView(pyramid.first_level())),
+                    entry(3, wgpu::BindingResource::TextureView(pyramid.level(level))),
                     entry(4, wgpu::BindingResource::TextureView(depth_view)),
                 ],
             })
         };
         let sources = [offscreen_view, &post_resources.view_a, &post_resources.view_b];
         let prefilter_groups = sources.map(prefilter_group);
-        let composite_groups = sources.map(composite_group);
+        let composite_groups = [0, 1].map(|level| sources.map(|source| composite_group(level, source)));
 
         Box::new(Self {
             prefilter_pipeline,
@@ -178,6 +182,7 @@ impl RenderFeaturePostProcessFogScattering {
             pyramid,
             prefilter_groups,
             composite_groups,
+            first: 0,
             uploaded: None,
         })
     }
@@ -195,7 +200,9 @@ impl RenderFeaturePostProcessFogScattering {
             intensity: settings.intensity.max(0.0),
             scale,
             norm: 1.0 / weight_sum.max(0.0001),
-            _pad: [0.0; 3],
+            prefilter_step: 1.0,
+            fast_upsample: settings.fast_upsample as u32,
+            _pad: 0.0,
         }
     }
 
@@ -231,9 +238,14 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessFogScattering {
         if !record.enabled || !fog.enabled {
             return false;
         }
+        self.first = self.pyramid.set_first(match record.settings.resolution {
+            FogScatteringResolution::Half => 0,
+            FogScatteringResolution::Quarter => 1,
+        });
         let scale = self.pyramid.set_radius(record.settings.radius);
         self.pyramid.set_weight(record.settings.blur_weight);
-        let uniform = Self::uniform(&record.settings, &fog.settings, &ledger.read::<SysRecordCamera>().cameras, scale, self.pyramid.weight_sum());
+        let mut uniform = Self::uniform(&record.settings, &fog.settings, &ledger.read::<SysRecordCamera>().cameras, scale, self.pyramid.weight_sum());
+        uniform.prefilter_step = (1 << self.first) as f32;
         if self.uploaded != Some(uniform) {
             Services::get()
                 .gpu
@@ -254,6 +266,6 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessFogScattering {
         let (first, last) = GpuPassTimer::split(timestamp_writes);
         Self::pass(encoder, "fog scattering prefilter pass", self.pyramid.first_level(), &self.prefilter_pipeline, &self.prefilter_groups[index], first);
         self.pyramid.blur(encoder);
-        Self::pass(encoder, "fog scattering composite pass", output_view, &self.composite_pipeline, &self.composite_groups[index], last);
+        Self::pass(encoder, "fog scattering composite pass", output_view, &self.composite_pipeline, &self.composite_groups[self.first][index], last);
     }
 }
