@@ -8,7 +8,7 @@ use crate::post_process_seats::PostProcessSeats;
 use crate::render_feature_post_processes::{
     render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_anti_aliasing::RenderFeaturePostProcessAntiAliasing, render_feature_post_process_bloom::RenderFeaturePostProcessBloom,
     render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_copy::RenderFeaturePostProcessCopy, render_feature_post_process_fog::RenderFeaturePostProcessFog, render_feature_post_process_fog_scattering::RenderFeaturePostProcessFogScattering,
-    render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline, render_feature_post_process_sun_shafts::RenderFeaturePostProcessSunShafts,
+    render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline, render_feature_post_process_sun_shafts::RenderFeaturePostProcessSunShafts, render_feature_post_process_vignette::RenderFeaturePostProcessVignette,
 };
 
 pub trait RenderFeaturePostProcess {
@@ -74,6 +74,8 @@ impl RenderFeaturePostProcessHelper {
         // after every effect that adds light, so the grade sees the whole frame
         let tone = RenderFeaturePostProcessColor::new(device.clone(), DISPLAY_FORMAT, &scene_resource, offscreen_view);
         let display_features: Vec<Box<dyn RenderFeaturePostProcess>> = vec![
+            // after tone mapping, so its strength does not depend on the exposure
+            RenderFeaturePostProcessVignette::new(device.clone(), DISPLAY_FORMAT, &display_resource, offscreen_view),
             // last, so it smooths the edges as they will be shown, after the grade
             RenderFeaturePostProcessAntiAliasing::new(device.clone(), DISPLAY_FORMAT, &display_resource, offscreen_view),
         ];

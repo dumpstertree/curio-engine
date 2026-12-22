@@ -5,7 +5,7 @@ mod tests {
     use ext_rendering::MaterialShader;
     use ext_rendering::{
         AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, SunShaftsSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog,
-        SysRecordFogScattering, SysRecordOutline, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, WorldCurvatureSettings,
+        SysRecordFogScattering, SysRecordOutline, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, VignetteSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -485,6 +485,61 @@ mod tests {
         record.set_state("density", "thick");
         record.set_state("tint", "golden");
         record.set_state("steps", "-3");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings, edited);
+    }
+
+    // ---------- vignette record ----------
+
+    #[test]
+    fn vignette_starts_off_with_visible_settings() {
+        let record = SysRecordVignette::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings must still darken the corners and leave the middle alone
+        let s = record.settings;
+        assert_eq!(s, VignetteSettings::default());
+        assert!(s.strength > 0.0 && s.strength <= 1.0);
+        assert!(s.radius > 0.0 && s.radius < 1.0);
+        assert!(s.softness > 0.0);
+        assert_eq!(s.color, Color::black());
+    }
+
+    #[test]
+    fn vignette_state_round_trips_and_ignores_bad_values() {
+        let mut record = SysRecordVignette::default();
+        for (field, value) in [("enabled", "true"), ("strength", "0.8"), ("radius", "0.3"), ("softness", "0.25"), ("color", "#FF0000"), ("roundness", "0")] {
+            record.set_state(field, value);
+        }
+        assert!(record.enabled);
+        let edited = VignetteSettings {
+            strength: 0.8,
+            radius: 0.3,
+            softness: 0.25,
+            color: Color::red(),
+            roundness: 0.0,
+        };
+        assert_eq!(record.settings, edited);
+
+        // what get_state writes reads back through set_state
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "color").as_str(), Some("#FF0000FF"));
+        let mut copy = SysRecordVignette::default();
+        for f in &fields {
+            let value = f
+                .data
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| f.data.to_string());
+            copy.set_state(&f.field_name, &value);
+        }
+        assert!(copy.enabled);
+        assert_eq!(copy.settings, edited);
+
+        record.set_state("strength", "dark");
+        record.set_state("color", "dusk");
         record.set_state("enabled", "yes");
         record.set_state("unknown", "1");
         assert!(record.enabled);

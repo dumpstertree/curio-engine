@@ -32,6 +32,7 @@ mod render_feature_post_processes {
     pub mod render_feature_post_process_kuwahara;
     pub mod render_feature_post_process_sobel_outline;
     pub mod render_feature_post_process_sun_shafts;
+    pub mod render_feature_post_process_vignette;
 }
 // use crate::render_feature_2d::RenderFeature2DHelper;
 use crate::gpu_pass_timer::GpuPassTimer;
