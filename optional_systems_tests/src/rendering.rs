@@ -4,8 +4,8 @@ mod tests {
     use ext_rendering::data::material::ShaderDesc;
     use ext_rendering::MaterialShader;
     use ext_rendering::{
-        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, SunShaftsSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading, SysRecordFog,
-        SysRecordFogScattering, SysRecordOutline, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, VignetteSettings, WorldCurvatureSettings,
+        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, RenderSizeSettings, SunShaftsSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading,
+        SysRecordFog, SysRecordFogScattering, SysRecordOutline, SysRecordRenderSize, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, UpscaleFilter, VignetteSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -544,6 +544,69 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings, edited);
+    }
+
+    // ---------- render size record ----------
+
+    #[test]
+    fn render_size_starts_at_full_size() {
+        let record = SysRecordRenderSize::default();
+        assert_eq!(record.settings, RenderSizeSettings::default());
+        assert_eq!(record.settings.scale, 1.0);
+        assert_eq!(record.settings.height, 0);
+        assert_eq!(record.settings.filter, UpscaleFilter::Nearest);
+        for output in [(1280, 720), (1, 1), (333, 77)] {
+            assert_eq!(record.settings.size_for(output), output);
+        }
+    }
+
+    #[test]
+    fn render_size_follows_scale_or_fixed_height() {
+        let scaled = RenderSizeSettings { scale: 0.25, ..Default::default() };
+        assert_eq!(scaled.size_for((1280, 720)), (320, 180));
+        // a fixed height wins over the scale, and the width follows the aspect ratio
+        let fixed = RenderSizeSettings { scale: 0.5, height: 240, ..Default::default() };
+        assert_eq!(fixed.size_for((1280, 720)), (427, 240));
+        assert_eq!(fixed.size_for((1920, 1080)), (427, 240));
+        assert_eq!(RenderSizeSettings { height: 180, ..Default::default() }.size_for((1920, 1080)), (320, 180));
+        // never larger than the output, never empty, and a bad scale draws full size
+        assert_eq!(RenderSizeSettings { height: 4000, ..Default::default() }.size_for((640, 360)), (640, 360));
+        assert_eq!(RenderSizeSettings { scale: 3.0, ..Default::default() }.size_for((640, 360)), (640, 360));
+        assert_eq!(RenderSizeSettings { scale: 0.0, ..Default::default() }.size_for((640, 360)), (1, 1));
+        assert_eq!(RenderSizeSettings { scale: f32::NAN, ..Default::default() }.size_for((640, 360)), (640, 360));
+        assert_eq!(scaled.size_for((0, 0)), (1, 1));
+    }
+
+    #[test]
+    fn render_size_state_round_trips_and_ignores_bad_values() {
+        let mut record = SysRecordRenderSize::default();
+        for (field, value) in [("scale", "0.5"), ("height", "240"), ("filter", "Linear")] {
+            record.set_state(field, value);
+        }
+        let edited = RenderSizeSettings { scale: 0.5, height: 240, filter: UpscaleFilter::Linear };
+        assert_eq!(record.settings, edited);
+
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "height").as_u64(), Some(240));
+        assert_eq!(state(&fields, "filter").as_str(), Some("Linear"));
+        let mut copy = SysRecordRenderSize::default();
+        for f in &fields {
+            let value = f
+                .data
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| f.data.to_string());
+            copy.set_state(&f.field_name, &value);
+        }
+        assert_eq!(copy.settings, edited);
+
+        record.set_state("scale", "tiny");
+        record.set_state("height", "-3");
+        record.set_state("filter", "bicubic");
+        record.set_state("unknown", "1");
+        assert_eq!(record.settings, edited);
+        record.set_state("filter", " nearest ");
+        assert_eq!(record.settings.filter, UpscaleFilter::Nearest);
     }
 
     // ---------- outline record ----------

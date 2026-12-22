@@ -16,3 +16,6 @@ ext_particles = { workspace = true }
 lighting = { workspace = true }
 camera = { workspace = true }
 skybox = { workspace = true }
+# the render size test draws a ui box over the scaled-up frame
+ui_overlay = { workspace = true }
+gameplay = { workspace = true }
