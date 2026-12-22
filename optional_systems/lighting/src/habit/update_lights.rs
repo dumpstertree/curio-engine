@@ -38,6 +38,7 @@ impl Habit for Instance {
                     l.light_type = light.light_type;
                     l.radius = light.radius;
                     l.falloff = light.falloff;
+                    l.cast_shadows = light.cast_shadows;
                     let position = transform.get_world_matrix(world).extract_position();
                     l.position = [position.x, position.y, position.z];
 

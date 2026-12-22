@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 /// One sun shadow map: its light matrix, depth texture and caster instances, and what it was last drawn with.
 pub struct ShadowMap {
-    buffer: Buffer,
+    pub buffer: Buffer,
     _depth_texture: Texture,
-    depth_view: TextureView,
+    pub depth_view: TextureView,
     matrix_bind_group: BindGroup,
     pub sampling_bind_group: BindGroup,
     // caster matrices, reused across draws so a draw allocates nothing once the scene settles

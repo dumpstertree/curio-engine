@@ -3,6 +3,8 @@ mod egui_app_state;
 mod egui_tools;
 mod gpu_pass_readback;
 mod gpu_pass_timer;
+mod point_shadow_atlas;
+mod point_shadow_system;
 mod post_process_seats;
 mod render_feature_2d;
 mod shadow_camera;

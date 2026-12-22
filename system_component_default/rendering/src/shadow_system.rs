@@ -1,4 +1,5 @@
 use crate::gpu_pass_timer::GpuPassTimer;
+use crate::point_shadow_system::PointShadowSystem;
 use crate::render_feature_3d::Viewport;
 use crate::shadow_map::ShadowMap;
 use camera::SysRecordCamera;
@@ -14,8 +15,8 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use egui_wgpu::wgpu::{
-    AddressMode, BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BufferBindingType, CommandEncoder, CompareFunction, DepthBiasState, FilterMode, RenderPipeline, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages, TextureFormat, TextureSampleType,
-    TextureViewDimension,
+    AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BufferBindingType, CommandEncoder, CompareFunction, DepthBiasState, FilterMode, RenderPipeline, Sampler, SamplerBindingType,
+    SamplerDescriptor, ShaderStages, TextureFormat, TextureSampleType, TextureViewDimension,
 };
 
 pub const SHADOW_SIZE: u32 = 2048;
@@ -35,9 +36,15 @@ pub struct ShadowSystem {
     // which map each seat samples, from the last frame
     seat_maps: Vec<usize>,
 
+    point: PointShadowSystem,
+    // each seat's 3D pass bind group (its sun map and point shadow atlas), with the map and atlas generation it was built for
+    lit_bind_groups: Vec<Option<((usize, u64), BindGroup)>>,
+
     // kept layouts so caller can include the sampling layout in main pipeline creation
     pub bind_group_layout: BindGroupLayout,              // sampling layout
     pub light_matrix_bind_group_layout: BindGroupLayout, // matrix layout
+    /// The 3D pass's shadow layout: the sun's sampling bindings, then the point shadow atlas at binding 3.
+    pub lit_bind_group_layout: BindGroupLayout,
 }
 
 impl ShadowSystem {
@@ -59,39 +66,54 @@ impl ShadowSystem {
             }],
         });
 
+        let sun_entries = [
+            // 0 = matrix (also needed for sampling shader)
+            BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::VERTEX | ShaderStages::FRAGMENT,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: NonZeroU64::new(std::mem::size_of::<Matrix4x4>() as u64),
+                },
+                count: None,
+            },
+            // 1 = depth texture (shadow map)
+            BindGroupLayoutEntry {
+                binding: 1,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Texture {
+                    multisampled: false,
+                    view_dimension: TextureViewDimension::D2,
+                    sample_type: TextureSampleType::Depth,
+                },
+                count: None,
+            },
+            // 2 = comparison sampler
+            BindGroupLayoutEntry {
+                binding: 2,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Sampler(SamplerBindingType::Comparison),
+                count: None,
+            },
+        ];
         let sampling_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("shadow.sampling.layout"),
-            entries: &[
-                // 0 = matrix (also needed for sampling shader)
-                BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: ShaderStages::VERTEX | ShaderStages::FRAGMENT,
-                    ty: BindingType::Buffer {
-                        ty: BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: NonZeroU64::new(std::mem::size_of::<Matrix4x4>() as u64),
-                    },
-                    count: None,
-                },
-                // 1 = depth texture (shadow map)
-                BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: ShaderStages::FRAGMENT,
-                    ty: BindingType::Texture {
-                        multisampled: false,
-                        view_dimension: TextureViewDimension::D2,
-                        sample_type: TextureSampleType::Depth,
-                    },
-                    count: None,
-                },
-                // 2 = comparison sampler
-                BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: ShaderStages::FRAGMENT,
-                    ty: BindingType::Sampler(SamplerBindingType::Comparison),
-                    count: None,
-                },
-            ],
+            entries: &sun_entries,
+        });
+        let point_atlas_entry = BindGroupLayoutEntry {
+            binding: 3,
+            visibility: ShaderStages::FRAGMENT,
+            ty: BindingType::Texture {
+                multisampled: false,
+                view_dimension: TextureViewDimension::D2Array,
+                sample_type: TextureSampleType::Depth,
+            },
+            count: None,
+        };
+        let lit_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("shadow.lit.layout"),
+            entries: &[sun_entries[0], sun_entries[1], sun_entries[2], point_atlas_entry],
         });
 
         let shadow_shader = device.create_shader_module(egui_wgpu::wgpu::ShaderModuleDescriptor {
@@ -154,18 +176,20 @@ impl ShadowSystem {
             sampler,
             maps: vec![no_shadow],
             seat_maps: Vec::new(),
+            point: PointShadowSystem::new(),
+            lit_bind_groups: Vec::new(),
             bind_group_layout: sampling_layout,
             light_matrix_bind_group_layout: matrix_layout,
+            lit_bind_group_layout: lit_layout,
         }
     }
 
     /// Fits each seat's shadow map to its camera, then draws only the maps whose light matrix or casters changed.
     /// Each seat's `SysRecordRendering` gets the map it samples and that map's caster counts.
+    /// Then shadows each seat's nearest shadow-casting point lights (`PointShadowSystem`).
     pub fn draw_seats(&mut self, encoder: &mut CommandEncoder, ledger: &mut [Ledger], graphics_mappings: &[GraphicsMapping], (width, height): (u32, u32), timer: &mut GpuPassTimer) {
-        // seats with the same light matrix and casters form one group, drawn once into one map
-        let mut groups: Vec<((Matrix4x4, u64), Vec<usize>)> = Vec::new();
-        for (seat, seat_ledger) in ledger.iter().enumerate() {
-            let viewport = match graphics_mappings.get(seat) {
+        let viewports: Vec<Viewport> = (0..ledger.len())
+            .map(|seat| match graphics_mappings.get(seat) {
                 Some(mapping) => Viewport::new(Vector2::new(width as f32, height as f32), mapping.viewport_min, mapping.viewport_max),
                 None => Viewport {
                     x: 0.0,
@@ -173,7 +197,12 @@ impl ShadowSystem {
                     width: width as f32,
                     height: height as f32,
                 },
-            };
+            })
+            .collect();
+        // seats with the same light matrix and casters form one group, drawn once into one map
+        let mut groups: Vec<((Matrix4x4, u64), Vec<usize>)> = Vec::new();
+        for (seat, seat_ledger) in ledger.iter().enumerate() {
+            let viewport = &viewports[seat];
             let sun = seat_ledger.read::<SysRecordSun>();
             let camera = &seat_ledger.read::<SysRecordCamera>().cameras;
             let Some(light_view_proj) = Self::light_view_proj(&sun, camera, viewport.width, viewport.height) else {
@@ -243,6 +272,44 @@ impl ShadowSystem {
                 x.shadow_culled_instances = culled;
                 x.shadow_batches = batches;
             });
+        }
+
+        for (seat, seat_ledger) in ledger.iter_mut().enumerate() {
+            self.point
+                .draw_seat(encoder, seat, seat_ledger, (viewports[seat].width, viewports[seat].height), timer);
+        }
+        self.lit_bind_groups.resize_with(ledger.len(), || None);
+        let device = Services::get().gpu.device();
+        for seat in 0..ledger.len() {
+            let map = self.seat_maps[seat];
+            let (atlas, generation) = self.point.atlas_view(seat);
+            if self.lit_bind_groups[seat]
+                .as_ref()
+                .is_some_and(|(key, _)| *key == (map, generation))
+            {
+                continue;
+            }
+            let sun = &self.maps[map];
+            let group = device.create_bind_group(&BindGroupDescriptor {
+                label: Some("shadow.lit.bind_group"),
+                layout: &self.lit_bind_group_layout,
+                entries: &[
+                    BindGroupEntry { binding: 0, resource: sun.buffer.as_entire_binding() },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::TextureView(&sun.depth_view),
+                    },
+                    BindGroupEntry {
+                        binding: 2,
+                        resource: BindingResource::Sampler(&self.sampler),
+                    },
+                    BindGroupEntry {
+                        binding: 3,
+                        resource: BindingResource::TextureView(atlas),
+                    },
+                ],
+            });
+            self.lit_bind_groups[seat] = Some(((map, generation), group));
         }
     }
 
@@ -330,6 +397,14 @@ impl ShadowSystem {
         self.seat_maps
             .get(seat)
             .is_some_and(|&map| map != NO_SHADOW_MAP)
+    }
+
+    /// The bind group the 3D pass samples a seat's sun map and point shadows through (`lit_bind_group_layout`).
+    pub fn lit_bind_group_for(&self, seat: usize) -> Option<&BindGroup> {
+        self.lit_bind_groups
+            .get(seat)
+            .and_then(|group| group.as_ref())
+            .map(|(_, group)| group)
     }
 
     /// The bind group the main pass samples a seat's shadow map through: the fully lit map for a seat without one.

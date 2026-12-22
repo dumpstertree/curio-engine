@@ -13,6 +13,8 @@ pub struct Light {
     /// How fast a point light dims with distance (1 = default curve); it always fades to 0 at `radius`.
     pub falloff: f32,
     pub intensity: f32,
+    /// A point light that is blocked by geometry; off by default. Only the nearest few get a shadow (`SysRecordPointShadows`).
+    pub cast_shadows: bool,
 }
 impl Light {
     pub fn builder() -> LightBuilder {
@@ -24,6 +26,7 @@ impl Light {
             radius: 5.0,
             falloff: 1.0,
             intensity: 1.0,
+            cast_shadows: false,
         }
     }
 }
@@ -48,6 +51,7 @@ impl FieldOverride for Light {
                     .unwrap_or(self.falloff)
             }
             "intensity" => self.intensity = value.parse().unwrap_or(self.intensity),
+            "cast_shadows" => self.cast_shadows = value.parse().unwrap_or(self.cast_shadows),
             _ => {}
         }
     }
@@ -59,6 +63,7 @@ impl FieldOverride for Light {
             FieldState::new("radius", self.radius),
             FieldState::new("falloff", self.falloff),
             FieldState::new("intensity", self.intensity),
+            FieldState::new("cast_shadows", self.cast_shadows),
         ]
     }
 }
@@ -84,6 +89,7 @@ pub struct LightBuilder {
     radius: f32,
     falloff: f32,
     intensity: f32,
+    cast_shadows: bool,
 }
 impl LightBuilder {
     pub fn light_type(mut self, light_type: LightType) -> Self {
@@ -110,6 +116,10 @@ impl LightBuilder {
         self.color = color;
         self
     }
+    pub fn cast_shadows(mut self, cast_shadows: bool) -> Self {
+        self.cast_shadows = cast_shadows;
+        self
+    }
     pub fn build(self) -> Light {
         Light {
             light_type: self.light_type,
@@ -118,6 +128,7 @@ impl LightBuilder {
             radius: self.radius,
             falloff: self.falloff,
             intensity: self.intensity,
+            cast_shadows: self.cast_shadows,
             owner: None,
         }
     }

@@ -24,9 +24,21 @@ pub struct DrawCallLight {
     /// How fast a point light dims with distance: 1 is the default curve, higher is a tighter pool, 0 only fades at the radius.
     #[serde(default = "default_falloff")]
     pub falloff: f32,
+    /// A point light that asks for a shadow; the renderer gives one to the nearest few (`SysRecordPointShadows`).
+    #[serde(default)]
+    pub cast_shadows: bool,
+    /// Set by the renderer each frame: the light's layer in the seat's point shadow atlas, or -1 for no shadow.
+    #[serde(default = "default_shadow_layer")]
+    pub shadow_layer: i32,
+    /// Set by the renderer each frame: how strongly the shadow applies (0 to 1), so a light leaving the budget fades out.
+    #[serde(default)]
+    pub shadow_strength: f32,
 }
 fn default_falloff() -> f32 {
     1.0
+}
+fn default_shadow_layer() -> i32 {
+    -1
 }
 impl Default for DrawCallLight {
     fn default() -> Self {
@@ -38,6 +50,9 @@ impl Default for DrawCallLight {
             intensity: 0.0,
             radius: 0.0,
             falloff: default_falloff(),
+            cast_shadows: false,
+            shadow_layer: default_shadow_layer(),
+            shadow_strength: 0.0,
         }
     }
 }
@@ -57,6 +72,9 @@ impl Hash for DrawCallLight {
         self.intensity.hash(state);
         self.radius.hash(state);
         self.falloff.hash(state);
+        self.cast_shadows.hash(state);
+        self.shadow_layer.hash(state);
+        self.shadow_strength.hash(state);
     }
 }
 
@@ -68,7 +86,7 @@ pub struct GpuLight {
     pub position: [f32; 4],         // xyz = position, w = light_type (0=dir,1=point)
     pub color_intensity: [f32; 4],  // rgb = color, a = intensity
     pub direction_radius: [f32; 4], // xyz = direction, w = radius (for point)
-    pub params: [f32; 4],           // x = falloff (for point), yzw unused (keeps 64 bytes)
+    pub params: [f32; 4],           // x = falloff (for point), y = shadow atlas layer (-1 none), z = shadow strength, w unused
 }
 
 #[repr(C)]
@@ -176,6 +194,8 @@ impl LightSystem {
         g.direction_radius[3] = l.radius;
 
         g.params[0] = l.falloff;
+        g.params[1] = if l.light_type == LightType::Point { l.shadow_layer as f32 } else { -1.0 };
+        g.params[2] = l.shadow_strength;
         bytes.extend_from_slice(bytemuck::bytes_of(&g));
     }
 }
