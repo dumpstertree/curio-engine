@@ -49,23 +49,36 @@ fn probe_main() {
             .ok()
     }
 
-    // One light laid out like the shader's LightBuffer: count, then 16 lights of position, color_intensity, direction_radius, params.
+    // the default ambient: white at strength 0.1
+    const DEFAULT_AMBIENT: [f32; 4] = [1.0, 1.0, 1.0, 0.1];
+
+    // One light laid out like the shader's LightBuffer: count, then 16 lights of position, color_intensity, direction_radius, params, then the ambient.
     fn light_buffer(position: [f32; 4], direction_radius: [f32; 4]) -> Vec<u8> {
         light_buffer_with_falloff(position, direction_radius, 1.0)
     }
     fn light_buffer_with_falloff(position: [f32; 4], direction_radius: [f32; 4], falloff: f32) -> Vec<u8> {
-        let mut floats = vec![0.0f32; 4 + 16 * 16];
+        build_light_buffer(1, position, direction_radius, falloff, DEFAULT_AMBIENT)
+    }
+    fn build_light_buffer(count: u32, position: [f32; 4], direction_radius: [f32; 4], falloff: f32, ambient: [f32; 4]) -> Vec<u8> {
+        let mut floats = vec![0.0f32; 4 + 16 * 16 + 4];
         floats[4..8].copy_from_slice(&position);
         floats[8..12].copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
         floats[12..16].copy_from_slice(&direction_radius);
         floats[16] = falloff;
+        floats[4 + 16 * 16..].copy_from_slice(&ambient);
         let mut bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
-        bytes[0..4].copy_from_slice(&1u32.to_le_bytes());
+        bytes[0..4].copy_from_slice(&count.to_le_bytes());
         bytes
     }
 
     // [unshadowed, shadowed] red channel of the light reaching the probe point
     fn probe(device: &Device, queue: &Queue, lights: &[u8]) -> [f32; 2] {
+        let out = probe_raw(device, queue, lights);
+        [out[0], out[4]]
+    }
+
+    // both probe results, unshadowed then shadowed, as rgba
+    fn probe_raw(device: &Device, queue: &Queue, lights: &[u8]) -> [f32; 8] {
         device.push_error_scope(ErrorFilter::Validation);
         let module = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("lit probe"),
@@ -131,8 +144,13 @@ fn probe_main() {
         readback.slice(..).map_async(MapMode::Read, |_| {});
         device.poll(Maintain::Wait);
         let data = readback.slice(..).get_mapped_range();
-        let read = |offset: usize| f32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
-        [read(0), read(16)]
+        std::array::from_fn(|i| f32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap()))
+    }
+
+    // the probe's rgb with the sun shadow off
+    fn probe_rgb(device: &Device, queue: &Queue, lights: &[u8]) -> [f32; 3] {
+        let out = probe_raw(device, queue, lights);
+        [out[0], out[1], out[2]]
     }
 
     #[test]
@@ -156,6 +174,21 @@ fn probe_main() {
         // sun shining straight onto the surface
         let [lit, shadowed] = probe(&device, &queue, &light_buffer([0.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0]));
         assert!(shadowed < lit, "the sun should be dimmed in its own shadow: lit {}, shadowed {}", lit, shadowed);
+    }
+
+    #[test]
+    fn a_surface_with_no_lights_takes_the_ambient_colour_times_its_strength() {
+        let Some((device, queue)) = device() else {
+            println!("no gpu adapter: the lit shader test is skipped");
+            return;
+        };
+        let dark = build_light_buffer(0, [0.0; 4], [0.0; 4], 1.0, [0.2, 0.4, 0.8, 0.5]);
+        let rgb = probe_rgb(&device, &queue, &dark);
+        for (got, want) in rgb.iter().zip([0.1, 0.2, 0.4]) {
+            assert!((got - want).abs() < 1e-6, "the unlit surface should be the ambient colour times its strength, got {:?}", rgb);
+        }
+        let default = probe_rgb(&device, &queue, &build_light_buffer(0, [0.0; 4], [0.0; 4], 1.0, DEFAULT_AMBIENT));
+        assert_eq!(default, [0.1, 0.1, 0.1], "the default ambient should be the old white 0.1");
     }
 
     const AMBIENT: f32 = 0.1;

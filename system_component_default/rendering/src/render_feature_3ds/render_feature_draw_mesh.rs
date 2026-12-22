@@ -2,7 +2,7 @@ use crate::{camera_rendering_components::CameraRenderingComponents, render_featu
 use curio_core::{Ledger, Matrix4x4, Services, TextureAsset, Vector3};
 use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
 use ext_rendering::{DrawCall, MaterialShader, SysRecordRendering, data::mesh::Vertex};
-use lighting::{LightSystem, MAX_LIGHTS, SysRecordLights, SysRecordSun, visible_lights};
+use lighting::{LightSystem, MAX_LIGHTS, SysRecordAmbient, SysRecordLights, SysRecordSun, visible_lights};
 use std::{collections::HashMap, sync::Arc};
 
 pub struct RenderFeatureDrawMesh {
@@ -330,7 +330,7 @@ impl RenderFeature3D for RenderFeatureDrawMesh {
 
         // the sun owns the first slot
         let (lights, culled_lights) = visible_lights(&ledger.read::<SysRecordLights>().all_lights, camera.frustrum(camera_index), camera.view_position(camera_index), MAX_LIGHTS - 1);
-        self.light_system[camera_index].update(&ledger.read::<SysRecordSun>().get_draw_call(), &lights);
+        self.light_system[camera_index].update(&ledger.read::<SysRecordSun>().get_draw_call(), &lights, &ledger.read::<SysRecordAmbient>().settings);
         ledger.write::<SysRecordLights>(|x| {
             x.visible_lights = lights.len();
             x.culled_lights = culled_lights;

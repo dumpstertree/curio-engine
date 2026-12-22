@@ -113,12 +113,13 @@ struct LightBuffer {
     count: u32,
     @align(16)
     lights: array<GpuLight, 16>,
+    // rgb = colour, a = strength (SysRecordAmbient)
+    ambient: vec4<f32>,
 };
 
 @group(2) @binding(0)
 var<storage, read> light_buffer: LightBuffer;
 
-const AMBIENT_LIGHT: f32 = 0.1;
 const SHADOW_STRENGTH: f32 = 0.75;
 
 // ----------------- Shadow Calculation -----------------
@@ -191,7 +192,7 @@ fn compute_forward_lighting(
         }
     }
 
-    return vec3<f32>(AMBIENT_LIGHT) + total_light;
+    return light_buffer.ambient.rgb * light_buffer.ambient.a + total_light;
 }
 
 // ----------------- Fragment Shader -----------------
