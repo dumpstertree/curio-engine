@@ -49,12 +49,16 @@ fn probe_main() {
             .ok()
     }
 
-    // One light laid out like the shader's LightBuffer: count, then 16 lights of position, color_intensity, direction_radius.
+    // One light laid out like the shader's LightBuffer: count, then 16 lights of position, color_intensity, direction_radius, params.
     fn light_buffer(position: [f32; 4], direction_radius: [f32; 4]) -> Vec<u8> {
-        let mut floats = vec![0.0f32; 4 + 16 * 12];
+        light_buffer_with_falloff(position, direction_radius, 1.0)
+    }
+    fn light_buffer_with_falloff(position: [f32; 4], direction_radius: [f32; 4], falloff: f32) -> Vec<u8> {
+        let mut floats = vec![0.0f32; 4 + 16 * 16];
         floats[4..8].copy_from_slice(&position);
         floats[8..12].copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
         floats[12..16].copy_from_slice(&direction_radius);
+        floats[16] = falloff;
         let mut bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
         bytes[0..4].copy_from_slice(&1u32.to_le_bytes());
         bytes
@@ -152,5 +156,66 @@ fn probe_main() {
         // sun shining straight onto the surface
         let [lit, shadowed] = probe(&device, &queue, &light_buffer([0.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0]));
         assert!(shadowed < lit, "the sun should be dimmed in its own shadow: lit {}, shadowed {}", lit, shadowed);
+    }
+
+    const AMBIENT: f32 = 0.1;
+
+    // point light light this far straight in front of the probe surface, minus ambient
+    fn point_at(device: &Device, queue: &Queue, dist: f32, radius: f32, falloff: f32) -> f32 {
+        probe(device, queue, &light_buffer_with_falloff([0.0, 0.0, dist, 1.0], [0.0, 0.0, 0.0, radius], falloff))[0] - AMBIENT
+    }
+
+    // the curve before the radius window: diffuse 1 plus specular 0.3, over the old distance term
+    fn unwindowed(dist: f32) -> f32 {
+        1.3 / (1.0 + 0.09 * dist + 0.032 * dist * dist)
+    }
+
+    #[test]
+    fn a_point_light_fades_to_zero_at_its_radius() {
+        let Some((device, queue)) = device() else {
+            println!("no gpu adapter: the lit shader test is skipped");
+            return;
+        };
+        let radius = 9.0;
+        let at = point_at(&device, &queue, radius, radius, 1.0);
+        let outside = point_at(&device, &queue, radius + 0.05, radius, 1.0);
+        let just_inside = point_at(&device, &queue, radius - 0.05, radius, 1.0);
+        let inside = point_at(&device, &queue, radius - 0.5, radius, 1.0);
+        assert!(at.abs() < 1e-6, "the light at its radius should be 0, got {}", at);
+        assert!(outside.abs() < 1e-6, "the light past its radius should be 0, got {}", outside);
+        assert!(just_inside > 0.0, "the light just inside its radius should still reach, got {}", just_inside);
+        // zero slope at the edge: 0.05 in from the radius keeps well under 1% of the old cutoff value (about 0.33 here)
+        assert!(just_inside < 0.01 * unwindowed(radius), "the light should ease out, not step, near its radius: {} at 0.05 inside", just_inside);
+        assert!(inside > just_inside, "the light should fall off toward its radius: {} at 0.5 inside, {} at 0.05 inside", inside, just_inside);
+    }
+
+    #[test]
+    fn a_point_light_keeps_its_old_brightness_within_half_its_radius() {
+        let Some((device, queue)) = device() else {
+            println!("no gpu adapter: the lit shader test is skipped");
+            return;
+        };
+        let radius = 9.0;
+        for dist in [0.5, 1.5, 3.0, 4.5] {
+            let lit = point_at(&device, &queue, dist, radius, 1.0);
+            let old = unwindowed(dist);
+            assert!((lit - old).abs() <= 0.02 * old, "at {} the light should stay within 2% of {}, got {}", dist, old, lit);
+        }
+    }
+
+    #[test]
+    fn a_higher_falloff_makes_a_tighter_pool() {
+        let Some((device, queue)) = device() else {
+            println!("no gpu adapter: the lit shader test is skipped");
+            return;
+        };
+        let radius = 9.0;
+        let broad = point_at(&device, &queue, 3.0, radius, 0.0);
+        let normal = point_at(&device, &queue, 3.0, radius, 1.0);
+        let tight = point_at(&device, &queue, 3.0, radius, 3.0);
+        assert!(broad > normal && normal > tight, "falloff 0, 1 and 3 should dim in order at the same distance: {} {} {}", broad, normal, tight);
+        // a falloff of 0 is only the radius window, so it stays near full strength inside it
+        assert!((broad - 1.3).abs() < 0.02, "falloff 0 should barely dim at a third of the radius, got {}", broad);
+        assert!(point_at(&device, &queue, radius, radius, 0.0).abs() < 1e-6, "falloff 0 should still end at the radius");
     }
 }

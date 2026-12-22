@@ -10,6 +10,8 @@ pub struct Light {
     pub direction: Vector3,
     pub color: Color,
     pub radius: f32,
+    /// How fast a point light dims with distance (1 = default curve); it always fades to 0 at `radius`.
+    pub falloff: f32,
     pub intensity: f32,
 }
 impl Light {
@@ -20,6 +22,7 @@ impl Light {
             direction: Vector3::down(),
             color: Color::white(),
             radius: 5.0,
+            falloff: 1.0,
             intensity: 1.0,
         }
     }
@@ -37,6 +40,13 @@ impl FieldOverride for Light {
             "color" => self.color = value.parse().unwrap_or(self.color),
             // keep the current radius on a bad parse - a radius of 0 breaks point light falloff
             "radius" => self.radius = value.parse().unwrap_or(self.radius),
+            // a negative falloff would make lights brighten with distance
+            "falloff" => {
+                self.falloff = value
+                    .parse::<f32>()
+                    .map(|f| f.max(0.0))
+                    .unwrap_or(self.falloff)
+            }
             "intensity" => self.intensity = value.parse().unwrap_or(self.intensity),
             _ => {}
         }
@@ -47,6 +57,7 @@ impl FieldOverride for Light {
             FieldState::new("direction", self.direction),
             FieldState::new("color", self.color),
             FieldState::new("radius", self.radius),
+            FieldState::new("falloff", self.falloff),
             FieldState::new("intensity", self.intensity),
         ]
     }
@@ -71,6 +82,7 @@ pub struct LightBuilder {
     direction: Vector3,
     color: Color,
     radius: f32,
+    falloff: f32,
     intensity: f32,
 }
 impl LightBuilder {
@@ -84,6 +96,10 @@ impl LightBuilder {
     }
     pub fn radius(mut self, radius: f32) -> Self {
         self.radius = radius;
+        self
+    }
+    pub fn falloff(mut self, falloff: f32) -> Self {
+        self.falloff = falloff.max(0.0);
         self
     }
     pub fn intensity(mut self, intensity: f32) -> Self {
@@ -100,6 +116,7 @@ impl LightBuilder {
             direction: self.direction,
             color: self.color,
             radius: self.radius,
+            falloff: self.falloff,
             intensity: self.intensity,
             owner: None,
         }

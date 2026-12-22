@@ -104,6 +104,8 @@ struct GpuLight {
     position: vec4<f32>,
     color_intensity: vec4<f32>,
     direction_radius: vec4<f32>,
+    // x = falloff (point lights)
+    params: vec4<f32>,
 };
 
 struct LightBuffer {
@@ -134,6 +136,20 @@ fn compute_shadow_factor(shadow_pos: vec4<f32>) -> f32 {
 }
 
 // ----------------- Lighting -----------------
+// Point light falloff: the distance curve, scaled by `falloff`, times a window that reaches 0 with zero slope at `radius`.
+// The window's 8th power keeps it within 1% of the bare curve inside half the radius.
+fn point_light_attenuation(dist: f32, radius: f32, falloff: f32) -> f32 {
+    if (radius <= 0.0) {
+        return 0.0;
+    }
+    let x = saturate(dist / radius);
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    let edge = saturate(1.0 - x4 * x4);
+    let d = dist * max(falloff, 0.0);
+    return edge * edge / (1.0 + 0.09 * d + 0.032 * d * d);
+}
+
 fn compute_forward_lighting(
     N: vec3<f32>,
     V: vec3<f32>,
@@ -164,7 +180,7 @@ fn compute_forward_lighting(
             let dist = length(L_vec);
             if (dist < light.direction_radius.w) {
                 let L = normalize(L_vec);
-                let attenuation = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+                let attenuation = point_light_attenuation(dist, light.direction_radius.w, light.params.x);
                 let diff = max(dot(N, L), 0.0);
                 let H = normalize(L + V);
                 let spec = pow(max(dot(N, H), 0.0), 32.0);
