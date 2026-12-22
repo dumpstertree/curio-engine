@@ -1,3 +1,4 @@
+use crate::AmbientLightSettings;
 use bytemuck::{Pod, Zeroable};
 use curio_core::{ExtensionsF32, Services};
 use egui_wgpu::wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferDescriptor, BufferUsages, ShaderStages};
@@ -82,6 +83,9 @@ pub struct GpuLightArray {
 
 pub const MAX_LIGHTS: usize = 16;
 
+// after the 16-byte header and every light slot: rgb = ambient colour, a = strength
+const AMBIENT_OFFSET: u64 = 16 + 64 * MAX_LIGHTS as u64;
+
 pub struct LightSystem {
     pub buffer: Buffer,
     pub bind_group: BindGroup,
@@ -92,11 +96,8 @@ impl LightSystem {
     pub fn new() -> Self {
         let device = Services::get().gpu.device();
 
-        // Each GpuLight is 64 bytes, plus a 16-byte header
-        let header_size = 16u64;
-        // let padding_size = 16u64;
-        let light_size = 64u64;
-        let size = header_size + light_size * MAX_LIGHTS as u64;
+        // 16-byte header, MAX_LIGHTS lights of 64 bytes, then the ambient vec4
+        let size = AMBIENT_OFFSET + 16;
 
         // Create uniform buffer
         let buffer = device.create_buffer(&BufferDescriptor {
@@ -132,7 +133,7 @@ impl LightSystem {
     }
 
     /// Write lights to GPU buffer. Call each frame before drawing 3D.
-    pub fn update(&self, sun: &DrawCallLight, lights: &[DrawCallLight]) {
+    pub fn update(&self, sun: &DrawCallLight, lights: &[DrawCallLight], ambient: &AmbientLightSettings) {
         let queue = Services::get().gpu.queue();
         // the buffer holds MAX_LIGHTS slots and the sun owns the first, so at
         // most MAX_LIGHTS - 1 context lights fit
@@ -151,6 +152,9 @@ impl LightSystem {
         }
 
         queue.write_buffer(&self.buffer, 0, &bytes);
+
+        let ambient = [ambient.color.as_r_01(), ambient.color.as_g_01(), ambient.color.as_b_01(), ambient.strength];
+        queue.write_buffer(&self.buffer, AMBIENT_OFFSET, bytemuck::bytes_of(&ambient));
     }
 
     fn add_light(l: &DrawCallLight, bytes: &mut Vec<u8>) {

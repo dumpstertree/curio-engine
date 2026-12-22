@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod tests {
-    use curio_core::{Color, FieldState, Vector3};
+    use curio_core::{Color, FieldState, RecordOverride, Vector3};
     use gameplay::traits::field_override::FieldOverride;
-    use lighting::{DrawCallLight, Light, LightType, SysRecordLights, SysRecordSun};
+    use lighting::{AmbientLightSettings, DrawCallLight, Light, LightType, SysRecordAmbient, SysRecordLights, SysRecordSun};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -163,6 +163,46 @@ mod tests {
         assert!(!sun.cast_shadows);
         sun.cast_shadows = true;
         assert!(sun.cast_shadows);
+    }
+
+    // ---------- ambient record ----------
+
+    #[test]
+    fn ambient_defaults_to_the_old_built_in_white_tenth() {
+        let record = SysRecordAmbient::default();
+        assert_eq!(record.settings, AmbientLightSettings::default());
+        assert_eq!(record.settings.color, Color::white());
+        assert_eq!(record.settings.strength, 0.1);
+    }
+
+    #[test]
+    fn ambient_state_round_trips_through_set_state() {
+        let mut record = SysRecordAmbient::default();
+        record.settings.color = Color::new_hex("#3366CCFF");
+        record.settings.strength = 0.25;
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "color").as_str(), Some("#3366CCFF"));
+        assert_eq!(state(&fields, "strength").as_f64(), Some(0.25));
+
+        let mut copy = SysRecordAmbient::default();
+        for field in &fields {
+            let value = field
+                .data
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| field.data.to_string());
+            copy.set_state(&field.field_name, &value);
+        }
+        assert_eq!(copy.settings, record.settings);
+    }
+
+    #[test]
+    fn ambient_set_state_ignores_bad_values() {
+        let mut record = SysRecordAmbient::default();
+        record.set_state("strength", "lots");
+        record.set_state("color", "gloomy");
+        record.set_state("nonsense", "1");
+        assert_eq!(record.settings, AmbientLightSettings::default());
     }
 
     // ---------- lights record ----------
