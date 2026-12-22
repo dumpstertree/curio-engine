@@ -21,7 +21,32 @@ mod tests {
         assert_eq!(light.direction, Vector3::down());
         assert_eq!(light.color, Color::white());
         assert_eq!(light.radius, 5.0);
+        assert_eq!(light.falloff, 1.0);
         assert_eq!(light.intensity, 1.0);
+    }
+
+    #[test]
+    fn builder_sets_falloff_and_never_below_zero() {
+        assert_eq!(Light::builder().falloff(2.5).build().falloff, 2.5);
+        assert_eq!(Light::builder().falloff(-1.0).build().falloff, 0.0);
+    }
+
+    #[test]
+    fn apply_falloff() {
+        let mut light = Light::builder().build();
+        light.apply("falloff", "3");
+        assert_eq!(light.falloff, 3.0);
+        light.apply("falloff", "-2");
+        assert_eq!(light.falloff, 0.0, "a negative falloff clamps to 0");
+        light.apply("falloff", "steep");
+        assert_eq!(light.falloff, 0.0, "a bad falloff keeps the current one");
+        assert_eq!(state(&light.get_state(), "falloff").as_f64(), Some(0.0));
+    }
+
+    #[test]
+    fn a_draw_call_light_defaults_to_the_default_falloff() {
+        assert_eq!(DrawCallLight::default().falloff, 1.0);
+        assert_eq!(SysRecordSun::default().get_draw_call().falloff, 1.0);
     }
 
     #[test]

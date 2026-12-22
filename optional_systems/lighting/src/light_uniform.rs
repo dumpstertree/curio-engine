@@ -12,7 +12,7 @@ pub enum LightType {
     Directional, // uses direction vector
 }
 
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct DrawCallLight {
     pub light_type: LightType,
     pub position: [f32; 3],  // world-space (ignored for directional)
@@ -20,6 +20,25 @@ pub struct DrawCallLight {
     pub color: [f32; 3],
     pub intensity: f32,
     pub radius: f32, // for point lights (falloff)
+    /// How fast a point light dims with distance: 1 is the default curve, higher is a tighter pool, 0 only fades at the radius.
+    #[serde(default = "default_falloff")]
+    pub falloff: f32,
+}
+fn default_falloff() -> f32 {
+    1.0
+}
+impl Default for DrawCallLight {
+    fn default() -> Self {
+        Self {
+            light_type: LightType::default(),
+            position: [0.0; 3],
+            direction: [0.0; 3],
+            color: [0.0; 3],
+            intensity: 0.0,
+            radius: 0.0,
+            falloff: default_falloff(),
+        }
+    }
 }
 impl Eq for DrawCallLight {}
 impl Hash for DrawCallLight {
@@ -36,6 +55,7 @@ impl Hash for DrawCallLight {
         self.color[2].hash(state);
         self.intensity.hash(state);
         self.radius.hash(state);
+        self.falloff.hash(state);
     }
 }
 
@@ -44,10 +64,10 @@ impl Hash for DrawCallLight {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct GpuLight {
-    pub position: [f32; 4],        // xyz = position, w = light_type (0=dir,1=point)
-    pub color_intensity: [f32; 4], // rgb = color, a = intensity
+    pub position: [f32; 4],         // xyz = position, w = light_type (0=dir,1=point)
+    pub color_intensity: [f32; 4],  // rgb = color, a = intensity
     pub direction_radius: [f32; 4], // xyz = direction, w = radius (for point)
-                                   // pub _padding: [f32; 4],         // unused (keeps 64 bytes)
+    pub params: [f32; 4],           // x = falloff (for point), yzw unused (keeps 64 bytes)
 }
 
 #[repr(C)]
@@ -151,7 +171,7 @@ impl LightSystem {
         g.direction_radius[0..3].copy_from_slice(&l.direction);
         g.direction_radius[3] = l.radius;
 
-        // _padding already zeroed
+        g.params[0] = l.falloff;
         bytes.extend_from_slice(bytemuck::bytes_of(&g));
     }
 }

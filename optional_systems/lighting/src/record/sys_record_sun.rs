@@ -19,6 +19,7 @@ impl SysRecordSun {
             color: [self.color.as_r_01(), self.color.as_g_01(), self.color.as_b_01()],
             intensity: 1.0,
             radius: 1.0,
+            falloff: 1.0,
         }
     }
 }
