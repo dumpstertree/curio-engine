@@ -33,6 +33,7 @@ mod render_feature_post_processes {
     pub mod render_feature_post_process_copy;
     pub mod render_feature_post_process_fog;
     pub mod render_feature_post_process_fog_scattering;
+    pub mod render_feature_post_process_global_illumination;
     pub mod render_feature_post_process_kuwahara;
     pub mod render_feature_post_process_sobel_outline;
     pub mod render_feature_post_process_sun_shafts;
