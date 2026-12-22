@@ -4,8 +4,9 @@ mod tests {
     use ext_rendering::data::material::ShaderDesc;
     use ext_rendering::MaterialShader;
     use ext_rendering::{
-        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, RenderSizeSettings, SunShaftsSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom, SysRecordColorGrading,
-        SysRecordFog, SysRecordFogScattering, SysRecordOutline, SysRecordRenderSize, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, UpscaleFilter, VignetteSettings, WorldCurvatureSettings,
+        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorDepthSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, RenderSizeSettings, SunShaftsSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom,
+        SysRecordColorDepth, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering, SysRecordOutline, SysRecordRenderSize, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, UpscaleFilter,
+        VignetteSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -485,6 +486,55 @@ mod tests {
         record.set_state("density", "thick");
         record.set_state("tint", "golden");
         record.set_state("steps", "-3");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(record.enabled);
+        assert_eq!(record.settings, edited);
+    }
+
+    // ---------- colour depth record ----------
+
+    #[test]
+    fn color_depth_starts_off_with_ps1_like_settings() {
+        let record = SysRecordColorDepth::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings gives 5 bits per channel with a full dither, one cell per render pixel
+        assert_eq!(record.settings, ColorDepthSettings::default());
+        assert_eq!(record.settings.levels, 32);
+        assert_eq!(record.settings.dither_strength, 1.0);
+        assert_eq!(record.settings.dither_scale, 1);
+    }
+
+    #[test]
+    fn color_depth_state_round_trips_and_ignores_bad_values() {
+        let mut record = SysRecordColorDepth::default();
+        for (field, value) in [("enabled", "true"), ("levels", "8"), ("dither_strength", "0.5"), ("dither_scale", "3")] {
+            record.set_state(field, value);
+        }
+        assert!(record.enabled);
+        let edited = ColorDepthSettings { levels: 8, dither_strength: 0.5, dither_scale: 3 };
+        assert_eq!(record.settings, edited);
+
+        // what get_state writes reads back through set_state
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "levels").as_u64(), Some(8));
+        assert_eq!(state(&fields, "dither_scale").as_u64(), Some(3));
+        let mut copy = SysRecordColorDepth::default();
+        for f in &fields {
+            let value = f
+                .data
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| f.data.to_string());
+            copy.set_state(&f.field_name, &value);
+        }
+        assert!(copy.enabled);
+        assert_eq!(copy.settings, edited);
+
+        record.set_state("levels", "-4");
+        record.set_state("dither_strength", "lots");
+        record.set_state("dither_scale", "1.5");
         record.set_state("enabled", "yes");
         record.set_state("unknown", "1");
         assert!(record.enabled);
