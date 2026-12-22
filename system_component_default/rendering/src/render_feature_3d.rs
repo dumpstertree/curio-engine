@@ -146,7 +146,7 @@ impl RenderFeature3DHelper {
 
             // render features
             for feature in self.features.iter_mut() {
-                feature.render(ledger, &mut render_pass, camera_rendering, i, &shadow_system.bind_group_layout, shadow_system.sampling_bind_group_for(i).unwrap());
+                feature.render(ledger, &mut render_pass, camera_rendering, i, &shadow_system.lit_bind_group_layout, shadow_system.lit_bind_group_for(i).unwrap());
             }
         }
 

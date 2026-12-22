@@ -98,13 +98,16 @@ var s_diffuse: sampler;
 var shadow_map: texture_depth_2d;
 @group(3) @binding(2)
 var shadow_sampler: sampler_comparison;
+// point light shadows: a layer per shadowed light, its six cube faces in a 3x2 grid, depth = distance / radius
+@group(3) @binding(3)
+var point_shadow_atlas: texture_depth_2d_array;
 
 // ----------------- Lights -----------------
 struct GpuLight {
     position: vec4<f32>,
     color_intensity: vec4<f32>,
     direction_radius: vec4<f32>,
-    // x = falloff (point lights)
+    // x = falloff (point lights), y = point shadow atlas layer (-1 none), z = shadow strength
     params: vec4<f32>,
 };
 
@@ -136,6 +139,70 @@ fn compute_shadow_factor(shadow_pos: vec4<f32>) -> f32 {
     return textureSampleCompare(shadow_map, shadow_sampler, uv, depth - 0.001);
 }
 
+// ----------------- Point Light Shadows -----------------
+// Mirrors POINT_SHADOW_FACES in point_shadow_atlas.rs: each face's forward, up and right.
+fn point_shadow_face_basis(face: u32) -> mat3x3<f32> {
+    switch (face) {
+        case 0u: { return mat3x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, -1.0)); }
+        case 1u: { return mat3x3<f32>(vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0)); }
+        case 2u: { return mat3x3<f32>(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(1.0, 0.0, 0.0)); }
+        case 3u: { return mat3x3<f32>(vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0)); }
+        case 4u: { return mat3x3<f32>(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0)); }
+        default: { return mat3x3<f32>(vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0)); }
+    }
+}
+
+// One comparison tap along direction `d` from the light: 1 where nothing nearer than `reference` blocks it.
+fn point_shadow_tap(d: vec3<f32>, layer: i32, reference: f32) -> f32 {
+    let a = abs(d);
+    var face = 0u;
+    if (a.x >= a.y && a.x >= a.z) {
+        face = select(1u, 0u, d.x > 0.0);
+    } else if (a.y >= a.z) {
+        face = select(3u, 2u, d.y > 0.0);
+    } else {
+        face = select(5u, 4u, d.z > 0.0);
+    }
+    let basis = point_shadow_face_basis(face);
+    let depth = dot(basis[0], d);
+    let ndc = vec2<f32>(dot(basis[2], d), dot(basis[1], d)) / depth;
+    // kept half a texel inside the face so filtering never reads the neighbouring face
+    let size = vec2<f32>(textureDimensions(point_shadow_atlas).xy);
+    let face_texels = size.y * 0.5;
+    let local = clamp(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2<f32>(0.5 / face_texels), vec2<f32>(1.0 - 0.5 / face_texels));
+    let uv = (vec2<f32>(f32(face % 3u), f32(face / 3u)) + local) * vec2<f32>(1.0 / 3.0, 0.5);
+    return textureSampleCompareLevel(point_shadow_atlas, shadow_sampler, uv, layer, reference);
+}
+
+// How much of a point light reaches `world_pos` (0 = fully blocked), filtered over a 3x3 grid of taps around the
+// direction, with the point pushed along the normal and the reference pulled in by a texel to avoid acne.
+fn compute_point_shadow(light: GpuLight, world_pos: vec3<f32>, N: vec3<f32>) -> f32 {
+    let radius = light.direction_radius.w;
+    let to_point = world_pos - light.position.xyz;
+    let dist = length(to_point);
+    let face_texels = f32(textureDimensions(point_shadow_atlas).y) * 0.5;
+    // a texel's width in world units at this distance (a face spans 90 degrees)
+    let texel = 2.0 * dist / face_texels;
+    let L = -to_point / max(dist, 1e-5);
+    let n_dot_l = clamp(dot(N, L), 0.0, 1.0);
+    let slope = sqrt(1.0 - n_dot_l * n_dot_l) / max(n_dot_l, 0.2);
+    let p = world_pos + N * texel * 1.5;
+    let d = p - light.position.xyz;
+    let reference = (length(d) - texel * (1.0 + slope)) / radius;
+    let forward = normalize(d);
+    let helper = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(forward.y) > 0.9);
+    let tangent = normalize(cross(helper, forward)) * texel;
+    let bitangent = normalize(cross(forward, tangent)) * texel;
+    let layer = i32(light.params.y);
+    var lit = 0.0;
+    for (var y = -1; y <= 1; y = y + 1) {
+        for (var x = -1; x <= 1; x = x + 1) {
+            lit += point_shadow_tap(d + tangent * f32(x) + bitangent * f32(y), layer, reference);
+        }
+    }
+    return mix(1.0, lit / 9.0, saturate(light.params.z));
+}
+
 // ----------------- Lighting -----------------
 // Point light falloff: the distance curve, scaled by `falloff`, times a window that reaches 0 with zero slope at `radius`.
 // The window's 8th power keeps it within 1% of the bare curve inside half the radius.
@@ -157,6 +224,21 @@ fn compute_forward_lighting(
     world_pos: vec3<f32>,
     shadow_factor: f32
 ) -> vec3<f32> {
+    var unshadowed: array<f32, 16>;
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        unshadowed[i] = 1.0;
+    }
+    return compute_forward_lighting_shadowed(N, V, world_pos, shadow_factor, unshadowed);
+}
+
+// `point_shadows[i]` scales light i (1 = unblocked), so the lighting itself never reads the point shadow atlas.
+fn compute_forward_lighting_shadowed(
+    N: vec3<f32>,
+    V: vec3<f32>,
+    world_pos: vec3<f32>,
+    shadow_factor: f32,
+    point_shadows: array<f32, 16>
+) -> vec3<f32> {
     var total_light = vec3<f32>(0.0);
     let count = light_buffer.count;
 
@@ -176,7 +258,7 @@ fn compute_forward_lighting(
             total_light += light.color_intensity.rgb * light.color_intensity.a 
                          * (diff + spec * 0.3) * final_shadow;
         } else if (light_type == 1u) {
-            // The shadow map is the sun's, so it never occludes point lights.
+            // The sun's shadow map never occludes point lights; their own shadows come in point_shadows.
             let L_vec = light.position.xyz - world_pos;
             let dist = length(L_vec);
             if (dist < light.direction_radius.w) {
@@ -187,7 +269,7 @@ fn compute_forward_lighting(
                 let spec = pow(max(dot(N, H), 0.0), 32.0);
 
                 total_light += light.color_intensity.rgb * light.color_intensity.a 
-                             * attenuation * (diff + spec * 0.3);
+                             * attenuation * (diff + spec * 0.3) * point_shadows[i];
             }
         }
     }
@@ -208,7 +290,15 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     let V = normalize(camera.view_pos.xyz - in.world_pos);
 
     let shadow_factor = compute_shadow_factor(in.shadow_pos);
-    let light_color = compute_forward_lighting(N, V, in.world_pos, shadow_factor);
+    var point_shadows: array<f32, 16>;
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        point_shadows[i] = 1.0;
+        let light = light_buffer.lights[i];
+        if (i < light_buffer.count && u32(light.position.w) == 1u && light.params.y >= 0.0 && length(light.position.xyz - in.world_pos) < light.direction_radius.w) {
+            point_shadows[i] = compute_point_shadow(light, in.world_pos, N);
+        }
+    }
+    let light_color = compute_forward_lighting_shadowed(N, V, in.world_pos, shadow_factor, point_shadows);
 
     let tint = tint_data.color * in.tint;
     let tinted_color = albedo * tint.rgb;

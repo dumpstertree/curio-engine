@@ -20,6 +20,7 @@ impl SysRecordSun {
             intensity: 1.0,
             radius: 1.0,
             falloff: 1.0,
+            ..Default::default()
         }
     }
 }

@@ -2,7 +2,7 @@
 mod tests {
     use curio_core::{Color, FieldState, RecordOverride, Vector3};
     use gameplay::traits::field_override::FieldOverride;
-    use lighting::{AmbientLightSettings, DrawCallLight, Light, LightType, SysRecordAmbient, SysRecordLights, SysRecordSun};
+    use lighting::{AmbientLightSettings, DrawCallLight, Light, LightType, PointShadowSettings, SysRecordAmbient, SysRecordLights, SysRecordPointShadows, SysRecordSun, MAX_POINT_SHADOWS};
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
         fields
@@ -205,6 +205,72 @@ mod tests {
         assert_eq!(record.settings, AmbientLightSettings::default());
     }
 
+    // ---------- point light shadows ----------
+
+    #[test]
+    fn a_light_casts_no_shadow_unless_asked() {
+        assert!(!Light::builder().build().cast_shadows);
+        assert!(!DrawCallLight::default().cast_shadows);
+        assert_eq!(DrawCallLight::default().shadow_layer, -1);
+        assert!(Light::builder().cast_shadows(true).build().cast_shadows);
+    }
+
+    #[test]
+    fn cast_shadows_round_trips_through_field_state() {
+        let mut light = Light::builder().light_type(LightType::Point).build();
+        light.apply("cast_shadows", "true");
+        assert!(light.cast_shadows);
+        assert_eq!(state(&light.get_state(), "cast_shadows").as_bool(), Some(true));
+        light.apply("cast_shadows", "maybe");
+        assert!(light.cast_shadows, "a bad value keeps the current one");
+        light.apply("cast_shadows", "false");
+        assert!(!light.cast_shadows);
+    }
+
+    #[test]
+    fn point_shadow_settings_default_to_four_lights_at_256() {
+        let record = SysRecordPointShadows::default();
+        assert_eq!(record.settings, PointShadowSettings::default());
+        assert_eq!(record.settings.max_lights, 4);
+        assert_eq!(record.settings.resolution, 256);
+        assert_eq!(record.settings.fade_distance, 2.0);
+    }
+
+    #[test]
+    fn point_shadow_settings_round_trip_through_set_state() {
+        let mut record = SysRecordPointShadows::default();
+        record.settings = PointShadowSettings { max_lights: 2, resolution: 512, fade_distance: 0.5 };
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "max_lights").as_u64(), Some(2));
+        assert_eq!(state(&fields, "resolution").as_u64(), Some(512));
+        assert_eq!(state(&fields, "fade_distance").as_f64(), Some(0.5));
+        let mut copy = SysRecordPointShadows::default();
+        for field in &fields {
+            copy.set_state(&field.field_name, &field.data.to_string());
+        }
+        assert_eq!(copy.settings, record.settings);
+    }
+
+    #[test]
+    fn point_shadow_settings_are_clamped_and_ignore_bad_values() {
+        let mut record = SysRecordPointShadows::default();
+        record.set_state("max_lights", "99");
+        record.set_state("resolution", "1");
+        record.set_state("fade_distance", "-3");
+        assert_eq!(
+            record.settings,
+            PointShadowSettings {
+                max_lights: MAX_POINT_SHADOWS,
+                resolution: 16,
+                fade_distance: 0.0
+            }
+        );
+        record.set_state("max_lights", "lots");
+        record.set_state("resolution", "huge");
+        assert_eq!(record.settings.max_lights, MAX_POINT_SHADOWS);
+        assert_eq!(record.settings.resolution, 16);
+    }
+
     // ---------- lights record ----------
 
     #[test]
@@ -285,6 +351,23 @@ mod habit_tests {
         assert_eq!(habits.len(), 1, "lights habit not registered");
         habits[0].did_tick(&mut ledger, context, &mut nerve);
         ledger.read::<SysRecordLights>().all_lights.clone()
+    }
+
+    #[test]
+    fn a_shadow_casting_light_facet_draws_a_shadow_casting_light() {
+        let mut context = new_context();
+        context
+            .spawner("lamp")
+            .facet(Transform3D::default())
+            .facet(
+                Light::builder()
+                    .light_type(lighting::LightType::Point)
+                    .cast_shadows(true)
+                    .build(),
+            )
+            .spawn();
+        let lights = drawn_lights(&mut context);
+        assert!(lights[0].cast_shadows);
     }
 
     #[test]
@@ -389,5 +472,96 @@ mod visible_lights_tests {
         assert_eq!(visible.len(), 15);
         let farthest_kept = visible.iter().map(|l| l.position[2]).fold(0.0, f32::max);
         assert_eq!(farthest_kept, 1.0 + 14.0 * 4.0, "the five farthest lights should be the ones dropped");
+    }
+}
+
+#[cfg(test)]
+mod shadowed_point_lights_tests {
+    use curio_core::{FrustrumPlanes, Matrix4x4, Vector3};
+    use lighting::{shadowed_point_lights, DrawCallLight, LightType, PointShadowSettings};
+
+    fn box_volume() -> FrustrumPlanes {
+        FrustrumPlanes::from_view_proj(Matrix4x4::orthographic_lh_zo(-10.0, 10.0, -10.0, 10.0, 0.1, 100.0).model)
+    }
+
+    fn point(z: f32, cast_shadows: bool) -> DrawCallLight {
+        DrawCallLight {
+            light_type: LightType::Point,
+            position: [0.0, 0.0, z],
+            radius: 1.0,
+            cast_shadows,
+            ..Default::default()
+        }
+    }
+
+    fn settings(max_lights: usize, fade_distance: f32) -> PointShadowSettings {
+        PointShadowSettings { max_lights, fade_distance, ..Default::default() }
+    }
+
+    #[test]
+    fn only_shadow_casting_point_lights_get_a_shadow() {
+        let mut lights = vec![
+            point(5.0, false),
+            point(6.0, true),
+            DrawCallLight {
+                light_type: LightType::Directional,
+                cast_shadows: true,
+                ..Default::default()
+            },
+        ];
+        let shadowed = shadowed_point_lights(&mut lights, Some(&box_volume()), Vector3::zero(), &settings(4, 2.0));
+        assert_eq!(shadowed, vec![1]);
+        assert_eq!(lights[1].shadow_strength, 1.0, "with nothing over budget the shadow is at full strength");
+        assert_eq!(lights[0].shadow_strength, 0.0);
+    }
+
+    #[test]
+    fn over_budget_the_nearest_get_shadows_nearest_first() {
+        let mut lights: Vec<DrawCallLight> = [9.0, 3.0, 7.0, 1.0, 5.0]
+            .iter()
+            .map(|&z| point(z, true))
+            .collect();
+        let shadowed = shadowed_point_lights(&mut lights, Some(&box_volume()), Vector3::zero(), &settings(2, 0.0));
+        assert_eq!(shadowed, vec![3, 1], "the lights at 1 and 3 are nearest");
+        assert!(lights.iter().all(|l| l.shadow_layer == -1), "layers are the renderer's to fill");
+        assert_eq!(lights[3].shadow_strength, 1.0, "a fade distance of 0 switches at once");
+        assert_eq!(lights[2].shadow_strength, 0.0);
+    }
+
+    #[test]
+    fn a_shadow_fades_out_as_the_next_light_comes_as_near() {
+        // budget 1: the light at 4 is in, the one at 5 is out, 1 unit apart over a fade of 2
+        let mut lights = vec![point(5.0, true), point(4.0, true)];
+        let shadowed = shadowed_point_lights(&mut lights, Some(&box_volume()), Vector3::zero(), &settings(1, 2.0));
+        assert_eq!(shadowed, vec![1]);
+        assert!((lights[1].shadow_strength - 0.5).abs() < 1e-6, "got {}", lights[1].shadow_strength);
+        // as they cross, the strength reaches 0 from both sides, so neither shadow pops
+        let mut level = vec![point(4.999, true), point(5.0, true)];
+        shadowed_point_lights(&mut level, Some(&box_volume()), Vector3::zero(), &settings(1, 2.0));
+        assert!(level[0].shadow_strength < 0.001);
+    }
+
+    #[test]
+    fn lights_out_of_view_or_past_the_light_slots_get_no_shadow() {
+        let mut lights = vec![point(-50.0, true)];
+        assert!(shadowed_point_lights(&mut lights, Some(&box_volume()), Vector3::zero(), &settings(4, 2.0)).is_empty());
+        // 15 nearer unshadowed lights fill every slot the 3D pass has, so the shadowed one is never drawn
+        let mut crowded: Vec<DrawCallLight> = (0..15)
+            .map(|i| point(1.0 + i as f32 * 0.1, false))
+            .collect();
+        crowded.push(point(20.0, true));
+        assert!(shadowed_point_lights(&mut crowded, Some(&box_volume()), Vector3::zero(), &settings(4, 2.0)).is_empty());
+    }
+
+    #[test]
+    fn a_light_left_over_from_last_frame_is_reset() {
+        let mut lights = vec![DrawCallLight {
+            shadow_layer: 3,
+            shadow_strength: 1.0,
+            ..point(5.0, false)
+        }];
+        shadowed_point_lights(&mut lights, Some(&box_volume()), Vector3::zero(), &settings(4, 2.0));
+        assert_eq!(lights[0].shadow_layer, -1);
+        assert_eq!(lights[0].shadow_strength, 0.0);
     }
 }
