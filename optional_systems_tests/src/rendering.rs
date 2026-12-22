@@ -4,9 +4,9 @@ mod tests {
     use ext_rendering::data::material::ShaderDesc;
     use ext_rendering::MaterialShader;
     use ext_rendering::{
-        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorDepthSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, OutlineSettings, RenderSizeSettings, SunShaftsSettings, SysRecordAmbientOcclusion, SysRecordAntiAliasing, SysRecordBloom,
-        SysRecordColorDepth, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering, SysRecordOutline, SysRecordRenderSize, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette, SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, UpscaleFilter,
-        VignetteSettings, WorldCurvatureSettings,
+        AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorDepthSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, GlobalIlluminationSettings, OutlineSettings, RenderSizeSettings, SunShaftsSettings, SysRecordAmbientOcclusion,
+        SysRecordAntiAliasing, SysRecordBloom, SysRecordColorDepth, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering, SysRecordGlobalIllumination, SysRecordOutline, SysRecordRenderSize, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette,
+        SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, UpscaleFilter, VignetteSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -206,6 +206,53 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings.radius, 2.0);
+    }
+
+    // ---------- global illumination record ----------
+
+    #[test]
+    fn global_illumination_starts_off_with_visible_settings() {
+        let record = SysRecordGlobalIllumination::default();
+        assert!(!record.enabled);
+        // turning it on without touching the settings must still bounce light
+        assert_eq!(record.settings, GlobalIlluminationSettings::default());
+        assert!(record.settings.strength > 0.0 && record.settings.radius > 0.0);
+        assert!((4..=32).contains(&record.settings.samples));
+    }
+
+    #[test]
+    fn global_illumination_state_round_trips_every_setting() {
+        let mut record = SysRecordGlobalIllumination::default();
+        record.set_state("enabled", "true");
+        record.set_state("strength", "0.5");
+        record.set_state("radius", "2");
+        record.set_state("samples", "24");
+        assert!(record.enabled);
+        assert_eq!(record.settings, GlobalIlluminationSettings { strength: 0.5, radius: 2.0, samples: 24 });
+
+        let fields = record.get_state();
+        assert_eq!(state(&fields, "enabled").as_bool(), Some(true));
+        assert_eq!(state(&fields, "strength").as_f64(), Some(0.5));
+        assert_eq!(state(&fields, "radius").as_f64(), Some(2.0));
+        assert_eq!(state(&fields, "samples").as_u64(), Some(24));
+
+        let mut copy = SysRecordGlobalIllumination::default();
+        for field in &fields {
+            copy.set_state(&field.field_name, &field.data.to_string());
+        }
+        assert_eq!(copy.enabled, record.enabled);
+        assert_eq!(copy.settings, record.settings);
+    }
+
+    #[test]
+    fn global_illumination_set_state_ignores_bad_values() {
+        let mut record = SysRecordGlobalIllumination::default();
+        record.set_state("samples", "-3");
+        record.set_state("radius", "far");
+        record.set_state("enabled", "yes");
+        record.set_state("unknown", "1");
+        assert!(!record.enabled);
+        assert_eq!(record.settings, GlobalIlluminationSettings::default());
     }
 
     // ---------- tone mapping record ----------

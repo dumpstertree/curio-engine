@@ -8,8 +8,8 @@ use crate::post_process_seats::PostProcessSeats;
 use crate::render_feature_post_processes::{
     render_feature_post_process_ambient_occlusion::RenderFeaturePostProcessAmbientOcclusion, render_feature_post_process_anti_aliasing::RenderFeaturePostProcessAntiAliasing, render_feature_post_process_bloom::RenderFeaturePostProcessBloom,
     render_feature_post_process_color::RenderFeaturePostProcessColor, render_feature_post_process_color_depth::RenderFeaturePostProcessColorDepth, render_feature_post_process_copy::RenderFeaturePostProcessCopy, render_feature_post_process_fog::RenderFeaturePostProcessFog,
-    render_feature_post_process_fog_scattering::RenderFeaturePostProcessFogScattering, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara, render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline,
-    render_feature_post_process_sun_shafts::RenderFeaturePostProcessSunShafts, render_feature_post_process_vignette::RenderFeaturePostProcessVignette,
+    render_feature_post_process_fog_scattering::RenderFeaturePostProcessFogScattering, render_feature_post_process_global_illumination::RenderFeaturePostProcessGlobalIllumination, render_feature_post_process_kuwahara::RenderFeaturePostProcessKuwahara,
+    render_feature_post_process_sobel_outline::RenderFeaturePostProcessOutline, render_feature_post_process_sun_shafts::RenderFeaturePostProcessSunShafts, render_feature_post_process_vignette::RenderFeaturePostProcessVignette,
 };
 
 pub trait RenderFeaturePostProcess {
@@ -62,6 +62,8 @@ impl RenderFeaturePostProcessHelper {
         let scene_features: Vec<Box<dyn RenderFeaturePostProcess>> = vec![
             // first, so the outline and fog draw over the darkened frame rather than being darkened
             RenderFeaturePostProcessAmbientOcclusion::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view, (width, height)),
+            // after ambient occlusion, so creases send less bounce, and before fog, so the bounced light is fogged with the surface it lands on
+            RenderFeaturePostProcessGlobalIllumination::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view, (width, height)),
             // RenderFeaturePostProcessKuwahara::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
             RenderFeaturePostProcessOutline::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
             RenderFeaturePostProcessFog::new(device.clone(), scene, &scene_resource, scene_depth_view, offscreen_view),
