@@ -20,6 +20,7 @@ mod render_feature_3ds {
     pub mod render_feature_draw_particles;
 }
 mod render_feature_post_process;
+mod render_feature_upscale;
 mod render_feature_post_processes {
     pub mod blur_pyramid;
     pub mod render_feature_post_process_ambient_occlusion;
@@ -39,12 +40,14 @@ use crate::gpu_pass_timer::GpuPassTimer;
 use crate::post_process_seats::PostProcessSeats;
 use crate::render_feature_3d::RenderFeature3DHelper;
 use crate::render_feature_post_process::{PostProcessResources, RenderFeaturePostProcessHelper};
+use crate::render_feature_upscale::RenderFeatureUpscale;
 use crate::shadow_system::ShadowSystem;
 use curio_core::{Nerve, Services};
 // use curio_core::built_in::record::sys_record_rendering::SysRecordRendering;
 use curio_core::{Formation, GraphicsMapping};
 use curio_core::{GpuProfile, Ledger, PluginCommon, TextureAsset};
 use egui_wgpu::wgpu::{Texture, TextureView};
+use ext_rendering::{SysRecordRenderSize, UpscaleFilter};
 use ui_overlay::{SysRecordUi, UiOverlayPass};
 use winit::event::WindowEvent;
 
@@ -54,8 +57,10 @@ pub struct SystemComponentDefaultGraphics {
     offscreen_view: TextureView,
     // written by the 3D pass and read by ambient occlusion, so it lives beside offscreen_view
     scene_depth: TextureAsset,
-    // size of offscreen_view and the post-process targets; follows the capture size
+    // size of offscreen_view and the post-process targets: the capture size, shrunk by SysRecordRenderSize
     target_size: (u32, u32),
+    // Some while target_size is smaller than the capture size; the chain then ends here and is stretched to the output
+    upscale: Option<RenderFeatureUpscale>,
     // render_feature_2d_helper: RenderFeature2DHelper,
     render_feature_3d_helper: RenderFeature3DHelper,
     render_feature_pp_helper: RenderFeaturePostProcessHelper,
@@ -77,7 +82,11 @@ impl PluginCommon for SystemComponentDefaultGraphics {
         // let output_view = output_texture.create_view(&TextureViewDescriptor::default());
         // let device = services().gpu.device();
         // let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
-        self.ensure_target_size();
+        let render_size = ledger
+            .first()
+            .map(|x| x.read::<SysRecordRenderSize>().settings)
+            .unwrap_or_default();
+        self.ensure_target_size(render_size.size_for(Self::capture_size()));
         self.gpu_pass_timer
             .begin_frame(Services::get().gpu.device());
 
@@ -95,8 +104,19 @@ impl PluginCommon for SystemComponentDefaultGraphics {
             shadows: &self.shadow_system,
             size: self.target_size,
         };
+        let post_output = self
+            .upscale
+            .as_ref()
+            .map_or(output_view, |x| &x.source_view);
         self.render_feature_pp_helper
-            .draw_post_features(&mut encoder, &self.offscreen_view, output_view, &seats, &mut self.gpu_pass_timer);
+            .draw_post_features(&mut encoder, &self.offscreen_view, post_output, &seats, &mut self.gpu_pass_timer);
+        if let Some(upscale) = &self.upscale {
+            let timestamp_writes = self.gpu_pass_timer.pass(match render_size.filter {
+                UpscaleFilter::Nearest => "upscale nearest",
+                UpscaleFilter::Linear => "upscale linear",
+            });
+            upscale.render(&mut encoder, output_view, render_size.filter, timestamp_writes);
+        }
 
         // UI overlay: taffy-resolved boxes over the finished frame
         let timestamp_writes = self.gpu_pass_timer.pass("ui overlay");
@@ -261,6 +281,7 @@ impl SystemComponentDefaultGraphics {
             offscreen_view,
             scene_depth,
             target_size,
+            upscale: None,
         });
 
         x
@@ -302,8 +323,12 @@ impl SystemComponentDefaultGraphics {
         (gpu.capture_width.max(1), gpu.capture_height.max(1))
     }
     // the post-process features bind offscreen_view when built, so they are rebuilt with it
-    fn ensure_target_size(&mut self) {
-        let size = Self::capture_size();
+    fn ensure_target_size(&mut self, size: (u32, u32)) {
+        let full = size == Self::capture_size();
+        if size == self.target_size && full == self.upscale.is_none() {
+            return;
+        }
+        self.upscale = if full { None } else { Some(RenderFeatureUpscale::new(Services::get().gpu.device(), size)) };
         if size == self.target_size {
             return;
         }

@@ -31,7 +31,7 @@ pub enum PostProcessSource {
 }
 
 // what the chain hands to the output view: the swapchain, the editor preview and headless capture are all this format
-const DISPLAY_FORMAT: TextureFormat = TextureFormat::Rgba8UnormSrgb;
+pub(crate) const DISPLAY_FORMAT: TextureFormat = TextureFormat::Rgba8UnormSrgb;
 
 pub struct RenderFeaturePostProcessHelper {
     // ping-pong targets in the scene format, for the effects before tone mapping
