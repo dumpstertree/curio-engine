@@ -4,7 +4,7 @@ use std::rc::Rc;
 // use crate::built_in::record::sys_record_screen::SysRecordScreen;
 // use crate::built_in::record::sys_record_time::SysRecordTime;
 use crate::GlobalRecords;
-use crate::{ComponentState, Curio, CurioNetwork, CurioNetworkParticipant, LedgerEntry, ObjectState, PluginState, RecordCommon, RecordNetworkCapabilities, RecordScope, RecordSynchronizer, Services, Severity};
+use crate::{ComponentState, Curio, CurioNetwork, CurioNetworkParticipant, EditableField, LedgerEntry, ObjectState, PluginState, RecordCommon, RecordNetworkCapabilities, RecordScope, RecordSynchronizer, Services, Severity};
 
 #[derive(Clone)]
 pub struct Ledger {
@@ -42,12 +42,45 @@ impl Ledger {
 }
 
 impl Ledger {
+    /// What hosts list this instance as.
+    pub fn instance_name(&self) -> String {
+        format!("{}-{}", self.network.me().mode, self.network.me().guid)
+    }
+
+    /// The fields that take edits of the record with this `ObjectState::id`; None when it is not a record of this Ledger.
+    pub fn editable_fields(&self, object: &str) -> Option<Vec<EditableField>> {
+        let record = &self.entries.get(record_index(object)?)?.as_ref()?.write;
+        Some(EditableField::find(
+            &record.name(),
+            &record.get_state(),
+            |field| record.options(field),
+            |field, value| {
+                let mut copy = record.clone_box();
+                copy.set_state(field, value);
+                copy.get_state()
+            },
+        ))
+    }
+
+    /// Set a field of the record with this `ObjectState::id`, whoever owns it: this is for a person trying things out, not for a game.
+    /// A record another instance owns goes back to its owner's value when that is next sent.
+    pub fn edit_field(&mut self, object: &str, field: &str, value: &str) -> bool {
+        let entry = record_index(object).and_then(|index| self.entries.get_mut(index)?.as_mut());
+        let Some(entry) = entry else {
+            return false;
+        };
+        entry.write.set_state(field, value);
+        entry.sync_read();
+        true
+    }
+
     /// Serialize to a readable copy
     pub fn serializable(&self) -> (String, PluginState) {
         let mut objs = vec![];
-        for e in &self.entries {
+        for (index, e) in self.entries.iter().enumerate() {
             if let Some(e) = e {
                 let obj = ObjectState {
+                    id: format!("{}{}", RECORD_ID, index),
                     object_name: e.write.name(),
                     children: vec![],
                     components: vec![ComponentState {
@@ -58,7 +91,7 @@ impl Ledger {
                 objs.push(obj);
             }
         }
-        return (format!("{}-{}", self.network.me().mode, self.network.me().guid.to_string()), PluginState { tab_name: "Ledger".to_string(), objects: objs });
+        (self.instance_name(), PluginState { tab_name: "Ledger".to_string(), objects: objs })
     }
 
     /// Instance populated from the GlobalRecord registry
@@ -210,4 +243,10 @@ impl Ledger {
     pub fn try_drain_synchronizers(&mut self) -> Vec<RecordSynchronizer> {
         self.network_capabilities.drain_synchronizers()
     }
+}
+
+const RECORD_ID: &str = "record:";
+
+fn record_index(object: &str) -> Option<usize> {
+    object.strip_prefix(RECORD_ID)?.parse().ok()
 }

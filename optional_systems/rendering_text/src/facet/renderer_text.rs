@@ -22,6 +22,13 @@ pub struct RendererText {
     pub cast_shadows: bool,
 }
 impl FieldOverride for RendererText {
+    fn options(&self, field: &str) -> &'static [&'static str] {
+        match field {
+            "align_horizontal" => &["left", "center", "right"],
+            "align_vertical" => &["top", "center", "bottom"],
+            _ => &[],
+        }
+    }
     fn apply(&mut self, field: &str, value: &str) {
         match field {
             // "asset" => self.font_asset = Some(AssetLoader::load_font_asset(value)),

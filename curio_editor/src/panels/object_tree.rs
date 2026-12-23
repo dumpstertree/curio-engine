@@ -1,12 +1,11 @@
 use crate::panels::widgets;
-use crate::state::ObjectPath;
 use crate::theme;
 use curio_core::ObjectState;
 use eframe::egui::{self, Ui};
 use std::collections::HashSet;
 
-/// Draws one tab's objects, writing clicks to `selected_path` and `expanded`.
-pub fn show(ui: &mut Ui, objects: &[ObjectState], selected_path: &mut Option<ObjectPath>, expanded: &mut HashSet<String>) {
+/// Draws one tab's objects, writing clicks to `selected` and `expanded`. Both hold ids, so they stay right as objects come and go.
+pub fn show(ui: &mut Ui, objects: &[ObjectState], selected: &mut Option<String>, expanded: &mut HashSet<String>) {
     if objects.is_empty() {
         widgets::note(ui, "No objects", theme::TEXT_MUTED);
         return;
@@ -15,19 +14,18 @@ pub fn show(ui: &mut Ui, objects: &[ObjectState], selected_path: &mut Option<Obj
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            for (i, obj) in objects.iter().enumerate() {
-                node_row(ui, obj, &format!("root/{}{}", obj.object_name, i), &[i], selected_path, expanded);
+            for obj in objects {
+                node_row(ui, obj, 0, selected, expanded);
             }
         });
 }
 
-fn node_row(ui: &mut Ui, obj: &ObjectState, path: &str, index_path: &[usize], selected_path: &mut Option<ObjectPath>, expanded: &mut HashSet<String>) {
+fn node_row(ui: &mut Ui, obj: &ObjectState, depth: usize, selected: &mut Option<String>, expanded: &mut HashSet<String>) {
     let has_children = !obj.children.is_empty();
-    let is_selected = selected_path.as_deref() == Some(index_path);
-    let is_expanded = expanded.contains(path);
-    let depth = index_path.len() - 1;
+    let is_selected = selected.as_deref() == Some(obj.id.as_str());
+    let is_expanded = expanded.contains(&obj.id);
 
-    let (row, toggled) = widgets::tree_row(ui, path, depth, is_selected, has_children.then_some(is_expanded), |ui| {
+    let (row, toggled) = widgets::tree_row(ui, &obj.id, depth, is_selected, has_children.then_some(is_expanded), |ui| {
         widgets::right(ui, |ui| {
             if !obj.components.is_empty() {
                 ui.label(egui::RichText::new(obj.components.len().to_string()).color(theme::TEXT_MUTED));
@@ -38,18 +36,16 @@ fn node_row(ui: &mut Ui, obj: &ObjectState, path: &str, index_path: &[usize], se
         });
     });
     if toggled {
-        if !expanded.remove(path) {
-            expanded.insert(path.to_string());
+        if !expanded.remove(&obj.id) {
+            expanded.insert(obj.id.clone());
         }
     } else if row.clicked() {
-        *selected_path = if is_selected { None } else { Some(index_path.to_vec()) };
+        *selected = if is_selected { None } else { Some(obj.id.clone()) };
     }
 
     if is_expanded {
-        for (i, child) in obj.children.iter().enumerate() {
-            let mut child_index_path = index_path.to_vec();
-            child_index_path.push(i);
-            node_row(ui, child, &format!("{path}/{}{i}", child.object_name), &child_index_path, selected_path, expanded);
+        for child in &obj.children {
+            node_row(ui, child, depth + 1, selected, expanded);
         }
     }
 }

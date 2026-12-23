@@ -43,7 +43,7 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
             .and_then(|tabs| tabs.get(state.active_left_tab))
             .map(|tab| tab.objects.clone())
             .unwrap_or_default();
-        object_tree::show(ui, &objects, &mut state.selected_object_path, &mut state.expanded_nodes);
+        object_tree::show(ui, &objects, &mut state.selected_object, &mut state.expanded_nodes);
     });
 }
 

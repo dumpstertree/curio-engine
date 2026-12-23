@@ -62,6 +62,9 @@ pub use crate::engine::curio_builder::CurioBuilder;
 pub use crate::engine::curio_common::CurioCommon;
 pub use crate::engine::curio_network::CurioNetwork;
 pub use crate::engine::curio_network_participant::CurioNetworkParticipant;
+pub use crate::engine::editing::edit_target::EditTarget;
+pub use crate::engine::editing::editable_field::EditableField;
+pub use crate::engine::editing::field_edit::FieldEdit;
 pub use crate::engine::impulse_clone::ImpulseClone;
 pub use crate::engine::impulse_common::{next_impulse_id, ImpulseCommon};
 pub use crate::engine::impulse_network_capabilities::ImpulseNetworkCapabilities;
@@ -155,6 +158,11 @@ pub mod engine {
     }
     pub mod serialization {
         pub(crate) mod plugin_group_state;
+    }
+    pub mod editing {
+        pub(crate) mod edit_target;
+        pub(crate) mod editable_field;
+        pub(crate) mod field_edit;
     }
     pub mod profiling {
         pub(crate) mod frame_profile;

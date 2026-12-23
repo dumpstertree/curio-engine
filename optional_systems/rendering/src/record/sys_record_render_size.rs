@@ -8,6 +8,12 @@ pub struct SysRecordRenderSize {
     pub settings: RenderSizeSettings,
 }
 impl RecordOverride for SysRecordRenderSize {
+    fn options(&self, field: &str) -> &'static [&'static str] {
+        match field {
+            "filter" => &["Nearest", "Linear"],
+            _ => &[],
+        }
+    }
     fn set_state(&mut self, field: &str, value: &str) {
         let s = &mut self.settings;
         match field {

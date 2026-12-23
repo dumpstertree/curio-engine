@@ -6,6 +6,7 @@ mod asset_state;
 mod build;
 mod crystal_ball;
 mod dock_tab;
+mod field_value;
 mod figma;
 mod frame_stats;
 mod fs_ops;

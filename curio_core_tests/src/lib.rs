@@ -9,6 +9,9 @@ pub mod collections {
 }
 
 pub mod engine {
+    pub mod editing {
+        pub mod editable_field;
+    }
     pub mod profiling {
         pub mod frame_profile;
         pub mod gpu_profile;

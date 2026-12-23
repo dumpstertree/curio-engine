@@ -21,7 +21,7 @@ use crate::screenshot;
 use crate::start_state::StartState;
 use crate::theme;
 
-use curio_core::{FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
+use curio_core::{EditTarget, EditableField, FieldEdit, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -37,8 +37,6 @@ use std::{
 };
 
 use parking_lot::Mutex;
-
-pub type ObjectPath = Vec<usize>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Small enums
@@ -146,7 +144,12 @@ pub struct EditorState {
     pub selected_instance: String,
     pub active_left_tab: usize,
 
-    pub selected_object_path: Option<ObjectPath>,
+    /// `ObjectState::id` of the object in the inspector.
+    pub selected_object: Option<String>,
+    // which of its fields the game takes edits for, once it has answered
+    editable: Vec<EditableField>,
+    // what the game was last asked about: the object, and the fields it had
+    inspected: Option<(EditTarget, String)>,
     pub expanded_nodes: HashSet<String>,
 
     game_tx: Option<mpsc::Sender<GameMessage>>,
@@ -217,7 +220,9 @@ impl EditorState {
             tab_group_state: None,
             selected_instance: String::new(),
             active_left_tab: 0,
-            selected_object_path: None,
+            selected_object: None,
+            editable: vec![],
+            inspected: None,
             expanded_nodes: HashSet::new(),
             game_tx: None,
             game_thread: None,
@@ -449,7 +454,7 @@ impl EditorState {
         self.slowest_gpu_profile = None;
         self.selected_instance.clear();
         self.active_left_tab = 0;
-        self.selected_object_path = None;
+        self.selected_object = None;
         self.expanded_nodes.clear();
     }
 
@@ -501,6 +506,7 @@ impl EditorState {
         }
         if self.mode != EditorMode::Stopped {
             self.refresh_tab_group();
+            self.refresh_editable();
             self.refresh_profile();
             if self.mode == EditorMode::Playing {
                 self.stats.refresh();
@@ -551,7 +557,9 @@ impl EditorState {
 
     pub fn refresh_tab_group(&mut self) {
         let tab_group_state = SHARED_DATA.lock().plugin.clone();
-        let keys: Vec<String> = tab_group_state.id_for_tabs.keys().cloned().collect();
+        let mut keys: Vec<String> = tab_group_state.id_for_tabs.keys().cloned().collect();
+        // a player's instance is the one on screen: changes to the host's would not be seen
+        keys.sort_by_key(|key| (!key.starts_with("local peer"), key.clone()));
         let valid_key = if keys.iter().any(|k| k == &self.selected_instance) { self.selected_instance.clone() } else { keys.first().cloned().unwrap_or_default() };
         self.selected_instance = valid_key;
         self.tab_group_state = Some(tab_group_state);
@@ -756,29 +764,66 @@ impl EditorState {
     // ── Object tree selection ───────────────────────────────────────────────
 
     pub fn selected_object(&self) -> Option<&ObjectState> {
-        let path = self.selected_object_path.as_ref()?;
-        resolve_object(self.tab_group_state.as_ref()?, &self.selected_instance, self.active_left_tab, path)
+        let id = self.selected_object.as_deref()?;
+        let tabs = self
+            .tab_group_state
+            .as_ref()?
+            .id_for_tabs
+            .get(&self.selected_instance)?;
+        find_object(&tabs.get(self.active_left_tab)?.objects, id)
+    }
+
+    /// The selected object's fields that can be changed.
+    pub fn editable_fields(&self) -> &[EditableField] {
+        &self.editable
+    }
+
+    /// Asks the game which fields of the selected object take edits, again whenever that object or its fields change.
+    fn refresh_editable(&mut self) {
+        let wanted = self.selected_object().map(|object| {
+            let fields: Vec<&str> = object
+                .components
+                .iter()
+                .flat_map(|c| std::iter::once(c.component_name.as_str()).chain(c.fields.iter().map(|f| f.field_name.as_str())))
+                .collect();
+            let target = EditTarget {
+                instance: self.selected_instance.clone(),
+                object: object.id.clone(),
+            };
+            (target, fields.join(" "))
+        });
+        if wanted != self.inspected {
+            self.editable.clear();
+            if let Some((target, _)) = &wanted {
+                self.send(GameMessage::Inspect(target.clone()));
+            }
+            self.inspected = wanted;
+        }
+        let answer = SHARED_DATA.lock().editable.take();
+        if let Some((target, fields)) = answer {
+            if self.inspected.as_ref().is_some_and(|(x, _)| *x == target) {
+                self.editable = fields;
+            }
+        }
+    }
+
+    pub fn edit_field(&self, object: &str, component: String, field: String, value: String) {
+        let target = EditTarget {
+            instance: self.selected_instance.clone(),
+            object: object.to_string(),
+        };
+        self.send(GameMessage::Edit(FieldEdit { target, component, field, value }));
     }
 
     pub fn select_instance(&mut self, key: String) {
         self.selected_instance = key;
         self.active_left_tab = 0;
-        self.selected_object_path = None;
+        self.selected_object = None;
     }
 
     pub fn set_active_left_tab(&mut self, idx: usize) {
         self.active_left_tab = idx;
-        self.selected_object_path = None;
-    }
-
-    pub fn select_object_by_path(&mut self, path: Option<ObjectPath>) {
-        self.selected_object_path = path;
-    }
-
-    pub fn toggle_node(&mut self, path: &str) {
-        if !self.expanded_nodes.remove(path) {
-            self.expanded_nodes.insert(path.to_string());
-        }
+        self.selected_object = None;
     }
 }
 
@@ -811,16 +856,13 @@ fn read_cargo(output: impl Read, handle: &CompileHandle) {
         .extend(messages.into_iter().chain(reader.finish()));
 }
 
-fn resolve_object<'a>(tab_group_state: &'a PluginGroupState, selected_instance: &str, active_left_tab: usize, path: &[usize]) -> Option<&'a ObjectState> {
-    let tabs = tab_group_state.id_for_tabs.get(selected_instance)?;
-    let mut nodes: &Vec<ObjectState> = &tabs.get(active_left_tab)?.objects;
-    let mut obj: Option<&ObjectState> = None;
-    for &idx in path {
-        obj = nodes.get(idx);
-        let o = obj?;
-        nodes = &o.children;
-    }
-    obj
+fn find_object<'a>(objects: &'a [ObjectState], id: &str) -> Option<&'a ObjectState> {
+    objects.iter().find_map(|object| {
+        if object.id == id {
+            return Some(object);
+        }
+        find_object(&object.children, id)
+    })
 }
 
 // Convenience used by the asset/project pane later; kept here since it reads

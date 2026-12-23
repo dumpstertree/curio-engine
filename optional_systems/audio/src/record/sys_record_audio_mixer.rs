@@ -36,7 +36,18 @@ impl SysRecordAudioMixer {
     }
 }
 impl RecordOverride for SysRecordAudioMixer {
-    fn set_state(&mut self, _: &str, _: &str) {}
+    fn set_state(&mut self, field: &str, value: &str) {
+        match field {
+            "master_volume" => {
+                self.master_volume = value
+                    .parse::<f32>()
+                    .map(|x| x.max(0.0))
+                    .unwrap_or(self.master_volume)
+            }
+            "muted" => self.muted = value.parse().unwrap_or(self.muted),
+            _ => {}
+        }
+    }
     fn get_state(&self) -> Vec<FieldState> {
         vec![
             FieldState::new("master_volume", self.master_volume), //

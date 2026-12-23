@@ -5,6 +5,7 @@ pub mod collision;
 pub mod impulse;
 pub mod input;
 pub mod lighting;
+mod live_edit;
 pub mod particles;
 pub mod rendering;
 pub mod rendering_dynamic;

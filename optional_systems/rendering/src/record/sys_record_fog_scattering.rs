@@ -9,6 +9,12 @@ pub struct SysRecordFogScattering {
     pub settings: FogScatteringSettings,
 }
 impl RecordOverride for SysRecordFogScattering {
+    fn options(&self, field: &str) -> &'static [&'static str] {
+        match field {
+            "resolution" => &["Half", "Quarter"],
+            _ => &[],
+        }
+    }
     fn set_state(&mut self, field: &str, value: &str) {
         let settings = &mut self.settings;
         match field {

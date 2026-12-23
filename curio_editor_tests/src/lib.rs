@@ -18,7 +18,11 @@ pub mod git;
 #[path = "../../curio_editor/src/input_schemes/mod.rs"]
 pub mod input_schemes;
 
+#[path = "../../curio_editor/src/field_value.rs"]
+pub mod field_value;
+
 mod build_tests;
+mod field_value_tests;
 mod git_repo_tests;
 mod input_schemes_tests;
 mod new_project_tests;
