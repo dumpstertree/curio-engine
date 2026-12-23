@@ -8,6 +8,8 @@ use std::sync::Arc;
 pub struct RendererStatic {
     pub asset: Option<Arc<ModelAsset>>,
     pub tint: Color,
+    /// Off leaves the meshes out of the sun and point light shadow maps; they are still drawn and shadowed.
+    pub cast_shadows: bool,
 }
 
 impl FieldOverride for RendererStatic {
@@ -21,6 +23,7 @@ impl FieldOverride for RendererStatic {
                 }
             }
             "tint" => self.tint = value.parse().unwrap_or(self.tint),
+            "cast_shadows" => self.cast_shadows = value.parse().unwrap_or(self.cast_shadows),
             _ => {}
         }
     }
@@ -28,22 +31,28 @@ impl FieldOverride for RendererStatic {
         // NOTE: asset is intentionally not serialized here. There is no uid stored on the asset to
         // round-trip, and a placeholder value would be fed back through apply() as a uid lookup and
         // panic (see FormBuilder3D::facet re-applying state onto an existing facet).
-        vec![FieldState::new("tint", self.tint)]
+        vec![FieldState::new("tint", self.tint), FieldState::new("cast_shadows", self.cast_shadows)]
     }
 }
 
 impl RendererStatic {
     pub fn default() -> RendererStatic {
-        RendererStatic { asset: None, tint: Color::white(), owner: None }
+        RendererStatic {
+            asset: None,
+            tint: Color::white(),
+            cast_shadows: true,
+            owner: None,
+        }
     }
     pub fn builder() -> RendererStaticBuilder {
-        RendererStaticBuilder { asset: None, tint: Color::white() }
+        RendererStaticBuilder { asset: None, tint: Color::white(), cast_shadows: true }
     }
 }
 
 pub struct RendererStaticBuilder {
     asset: Option<Arc<ModelAsset>>,
     tint: Color,
+    cast_shadows: bool,
 }
 
 impl RendererStaticBuilder {
@@ -55,7 +64,16 @@ impl RendererStaticBuilder {
         self.tint = tint;
         self
     }
+    pub fn cast_shadows(mut self, cast_shadows: bool) -> Self {
+        self.cast_shadows = cast_shadows;
+        self
+    }
     pub fn build(self) -> RendererStatic {
-        RendererStatic { asset: self.asset, tint: self.tint, owner: None }
+        RendererStatic {
+            asset: self.asset,
+            tint: self.tint,
+            cast_shadows: self.cast_shadows,
+            owner: None,
+        }
     }
 }

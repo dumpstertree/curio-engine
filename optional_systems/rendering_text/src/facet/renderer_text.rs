@@ -18,6 +18,8 @@ pub struct RendererText {
     is_dirty: bool,
     pub enabled: bool,
     pub tint: Color,
+    /// Off leaves the meshes out of the sun and point light shadow maps; they are still drawn and shadowed.
+    pub cast_shadows: bool,
 }
 impl FieldOverride for RendererText {
     fn apply(&mut self, field: &str, value: &str) {
@@ -53,6 +55,7 @@ impl FieldOverride for RendererText {
                 }
             }
             "tint" => self.tint = value.trim().parse().unwrap_or(self.tint),
+            "cast_shadows" => self.cast_shadows = value.trim().parse().unwrap_or(self.cast_shadows),
             "align_horizontal" => {
                 let align = match value.trim().to_ascii_lowercase().as_str() {
                     "left" => AligmentHorizontal::Left,
@@ -87,6 +90,7 @@ impl FieldOverride for RendererText {
             FieldState::new("font_size", self.font_size),
             FieldState::new("bounds", self.bounds),
             FieldState::new("tint", self.tint),
+            FieldState::new("cast_shadows", self.cast_shadows),
             FieldState::new("align_horizontal", format!("{:?}", self.align_horizontal).to_lowercase()),
             FieldState::new("align_vertical", format!("{:?}", self.align_vertical).to_lowercase()),
         ]
@@ -106,6 +110,7 @@ impl RendererText {
             is_dirty: true,
             enabled: true,
             tint: Color::white(),
+            cast_shadows: true,
             owner: None,
         }
     }
@@ -122,6 +127,7 @@ impl RendererText {
             bounds: Vector2::new(1.0, 1.0),
             enabled: true,
             tint: Color::white(),
+            cast_shadows: true,
         }
     }
 }
@@ -135,6 +141,7 @@ pub struct RendererTextBuilder {
     bounds: Vector2,
     enabled: bool,
     tint: Color,
+    cast_shadows: bool,
 }
 impl RendererTextBuilder {
     pub fn font_asset(mut self, font_asset: Option<Arc<FontAsset>>) -> Self {
@@ -169,6 +176,10 @@ impl RendererTextBuilder {
         self.tint = tint;
         self
     }
+    pub fn cast_shadows(mut self, cast_shadows: bool) -> Self {
+        self.cast_shadows = cast_shadows;
+        self
+    }
     pub fn build(self) -> RendererText {
         RendererText {
             asset: Vec::new(),
@@ -181,6 +192,7 @@ impl RendererTextBuilder {
             is_dirty: true,
             enabled: self.enabled,
             tint: self.tint,
+            cast_shadows: self.cast_shadows,
             owner: None,
         }
     }

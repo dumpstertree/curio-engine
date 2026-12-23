@@ -147,6 +147,43 @@ mod tests {
         assert_eq!(state(&fields, "align_horizontal").as_str(), Some("right"));
         assert_eq!(state(&fields, "align_vertical").as_str(), Some("bottom"));
     }
+
+    // ---------- cast_shadows ----------
+
+    #[test]
+    fn casts_shadows_by_default() {
+        assert!(RendererText::default().cast_shadows);
+        assert!(RendererText::builder().build().cast_shadows);
+        assert_eq!(state(&RendererText::default().get_state(), "cast_shadows").as_bool(), Some(true));
+    }
+
+    #[test]
+    fn builder_turns_cast_shadows_off() {
+        let renderer = RendererText::builder().cast_shadows(false).build();
+        assert!(!renderer.cast_shadows);
+        assert_eq!(state(&renderer.get_state(), "cast_shadows").as_bool(), Some(false));
+    }
+
+    #[test]
+    fn apply_cast_shadows_valid_and_bad() {
+        let mut renderer = RendererText::default();
+        renderer.apply("cast_shadows", "false");
+        assert!(!renderer.cast_shadows);
+        renderer.apply("cast_shadows", "nope");
+        assert!(!renderer.cast_shadows, "a bad value should keep the current setting");
+        renderer.apply("cast_shadows", " true ");
+        assert!(renderer.cast_shadows);
+    }
+
+    #[test]
+    fn cast_shadows_round_trips_through_field_state() {
+        let source = RendererText::builder().cast_shadows(false).build();
+        let mut copy = RendererText::default();
+        for field in source.get_state() {
+            copy.apply(&field.field_name, field.data.to_string().trim_matches('"'));
+        }
+        assert!(!copy.cast_shadows);
+    }
 }
 
 #[cfg(test)]
