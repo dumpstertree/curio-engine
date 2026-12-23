@@ -1,5 +1,5 @@
 use bytemuck::{self, cast_slice};
-use curio_core::{ASSET_UID_TEXTURE_FONT_ATLAS, Assets, GraphicsMapping, Ledger, Services, Severity, TextureAsset, Vector2};
+use curio_core::{ASSET_UID_TEXTURE_FONT_ATLAS, Assets, GraphicsMapping, Ledger, PassCounts, Services, Severity, TextureAsset, Vector2};
 use egui_wgpu::wgpu::{
     self, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, ColorWrites, CommandEncoder, FragmentState, LoadOp,
     MultisampleState, Operations, PipelineLayout, PipelineLayoutDescriptor, PrimitiveState, RenderPassColorAttachment, RenderPassDescriptor, RenderPassTimestampWrites, RenderPipeline, RenderPipelineDescriptor, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp,
@@ -568,6 +568,7 @@ impl UiOverlayPass {
             pass.set_pipeline(pipeline.as_ref().unwrap());
             pass.set_bind_group(0, bind_group.unwrap_or(self.font_bind_group.as_ref().unwrap()), &[]);
             pass.draw((*start as u32)..(end as u32), 0..1);
+            PassCounts::count("ui", (end - start) as u32, 1);
         }
     }
 }

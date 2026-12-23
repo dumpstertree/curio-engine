@@ -101,4 +101,24 @@ impl InputMapped {
         };
         return &self.default_axis;
     }
+    /// The scheme this holds the keys of; empty for a mapping made in code.
+    pub fn scheme(&self) -> &str {
+        &self.mapping.scheme
+    }
+    /// Is the action currently held down? False when it has no key.
+    pub fn is_down(&self, action: &str) -> bool {
+        self.get_button_or_default(action).is_down
+    }
+    /// Did the action go down this frame? False when it has no key.
+    pub fn is_pressed(&self, action: &str) -> bool {
+        self.get_button_or_default(action).went_down
+    }
+    /// Did the action go up this frame? False when it has no key.
+    pub fn is_released(&self, action: &str) -> bool {
+        self.get_button_or_default(action).went_up
+    }
+    /// The action's axis value. Zero when it has no axis.
+    pub fn axis(&self, action: &str) -> Vector2 {
+        self.get_axis_or_default(action).position
+    }
 }

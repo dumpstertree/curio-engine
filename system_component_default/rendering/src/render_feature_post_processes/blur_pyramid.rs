@@ -1,4 +1,5 @@
 use bytemuck::{Pod, Zeroable};
+use curio_core::PassCounts;
 use curio_core::Services;
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use std::borrow::Cow;
@@ -277,5 +278,6 @@ impl BlurPyramid {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
+        PassCounts::count("post", 3, 1);
     }
 }

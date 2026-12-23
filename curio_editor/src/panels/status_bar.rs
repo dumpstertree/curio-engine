@@ -38,7 +38,16 @@ pub fn show(ui: &mut Ui, state: &EditorState) {
                 widgets::row_label(ui, path.strip_prefix(&root).unwrap_or(path), theme::ACCENT);
             }
         }
-        _ => play_facts(ui, state),
+        TopTab::Input => {
+            let scheme = state.input.current().map(|s| s.name.as_str());
+            let player = state
+                .input
+                .player
+                .map(|p| state.input.schemes.players[p].name.as_str());
+            let picked: Vec<&str> = scheme.into_iter().chain(player).collect();
+            widgets::row_label(ui, &picked.join(" / "), theme::ACCENT);
+        }
+        TopTab::Play => play_facts(ui, state),
     }
     widgets::right(ui, |ui| {
         ui.add_space(4.0);
@@ -72,6 +81,7 @@ fn play_facts(ui: &mut Ui, state: &EditorState) {
         if let Some(gpu_ms) = state.stats.gpu_ms {
             facts.push((format!("{gpu_ms:.1}"), "ms gpu"));
         }
+        facts.push((state.stats.draws.to_string(), "draws"));
         for (value, unit) in facts {
             gap(ui);
             ui.label(value);

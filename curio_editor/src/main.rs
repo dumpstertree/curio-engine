@@ -9,6 +9,7 @@ mod frame_stats;
 mod fs_ops;
 mod icons;
 mod input_codes;
+mod input_state;
 mod pane;
 mod panels;
 mod penpot;

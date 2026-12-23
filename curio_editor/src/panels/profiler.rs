@@ -2,7 +2,7 @@ use crate::panels::widgets;
 use crate::runner::PROFILE_HISTORY_LEN;
 use crate::state::EditorState;
 use crate::theme;
-use curio_core::{GpuProfile, ProfileSample};
+use curio_core::{GpuProfile, PassCounts, ProfileSample};
 use eframe::egui::{self, RichText, Ui};
 
 // the 60 fps budget, drawn as a line on the frame graph
@@ -19,6 +19,7 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
         .show(ui, |ui| {
             summary(ui, state);
             frame_graph(ui, &state.profile_history, if slowest { state.slowest_index } else { None });
+            pass_table(ui, &profile.passes, gpu);
             if ui.available_width() >= SIDE_BY_SIDE_WIDTH {
                 ui.columns(2, |columns| {
                     cpu_tree(&mut columns[0], &profile.samples, profile.total_micros);
@@ -57,13 +58,109 @@ fn summary(ui: &mut Ui, state: &EditorState) {
     let history = &state.profile_history;
     let mean = history.iter().sum::<f64>() / history.len().max(1) as f64;
     let max = history.iter().cloned().fold(0.0, f64::max);
-    let facts = [("FPS", format!("{:.0}", state.stats.fps)), ("Frame", profile.frame.to_string()), ("CPU", ms(profile.total_micros)), ("CPU mean", ms(mean)), ("GPU", gpu), ("CPU max", ms(max))];
+    let total = PassCounts::total(&profile.passes);
+    let mesh = profile
+        .passes
+        .iter()
+        .find(|x| x.name == "mesh")
+        .cloned()
+        .unwrap_or_default();
+    let stats = &state.stats;
+    let bytes = |bytes: Option<u64>| bytes.map_or("unavailable".to_string(), |b| format!("{:.0} MB", b as f64 / 1_048_576.0));
+    let facts = [
+        ("FPS", format!("{:.0}", stats.fps), "Frames per second over the last half second"),
+        ("Draw calls", total.draws.to_string(), "Every draw the engine sent to the GPU in this frame"),
+        ("1% low", format!("{:.0}", stats.low_fps), "Frame rate over the slowest 1% of the last 15 seconds"),
+        ("Meshes", mesh.instances.to_string(), "Mesh instances drawn by the 3D pass"),
+        ("Longest gap", format!("{:.1} ms", stats.worst_ms), "The longest time between two frames in the last 15 seconds"),
+        ("Batches", mesh.draws.to_string(), "Draw calls those meshes took: fewer means more were drawn together"),
+        ("CPU", ms(profile.total_micros), "CPU time of this frame"),
+        ("Triangles", short_count(total.triangles), "Triangles sent to the GPU in this frame, in every pass"),
+        ("GPU", gpu, "GPU time of the newest frame measured"),
+        ("Memory", bytes(stats.memory), "The editor and the game together: they are one process"),
+        ("CPU mean", ms(mean), "Over the frames in the graph"),
+        ("CPU max", ms(max), "Over the frames in the graph"),
+        ("Frame", profile.frame.to_string(), "Frames since the game started"),
+    ];
     let count = if ui.available_width() < 330.0 { 1 } else { 2 };
     ui.columns(count, |columns| {
-        for (i, (name, value)) in facts.iter().enumerate() {
-            widgets::values(&mut columns[i % count], 0, name, std::slice::from_ref(value));
+        for (i, (name, value, tooltip)) in facts.iter().enumerate() {
+            let ui = &mut columns[i % count];
+            let top = ui.cursor().min;
+            widgets::values(ui, 0, name, std::slice::from_ref(value));
+            let row = egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.cursor().top()));
+            ui.interact(row, ui.id().with(name), egui::Sense::hover())
+                .on_hover_text(*tooltip);
         }
     });
+}
+
+/// What each kind of pass drew, with the GPU time of the timed passes that belong to it.
+fn pass_table(ui: &mut Ui, passes: &[PassCounts], gpu: Option<&GpuProfile>) {
+    if passes.is_empty() {
+        return;
+    }
+    let cells = |ui: &mut Ui, texts: [String; 5], color: egui::Color32| {
+        widgets::row(ui, |ui| {
+            let rect = ui.max_rect();
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let column = rect.width() / 5.0;
+            for (i, text) in texts.into_iter().enumerate() {
+                let (x, align) = if i == 0 { (rect.left(), egui::Align2::LEFT_CENTER) } else { (rect.left() + column * (i + 1) as f32, egui::Align2::RIGHT_CENTER) };
+                ui.painter()
+                    .text(egui::pos2(x, rect.center().y), align, text, font.clone(), color);
+            }
+        });
+    };
+    cells(ui, ["Pass", "Draws", "Inst", "Tris", "GPU ms"].map(str::to_string), theme::TEXT_MUTED);
+    let mut sorted: Vec<&PassCounts> = passes.iter().collect();
+    sorted.sort_by(|a, b| b.draws.cmp(&a.draws).then(a.name.cmp(&b.name)));
+    for pass in sorted {
+        let time = gpu
+            .and_then(|gpu| pass_micros(gpu, &pass.name))
+            .map_or("-".to_string(), |micros| format!("{:.2}", micros / 1000.0));
+        cells(ui, [title_case(&pass.name), pass.draws.to_string(), short_count(pass.instances), short_count(pass.triangles), time], theme::TEXT_PRIMARY);
+    }
+    if passes.iter().any(|x| x.name == "particles") {
+        widgets::note(ui, "Particles are drawn inside the mesh pass, which holds their GPU time.", theme::TEXT_MUTED);
+    }
+}
+
+/// The time of every timed pass drawing `name`. The names come from the render plugin: "3d", "shadow seat 0", "post bloom".
+fn pass_micros(gpu: &GpuProfile, name: &str) -> Option<f64> {
+    let prefixes: &[&str] = match name {
+        "mesh" => &["3d"],
+        "shadow" => &["shadow", "point shadow"],
+        "particles" => return None,
+        other => &[other],
+    };
+    let times: Vec<f64> = gpu
+        .samples
+        .iter()
+        .flat_map(|plugin| plugin.children.iter())
+        .filter(|sample| prefixes.iter().any(|p| sample.name.starts_with(p)))
+        .map(|sample| sample.micros)
+        .collect();
+    (!times.is_empty()).then(|| times.iter().sum())
+}
+
+fn title_case(name: &str) -> String {
+    if name == "ui" {
+        return "UI".to_string();
+    }
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+fn short_count(n: u64) -> String {
+    match n {
+        0..10_000 => n.to_string(),
+        10_000..1_000_000 => format!("{:.1}k", n as f64 / 1e3),
+        _ => format!("{:.2}M", n as f64 / 1e6),
+    }
 }
 
 fn cpu_tree(ui: &mut Ui, samples: &[ProfileSample], total: f64) {

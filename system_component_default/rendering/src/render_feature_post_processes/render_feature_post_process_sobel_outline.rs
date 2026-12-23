@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use camera::SysRecordCamera;
 use camera::camera_snapshot::CameraSnapshot;
-use curio_core::{Ledger, Services};
+use curio_core::{Ledger, PassCounts, Services};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use ext_rendering::{OutlineSettings, SysRecordOutline};
 use std::borrow::Cow;
@@ -209,5 +209,6 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessOutline {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.groups[index], &[]);
         pass.draw(0..3, 0..1);
+        PassCounts::count("post", 3, 1);
     }
 }

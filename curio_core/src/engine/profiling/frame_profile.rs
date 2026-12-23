@@ -1,4 +1,4 @@
-use crate::{GpuProfile, ProfileSample};
+use crate::{GpuProfile, PassCounts, ProfileSample};
 use serde::{Deserialize, Serialize};
 
 /// Where the CPU time of one Curio frame went: `update`, `tick` and `render`, each broken down by plugin.
@@ -10,11 +10,20 @@ pub struct FrameProfile {
     pub samples: Vec<ProfileSample>,
     #[serde(default)]
     pub gpu: Option<GpuProfile>,
+    /// What this frame drew, by pass. Summing or scaling frames leaves it alone: it belongs to one frame.
+    #[serde(default)]
+    pub passes: Vec<PassCounts>,
 }
 
 impl FrameProfile {
     pub fn new(frame: u64) -> FrameProfile {
-        FrameProfile { frame, total_micros: 0.0, samples: vec![], gpu: None }
+        FrameProfile {
+            frame,
+            total_micros: 0.0,
+            samples: vec![],
+            gpu: None,
+            passes: vec![],
+        }
     }
 
     /// Add a top-level sample, merging by name, and count it in the frame total.

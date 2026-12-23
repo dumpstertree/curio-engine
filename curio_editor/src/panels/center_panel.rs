@@ -166,7 +166,7 @@ fn game_texture(ui: &mut Ui, state: &mut EditorState) {
 /// guard the old `api.sendInput` callers had). Codes are translated to curio's
 /// own `ButtonCode`/`AxisCode` space here, at the egui boundary.
 fn forward_input(ui: &mut Ui, state: &mut EditorState, response: &egui::Response, rect: egui::Rect, tex_size: egui::Vec2) {
-    use crate::input_codes::egui_key_to_button_code;
+    use crate::input_codes::{egui_key_to_button_code, modifier_buttons};
     use crate::runner::InputEvent;
 
     if let Some(pos) = response.hover_pos() {
@@ -190,6 +190,18 @@ fn forward_input(ui: &mut Ui, state: &mut EditorState, response: &egui::Response
         if released {
             state.send_input(InputEvent::Button { code, pressed: false });
         }
+    }
+
+    // modifiers come as state, not events; losing focus lets go of them
+    let modifiers = if response.has_focus() { ui.input(|i| i.modifiers) } else { egui::Modifiers::NONE };
+    if state.mode == EditorMode::Playing {
+        let before = modifier_buttons(state.sent_modifiers);
+        for ((code, now), (_, before)) in modifier_buttons(modifiers).into_iter().zip(before) {
+            if now != before {
+                state.send_input(InputEvent::Button { code, pressed: now });
+            }
+        }
+        state.sent_modifiers = modifiers;
     }
 
     if response.has_focus() || response.clicked() {

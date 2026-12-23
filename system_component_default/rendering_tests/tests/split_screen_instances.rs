@@ -1,7 +1,7 @@
 //! Two seats side by side each draw their own instances of one mesh and material (b-xhcr): every seat's
 //! instance writes land before the pass is submitted, so a shared buffer gave every seat the last seat's data.
 
-use curio_core::{AssetCache, AssetCommon, AssetDatabase, AssetPipeline, Color, CurioNetwork, CurioNetworkParticipant, Formation, Gpu, GraphicsMapping, Ledger, Logger, Matrix4x4, NetworkModes, PluginCommon, Quaternion, Seat, Services, Severity, TextureAsset, Vector2, Vector3};
+use curio_core::{AssetCache, AssetCommon, AssetDatabase, AssetPipeline, Color, CurioNetwork, CurioNetworkParticipant, Formation, Gpu, GraphicsMapping, Ledger, Logger, Matrix4x4, NetworkModes, PassCounts, PluginCommon, Quaternion, Seat, Services, Severity, TextureAsset, Vector2, Vector3};
 use egui_wgpu::wgpu::{
     Backends, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Device, DeviceDescriptor, ErrorFilter, Extent3d, Features, Instance, InstanceDescriptor, Limits, Maintain, MapMode, Origin3d, PowerPreference, Queue, RequestAdapterOptions, TexelCopyBufferInfo, TexelCopyBufferLayout,
     TexelCopyTextureInfo, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
@@ -176,4 +176,13 @@ fn each_split_screen_seat_draws_its_own_instances() {
     let right = pixel(&pixels, width * 3 / 4, height / 2);
     assert!(is_red(left), "seat 0 should draw its own red quad, got {:?}", left);
     assert!(is_blue(right), "seat 1 should draw its own blue quad, got {:?}", right);
+
+    // the frame's draws were counted by pass: one quad per seat, then at least the step to display format
+    let passes = PassCounts::drain();
+    let mesh = passes
+        .iter()
+        .find(|x| x.name == "mesh")
+        .expect("mesh draws are counted");
+    assert_eq!((mesh.draws, mesh.instances, mesh.triangles), (2, 2, 2 * (quad().indicies.len() / 3) as u64));
+    assert!(passes.iter().any(|x| x.name == "post" && x.draws > 0), "{:?}", passes);
 }

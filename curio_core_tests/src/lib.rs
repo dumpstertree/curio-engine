@@ -12,6 +12,7 @@ pub mod engine {
     pub mod profiling {
         pub mod frame_profile;
         pub mod gpu_profile;
+        pub mod pass_counts;
         pub mod profile_sample;
     }
     pub mod curio;
@@ -38,6 +39,7 @@ pub mod input {
     pub mod button_state;
     pub mod input_mapped;
     pub mod input_raw;
+    pub mod input_schemes;
 }
 
 pub mod math {

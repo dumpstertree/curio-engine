@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use camera::SysRecordCamera;
 use cgmath::SquareMatrix;
-use curio_core::{Services, Vector2};
+use curio_core::{PassCounts, Services, Vector2};
 use egui_wgpu::wgpu;
 use ext_rendering::{SysRecordSunShafts, SysRecordWorldCurvature};
 use lighting::SysRecordSun;
@@ -342,6 +342,7 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessSunShafts {
                 pass.set_bind_group(0, &self.seat_groups[*seat].1, &[]);
                 pass.set_bind_group(1, shadow_group, &[]);
                 pass.draw(0..3, 0..1);
+                PassCounts::count("post", 3, 1);
             }
         }
         for (label, target, pipeline, group) in [("sun shafts blur x pass", &self.shafts_b, &self.blur_x_pipeline, &self.blur_x_group), ("sun shafts blur y pass", &self.shafts_a, &self.blur_y_pipeline, &self.blur_y_group)] {
@@ -349,10 +350,12 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessSunShafts {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
+            PassCounts::count("post", 3, 1);
         }
         let mut pass = Self::pass(encoder, "sun shafts composite pass", output_view, false, last);
         pass.set_pipeline(&self.composite_pipeline);
         pass.set_bind_group(0, &self.composite_groups[index], &[]);
         pass.draw(0..3, 0..1);
+        PassCounts::count("post", 3, 1);
     }
 }

@@ -1,5 +1,5 @@
 use crate::pane::Pane;
-use crate::panels::{asset_tab, center_panel, dock, figma_tab, inspector, left_panel, penpot_tab, placeholder, status_bar, top_bar, widgets};
+use crate::panels::{asset_tab, center_panel, dock, figma_tab, input_tab, inspector, left_panel, penpot_tab, status_bar, top_bar, widgets};
 use crate::project::Project;
 use crate::state::{CompileStatus, EditorMode, EditorState, TopTab};
 use crate::theme;
@@ -31,6 +31,9 @@ impl eframe::App for CurioEditorApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
 
+        // inspectors are drawn before anything that changes what they show, so text typed in one is
+        // kept by the same click that moves on; a click on a tab counts from the next frame
+        let tab = state.active_tab;
         let bar = Frame::NONE.fill(theme::BG_SECONDARY);
         egui::TopBottomPanel::top("top_bar")
             .frame(bar)
@@ -41,7 +44,13 @@ impl eframe::App for CurioEditorApp {
             .exact_height(status_bar::HEIGHT)
             .show(ctx, |ui| status_bar::show(ui, state));
 
-        match state.active_tab {
+        if tab != state.active_tab {
+            ctx.request_repaint();
+        }
+        if tab != TopTab::Input {
+            state.input.capturing = false;
+        }
+        match tab {
             TopTab::Play => {
                 side_pane(ctx, state, Pane::Left, left_panel::show);
                 side_pane(ctx, state, Pane::Right, |ui, state| inspector::show(ui, state));
@@ -49,13 +58,17 @@ impl eframe::App for CurioEditorApp {
                 center_pane(ctx, state, center_panel::show);
             }
             TopTab::Asset => {
-                side_pane(ctx, state, Pane::Left, asset_tab::show_tree);
                 side_pane(ctx, state, Pane::Right, asset_tab::show_inspector_for_selected);
+                side_pane(ctx, state, Pane::Left, asset_tab::show_tree);
                 center_pane(ctx, state, asset_tab::show_viewport);
                 figma_tab::show_dialog(ctx, state);
                 penpot_tab::show_dialog(ctx, state);
             }
-            TopTab::Input => center_pane(ctx, state, |ui, _| placeholder::show(ui, "Input schemes")),
+            TopTab::Input => {
+                side_pane(ctx, state, Pane::Right, input_tab::show_inspector);
+                side_pane(ctx, state, Pane::Left, input_tab::show_schemes);
+                center_pane(ctx, state, input_tab::show_actions);
+            }
         }
     }
 }

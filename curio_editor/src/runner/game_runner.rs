@@ -65,6 +65,8 @@ use std::{
 
 /// How many frame totals the profiler graph keeps.
 pub const PROFILE_HISTORY_LEN: usize = 240;
+// about 15 seconds at 60 fps: enough for the slowest 1% to be more than a frame or two
+const INTERVAL_HISTORY_LEN: usize = 900;
 
 #[derive(Default, Clone)]
 pub struct SharedGameData {
@@ -73,6 +75,8 @@ pub struct SharedGameData {
     pub profile: FrameProfile,
     // every kept frame's profile, oldest first; kept here so the ui sees every frame (and the slowest) even when it repaints slower
     pub profile_history: VecDeque<FrameProfile>,
+    // seconds from each frame's start to the next one's, oldest first; unlike a profile's total it includes every wait
+    pub frame_intervals: VecDeque<f64>,
 }
 
 pub static SHARED_DATA: Lazy<Mutex<SharedGameData>> = Lazy::new(|| Mutex::new(SharedGameData::default()));
@@ -290,6 +294,8 @@ impl GameRunner {
         self.setup_gpu();
 
         let frame_duration = Duration::from_micros(16_667); // ~60fps
+                                                            // None while not playing, so a pause is not measured as one slow frame
+        let mut last_frame: Option<Instant> = None;
 
         loop {
             let frame_start = Instant::now();
@@ -297,6 +303,15 @@ impl GameRunner {
             self.process_messages();
 
             let playing = matches!(self.state, RunnerState::Playing);
+            if let Some(last) = std::mem::replace(&mut last_frame, playing.then_some(frame_start)).filter(|_| playing) {
+                let mut shared_data = SHARED_DATA.lock();
+                shared_data
+                    .frame_intervals
+                    .push_back((frame_start - last).as_secs_f64());
+                while shared_data.frame_intervals.len() > INTERVAL_HISTORY_LEN {
+                    shared_data.frame_intervals.pop_front();
+                }
+            }
             if playing {
                 if let Some(x) = self.loaded_app.as_mut() {
                     x.app_instance.curio.update();
@@ -389,6 +404,7 @@ impl GameRunner {
                     let mut shared_data = SHARED_DATA.lock();
                     shared_data.profile = FrameProfile::default();
                     shared_data.profile_history.clear();
+                    shared_data.frame_intervals.clear();
                     drop(shared_data);
                     if let Some(rb) = self.readback.as_mut() {
                         rb.reset();

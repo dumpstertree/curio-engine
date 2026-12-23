@@ -164,6 +164,9 @@ pub struct EditorState {
     pub game_texture_handle: Option<eframe::egui::TextureHandle>,
 
     pub asset: crate::asset_state::AssetState,
+    pub input: crate::input_state::InputState,
+    /// The modifier keys the running game was last told about.
+    pub sent_modifiers: eframe::egui::Modifiers,
 
     // PNG previews are loaded lazily when selected and kept until another PNG is
     pub png_preview: Option<PngPreview>,
@@ -181,6 +184,7 @@ pub struct EditorState {
 impl EditorState {
     pub fn new(project: Project) -> Self {
         let project_path = project.project_path.clone();
+        let input = crate::input_state::InputState::new(&project_path);
         Self {
             active_tab: TopTab::Play,
             mode: EditorMode::Stopped,
@@ -214,6 +218,8 @@ impl EditorState {
             runner_started: AtomicBool::new(false),
             game_texture_handle: None,
             asset: crate::asset_state::AssetState::new(),
+            input,
+            sent_modifiers: eframe::egui::Modifiers::NONE,
             png_preview: None,
             png_preview_error: None,
             preview: PreviewView::new(),
@@ -340,6 +346,7 @@ impl EditorState {
     fn press_play_start(&mut self) {
         self.ensure_runner_started();
         self.send(GameMessage::Start);
+        self.sent_modifiers = eframe::egui::Modifiers::NONE;
         self.mode = EditorMode::Playing;
     }
 
