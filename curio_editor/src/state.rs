@@ -4,9 +4,12 @@
 //! there's no IPC boundary anymore, "call a command" and "call a method"
 //! are the same thing.
 
+use crate::build::{BuildMessage, BuildProgress, CargoReader};
 use crate::dock_tab::DockTab;
 use crate::frame_stats::FrameStats;
 use crate::git::GitState;
+use crate::log_level::LogLevel;
+use crate::log_line::LogLine;
 use crate::pane::Pane;
 use crate::png_viewer::PngPreview;
 use crate::prefab_picker::PrefabPicker;
@@ -22,7 +25,7 @@ use curio_core::{FrameProfile, GpuProfile, ObjectState, PluginGroupState, Projec
 
 use std::{
     collections::{HashSet, VecDeque},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -63,20 +66,6 @@ pub enum TopTab {
     Input,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogLevel {
-    Info,
-    Warn,
-    Error,
-}
-
-#[derive(Debug, Clone)]
-pub struct LogLine {
-    pub level: LogLevel,
-    pub message: String,
-    pub time: String,
-}
-
 fn timestamp() -> String {
     // No time-formatting crate pulled in for this — good enough for the
     // console overlay; swap for `time`/`chrono` if wall-clock display
@@ -96,7 +85,8 @@ struct CompileHandle {
     status: Mutex<CompileStatus>,
     child: Mutex<Option<Child>>,
     // What cargo printed, for the console. The engine's logger is no use here: the console reads the game's copy of it.
-    output: Mutex<Vec<String>>,
+    output: Mutex<Vec<BuildMessage>>,
+    progress: Mutex<BuildProgress>,
     // Bumped by every spawn and cancel, so a build thread can tell it was cancelled before storing its child.
     generation: AtomicU64,
 }
@@ -107,6 +97,7 @@ impl Default for CompileHandle {
             status: Mutex::new(CompileStatus::Idle),
             child: Mutex::new(None),
             output: Mutex::new(Vec::new()),
+            progress: Mutex::new(BuildProgress::default()),
             generation: AtomicU64::new(0),
         }
     }
@@ -122,6 +113,7 @@ pub struct EditorState {
     pub mode: EditorMode,
     pub compile_status: CompileStatus,
     compile: Arc<CompileHandle>,
+    build_started: Option<Instant>,
 
     pub logs: VecDeque<LogLine>,
     pub unread_logs: usize,
@@ -203,6 +195,7 @@ impl EditorState {
             mode: EditorMode::Stopped,
             compile_status: CompileStatus::Idle,
             compile: Arc::new(CompileHandle::default()),
+            build_started: None,
             logs: VecDeque::new(),
             unread_logs: 0,
             dock: None,
@@ -491,8 +484,8 @@ impl EditorState {
         self.poll_compile();
         self.poll_screenshot();
         let build_lines = std::mem::take(&mut *self.compile.output.lock());
-        for line in build_lines {
-            self.push_log(line);
+        for message in build_lines {
+            self.push_entry(message.level, message.text);
         }
         self.poll_logs();
         let load_error = SHARED_DATA.lock().load_error.take();
@@ -608,8 +601,12 @@ impl EditorState {
             LogLevel::Info
         };
 
+        self.push_entry(level, line);
+    }
+
+    fn push_entry(&mut self, level: LogLevel, message: String) {
         self.logs
-            .push_back(LogLine { level, message: line, time: timestamp() });
+            .push_back(LogLine::new(level, message, timestamp()));
         while self.logs.len() > 500 {
             self.logs.pop_front();
         }
@@ -636,12 +633,19 @@ impl EditorState {
         self.send(GameMessage::Resize(resolution.0, resolution.1));
     }
 
+    /// How far the running build is, and for how long it has been going.
+    pub fn build_progress(&self) -> (BuildProgress, Duration) {
+        (self.compile.progress.lock().clone(), self.build_started.map_or(Duration::ZERO, |at| at.elapsed()))
+    }
+
     // ── Compile process management ──────────────────────────────────────────
 
     fn spawn_compile(&mut self) {
         let project = self.project.lock().clone();
         *self.compile.status.lock() = CompileStatus::Compiling;
         self.compile.output.lock().clear();
+        *self.compile.progress.lock() = BuildProgress::default();
+        self.build_started = Some(Instant::now());
         *self.compile.child.lock() = None;
 
         let generation = self.compile.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -652,8 +656,19 @@ impl EditorState {
             for arg in &project.build_args {
                 command.arg(arg);
             }
+            // the compiler then sends each message whole; a project that asks for another format gets that one
+            if !project
+                .build_args
+                .iter()
+                .any(|arg| arg.starts_with("--message-format"))
+            {
+                command.arg("--message-format=json");
+            }
             command
                 .current_dir(&project.project_path)
+                // cargo leaves its progress bar out when it does not write to a terminal
+                .env("CARGO_TERM_PROGRESS_WHEN", "always")
+                .env("CARGO_TERM_PROGRESS_WIDTH", "100")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
 
@@ -663,7 +678,7 @@ impl EditorState {
                     handle
                         .output
                         .lock()
-                        .push(format!("error: failed to start cargo: {e}"));
+                        .push(BuildMessage::new(LogLevel::Error, format!("error: failed to start cargo: {e}")));
                     *handle.status.lock() = CompileStatus::Error;
                     return;
                 }
@@ -672,6 +687,7 @@ impl EditorState {
             // Stored before the blocking stderr read so cancel_compile can kill it mid-build.
             let pid = child.id();
             let stderr = child.stderr.take();
+            let stdout = child.stdout.take();
             {
                 let mut slot = handle.child.lock();
                 if handle.generation.load(Ordering::SeqCst) != generation {
@@ -682,10 +698,22 @@ impl EditorState {
                 *slot = Some(child);
             }
 
+            // both are read at once: cargo stops when either pipe fills up
+            let messages = stdout.map(|stdout| {
+                let handle = handle.clone();
+                std::thread::spawn(move || {
+                    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                        if let Some(message) = BuildMessage::from_json(&line) {
+                            handle.output.lock().push(message);
+                        }
+                    }
+                })
+            });
             if let Some(stderr) = stderr {
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    handle.output.lock().push(line);
-                }
+                read_cargo(stderr, &handle);
+            }
+            if let Some(messages) = messages {
+                messages.join().ok();
             }
 
             // Poll rather than wait() so the lock is never held while cargo runs; a child that is gone or replaced means this build was cancelled.
@@ -705,7 +733,7 @@ impl EditorState {
                             handle
                                 .output
                                 .lock()
-                                .push(format!("error: failed to wait for cargo: {e}"));
+                                .push(BuildMessage::new(LogLevel::Error, format!("error: failed to wait for cargo: {e}")));
                             *handle.status.lock() = CompileStatus::Error;
                             return;
                         }
@@ -752,6 +780,35 @@ impl EditorState {
             self.expanded_nodes.insert(path.to_string());
         }
     }
+}
+
+/// Follows cargo's plain output until it ends. The progress bar is redrawn with a carriage return, so that ends a line too.
+fn read_cargo(output: impl Read, handle: &CompileHandle) {
+    let mut reader = CargoReader::default();
+    let mut line = Vec::new();
+    for byte in BufReader::new(output).bytes().map_while(Result::ok) {
+        if byte != b'\n' && byte != b'\r' {
+            line.push(byte);
+            continue;
+        }
+        let (messages, progress) = reader.read(&String::from_utf8_lossy(&line));
+        line.clear();
+        if !messages.is_empty() {
+            handle.output.lock().extend(messages);
+        }
+        if let Some(progress) = progress {
+            let mut current = handle.progress.lock();
+            // a line about one crate between two redraws must not empty the bar
+            if progress.total > 0 || current.total == 0 {
+                *current = progress;
+            }
+        }
+    }
+    let (messages, _) = reader.read(&String::from_utf8_lossy(&line));
+    handle
+        .output
+        .lock()
+        .extend(messages.into_iter().chain(reader.finish()));
 }
 
 fn resolve_object<'a>(tab_group_state: &'a PluginGroupState, selected_instance: &str, active_left_tab: usize, path: &[usize]) -> Option<&'a ObjectState> {

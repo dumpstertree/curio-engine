@@ -72,23 +72,59 @@ fn controls(ui: &mut Ui, state: &mut EditorState) {
 fn idle(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
     backdrop(ui, state, rect);
 
-    let building = state.compile_status == CompileStatus::Compiling;
-    let text = if building { "Building..." } else { "Press Play to launch" };
+    if state.compile_status == CompileStatus::Compiling {
+        build_progress(ui, state, rect);
+        return;
+    }
     let galley = ui
         .painter()
-        .layout_no_wrap(text.to_string(), egui::FontId::proportional(13.0), theme::ACCENT);
+        .layout_no_wrap("Press Play to launch".to_string(), egui::FontId::proportional(13.0), theme::ACCENT);
     let button = egui::Rect::from_center_size(rect.center(), galley.size() + egui::vec2(48.0, 16.0));
-    let response = ui.interact(button, ui.id().with("idle_play"), if building { Sense::hover() } else { Sense::click() });
-    let fill = if response.hovered() && !building { theme::BG_ACTIVE } else { theme::BG_SECONDARY };
+    let response = ui.interact(button, ui.id().with("idle_play"), Sense::click());
+    let fill = if response.hovered() { theme::BG_ACTIVE } else { theme::BG_SECONDARY };
     ui.painter()
         .rect(button, 2.0, fill, Stroke::new(1.0_f32, theme::ACCENT), egui::StrokeKind::Inside);
     let icon = egui::Rect::from_center_size(egui::pos2(button.left() + 20.0, button.center().y), egui::Vec2::splat(13.0));
-    icons::paint(ui.painter(), icon, if building { Icon::Reload } else { Icon::Play }, theme::ACCENT);
+    icons::paint(ui.painter(), icon, Icon::Play, theme::ACCENT);
     ui.painter()
         .galley(egui::pos2(button.left() + 34.0, button.center().y - galley.size().y / 2.0), galley, theme::ACCENT);
     if response.clicked() {
         state.play();
     }
+}
+
+/// A box in the middle with how many crates are built, a bar, and the ones being worked on.
+fn build_progress(ui: &mut Ui, state: &EditorState, rect: egui::Rect) {
+    let (progress, elapsed) = state.build_progress();
+    let size = egui::vec2(360.0_f32.min(rect.width() - 24.0), 76.0);
+    let panel = egui::Rect::from_center_size(rect.center(), size);
+    let painter = ui.painter_at(panel);
+    painter.rect(panel, 2.0, theme::BG_SECONDARY, Stroke::new(1.0_f32, theme::ACCENT), egui::StrokeKind::Inside);
+    let inner = panel.shrink2(egui::vec2(12.0, 10.0));
+    let font = egui::FontId::proportional(13.0);
+
+    let title = if progress.total > 0 { format!("Building {} of {}", progress.done, progress.total) } else { "Building".to_string() };
+    painter.text(inner.left_top(), egui::Align2::LEFT_TOP, title, font.clone(), theme::ACCENT);
+    let seconds = elapsed.as_secs();
+    painter.text(inner.right_top(), egui::Align2::RIGHT_TOP, format!("{}:{:02}", seconds / 60, seconds % 60), font, theme::TEXT_MUTED);
+
+    let bar = egui::Rect::from_min_size(inner.left_top() + egui::vec2(0.0, 23.0), egui::vec2(inner.width(), 8.0));
+    painter.rect(bar, 1.0, theme::BG_PRIMARY, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Inside);
+    let filled = match progress.fraction() {
+        Some(fraction) => bar.with_max_x(bar.left() + bar.width() * fraction),
+        // no length to show yet: a piece going back and forth says it has not stopped
+        None => {
+            let along = (elapsed.as_secs_f32() * 1.6).sin() * 0.5 + 0.5;
+            let left = bar.left() + bar.width() * 0.8 * along;
+            egui::Rect::from_min_max(egui::pos2(left, bar.top()), egui::pos2(left + bar.width() * 0.2, bar.bottom()))
+        }
+    };
+    painter.rect_filled(filled, 1.0, theme::ACCENT);
+
+    let mut detail = egui::text::LayoutJob::simple_singleline(progress.detail, egui::FontId::proportional(12.0), theme::TEXT_MUTED);
+    detail.wrap = egui::text::TextWrapping::truncate_at_width(inner.width());
+    let detail = painter.layout_job(detail);
+    painter.galley(egui::pos2(inner.left(), inner.bottom() - detail.size().y), detail, theme::TEXT_MUTED);
 }
 
 /// Fills `rect` with the picture shown while no game runs.

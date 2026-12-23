@@ -22,8 +22,12 @@ pub fn show(ui: &mut Ui, state: &EditorState) {
     ui.set_clip_rect(rect);
     theme::tint(ui, theme::BG_SECONDARY, theme::ACCENT);
 
+    let building = match state.build_progress().0.fraction() {
+        Some(fraction) => format!("Building {:.0}%", fraction * 100.0),
+        None => "Building".to_string(),
+    };
     let (icon, text, fill) = match (state.compile_status, state.mode) {
-        (CompileStatus::Compiling, _) => (Icon::Reload, "Building", theme::CREAM),
+        (CompileStatus::Compiling, _) => (Icon::Reload, building.as_str(), theme::CREAM),
         (CompileStatus::Error, _) => (Icon::Warning, "Build failed", theme::RED),
         (_, EditorMode::Playing) => (Icon::Play, "Playing", theme::ACCENT),
         (_, EditorMode::Paused) => (Icon::Pause, "Paused", theme::ACCENT),

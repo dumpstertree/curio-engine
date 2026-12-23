@@ -1039,6 +1039,7 @@ dependencies = [
  "rendering",
  "rendering_static",
  "serde",
+ "serde_json",
  "serde_yaml",
  "tempfile",
  "time 0.1.0",
