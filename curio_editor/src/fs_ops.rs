@@ -335,6 +335,14 @@ pub fn get_facets(project_root: &str) -> FacetManifest {
 // `api.pickFile`
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// A project is picked by a file in it: a folder dialog shows its files but does not let them be chosen.
+pub fn pick_project() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("Curio project (.proj, Cargo.toml)", &[curio_core::Project::EXTENSION, "toml"])
+        .pick_file()
+        .map(|p| p.to_string_lossy().to_string())
+}
+
 pub fn pick_folder() -> Option<String> {
     rfd::FileDialog::new()
         .pick_folder()

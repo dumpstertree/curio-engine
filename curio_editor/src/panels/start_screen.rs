@@ -26,10 +26,10 @@ pub fn show(ctx: &egui::Context, state: &mut EditorState) {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     let mut action = None;
-    if let Some(folder) = state.start.poll_dialog() {
+    if let Some(path) = state.start.poll_dialog() {
         match &mut state.start.new_project {
-            Some(new) => new.location = folder,
-            None => action = Some(Action::Open(PathBuf::from(folder))),
+            Some(new) => new.location = path,
+            None => action = Some(Action::Open(PathBuf::from(path))),
         }
     }
 
@@ -126,7 +126,7 @@ fn open_form(ui: &mut Ui, state: &mut EditorState) -> Option<Action> {
             let typed = !start.path.trim().is_empty();
             let mut open = ui.add_enabled(typed, egui::Button::new("Open")).clicked();
             browse = ui
-                .add_enabled_ui(!browsing, |ui| widgets::small_icon_button(ui, Icon::Folder, "Browse for the project's folder").clicked())
+                .add_enabled_ui(!browsing, |ui| widgets::small_icon_button(ui, Icon::Folder, "Browse for a .proj file or a game's Cargo.toml").clicked())
                 .inner;
             let field = ui.add(
                 egui::TextEdit::singleline(&mut start.path)

@@ -50,6 +50,7 @@ mod tests {
         let project = Project::open(&game).unwrap();
         assert_eq!(project.name, "game");
         assert_eq!(project.build_args, vec!["--release"]);
+        assert_eq!(Project::open(&game.join("Cargo.toml")).unwrap(), project, "its Cargo.toml opens the same project");
 
         fs::write(game.join("Cargo.toml"), "[package]\nname = \"tool\"\n").unwrap();
         assert!(Project::open(&game)

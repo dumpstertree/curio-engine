@@ -17,10 +17,14 @@ impl Project {
     pub const EXTENSION: &'static str = "proj";
 
     /// Open a `.proj` file, or a folder: one without such a file still opens when it holds a game's `Cargo.toml`.
+    /// That `Cargo.toml` itself stands for its folder.
     pub fn open(path: &Path) -> Result<Project, String> {
-        let path = path
+        let mut path = path
             .canonicalize()
             .map_err(|e| format!("{}: {}", path.display(), e))?;
+        if path.is_file() && path.ends_with("Cargo.toml") {
+            path.pop();
+        }
         if path.is_file() {
             return Project::read(&path);
         }

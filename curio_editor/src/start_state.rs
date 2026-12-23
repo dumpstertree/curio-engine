@@ -1,3 +1,4 @@
+use crate::fs_ops;
 use crate::new_project::NewProject;
 use crate::recent_projects::RecentProjects;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -14,7 +15,7 @@ pub struct StartState {
     pub error: Option<String>,
     /// The first text field takes the keyboard on the next frame.
     pub focus: bool,
-    // the folder dialog blocks, so it runs on its own thread (see AssetState::pending_import)
+    // the file dialog blocks, so it runs on its own thread (see AssetState::pending_import)
     dialog: Option<Receiver<Option<String>>>,
 }
 
@@ -63,13 +64,15 @@ impl StartState {
         self.dialog.is_some()
     }
 
+    /// Asks for a project file to open, or for the folder a new project goes in while that form is up.
     pub fn browse(&mut self) {
+        let pick = if self.new_project.is_some() { fs_ops::pick_folder } else { fs_ops::pick_project };
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(crate::fs_ops::pick_folder()).ok());
+        std::thread::spawn(move || tx.send(pick()).ok());
         self.dialog = Some(rx);
     }
 
-    /// The folder picked in the dialog, once it closes with one.
+    /// The path picked in the dialog, once it closes with one.
     pub fn poll_dialog(&mut self) -> Option<String> {
         match self.dialog.as_ref()?.try_recv() {
             Err(TryRecvError::Empty) => None,
