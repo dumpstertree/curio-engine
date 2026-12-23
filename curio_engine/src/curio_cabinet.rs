@@ -305,7 +305,7 @@ impl ApplicationHandler for CabinetWindowOwner {
         Services::set(services_ptr);
 
         // ── load the application plugin and open ─────────────────────────────
-        let path = format!("{}/target/release/", self.project.project_path);
+        let path = self.project.library_folder();
         let stem = expected_plugin_stem(self.project.project_path.as_str());
         let mut loaded = load_curio(Path::new(&path), services_ptr, stem.as_deref());
 

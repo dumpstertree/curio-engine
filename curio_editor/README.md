@@ -745,6 +745,16 @@ rough order of likelihood:
 - Facets (`get_facets`/`FacetManifest`) are ported to `fs_ops.rs` but not
   wired into any UI yet — the original never showed them anywhere either
   outside of what would presumably be prefab component editing
-- File picker / native "Load project" dialog — same as before, just reads
-  `./test.proj` on launch
 
+## Projects
+
+`curio_editor [folder or .proj file]` opens a project. Without one it opens the `.proj` file in the working directory,
+else the start screen. A project is the crate folder its `.proj` file is in:
+
+```yaml
+name: My Game
+build_args: [--release]
+```
+
+`project_path` is optional and only needed when the crate is somewhere else. New projects are written from `template/`,
+which `curio_editor_tests` compiles, so an engine change that breaks the starter game fails the tests.

@@ -1,5 +1,5 @@
 use crate::gpu_pass_timer::GpuPassTimer;
-use curio_core::{FrustrumPlanes, Matrix4x4, Services, Vector3};
+use curio_core::{FrustrumPlanes, Matrix4x4, PassCounts, Services, Vector3};
 use egui_wgpu::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupLayout, BindingResource, Buffer, BufferBinding, BufferDescriptor, BufferUsages, CommandEncoder, Extent3d, IndexFormat, LoadOp, Operations, RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPipeline, StoreOp, Texture, TextureAspect,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
@@ -225,6 +225,7 @@ impl PointShadowAtlas {
                     pass.set_vertex_buffer(1, instance_buffer.slice(..));
                     pass.set_index_buffer(mesh.get_index_buffer_for_device().slice(..), IndexFormat::Uint32);
                     pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, *first as u32..(*first + *count) as u32);
+                    PassCounts::count("shadow", mesh.indicies.len() as u32, *count as u32);
                 }
             }
         }

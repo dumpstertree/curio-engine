@@ -48,6 +48,16 @@ impl TreeNode {
         self.loaded = true;
     }
 
+    /// Reads every folder below this one, for the filter to look through.
+    pub fn load_all(&mut self) {
+        if self.entry.is_dir && !self.loaded {
+            self.load_children();
+        }
+        for child in &mut self.children {
+            child.load_all();
+        }
+    }
+
     fn ensure_meta(&mut self) {
         if self.meta.is_none() && !self.entry.is_dir {
             self.meta = Some(fs_ops::get_or_create_meta(&self.entry.path));
@@ -73,6 +83,8 @@ impl TreeNode {
 
 pub struct AssetState {
     pub roots: Vec<TreeNode>,
+    /// Only files whose name contains this are listed; empty shows the tree.
+    pub filter: String,
     pub roots_loaded: bool,
     pub load_error: Option<String>,
 
@@ -114,6 +126,7 @@ impl AssetState {
     pub fn new() -> Self {
         Self {
             roots: Vec::new(),
+            filter: String::new(),
             roots_loaded: false,
             load_error: None,
             selected_path: None,
@@ -293,24 +306,6 @@ impl AssetState {
                 }
             }
 
-            TreeAction::ToggleIncluded(path) => {
-                let mut new_meta = None;
-                for root in &mut self.roots {
-                    if let Some(node) = root.find_mut(&path) {
-                        node.ensure_meta();
-                        if let Some(meta) = &mut node.meta {
-                            meta.included = !meta.included;
-                            new_meta = Some(meta.clone());
-                        }
-                        break;
-                    }
-                }
-                if let Some(meta) = new_meta {
-                    let _ = fs_ops::write_meta(&path, &meta);
-                    let _ = fs_ops::rebuild_manifest(project_root);
-                }
-            }
-
             TreeAction::StartRename(path, current_name) => {
                 self.renaming_path = Some(path);
                 self.rename_draft = current_name;
@@ -426,7 +421,6 @@ pub enum TreeAction {
     ToggleExpand(String),
     Select(String),
     EnsureMeta(String),
-    ToggleIncluded(String),
 
     StartRename(String, String),
     CancelRename,

@@ -1,6 +1,6 @@
 use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D, render_feature_3ds::particle_gpu_instance::ParticleGpuInstance};
 use camera::SysRecordCamera;
-use curio_core::{Assets, Ledger, Services, TextureAsset};
+use curio_core::{Assets, Ledger, PassCounts, Services, TextureAsset};
 use egui_wgpu::wgpu::{self, BindGroup, BindGroupLayout, BlendComponent, BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages, ColorTargetState, CompareFunction, DepthStencilState, Device, FragmentState, RenderPass, RenderPipeline};
 use ext_particles::{ParticleBlend, SysRecordParticleDraws};
 use std::{borrow::Cow, collections::HashMap};
@@ -209,6 +209,7 @@ impl RenderFeature3D for RenderFeatureDrawParticles {
             }
             render_pass.set_bind_group(0, &self.textures[&texture], &[]);
             render_pass.draw(0..6, start..end);
+            PassCounts::count("particles", 6, end - start);
         }
     }
     // SysRecordParticleDraws is replaced every particle tick, so a frame drawn twice still has its particles

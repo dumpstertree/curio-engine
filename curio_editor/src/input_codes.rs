@@ -6,6 +6,7 @@
 //! function keys past `F12`, modifiers, which egui delivers separately via
 //! `Modifiers`) maps to `None` and is simply not forwarded.
 
+use crate::input_schemes::InputCode;
 use curio_core::ButtonCode;
 
 pub fn egui_key_to_button_code(key: egui::Key) -> Option<ButtonCode> {
@@ -105,4 +106,47 @@ pub fn egui_key_to_button_code(key: egui::Key) -> Option<ButtonCode> {
         _ => return None,
     };
     Some(code)
+}
+
+/// Modifiers reach egui as state rather than key events, and it cannot tell left from right.
+pub fn modifier_buttons(modifiers: egui::Modifiers) -> [(ButtonCode, bool); 3] {
+    [(ButtonCode::ShiftLeft, modifiers.shift), (ButtonCode::ControlLeft, modifiers.ctrl), (ButtonCode::AltLeft, modifiers.alt)]
+}
+
+/// What is printed on the key, short enough for a button.
+pub fn label(code: InputCode) -> String {
+    let name = match code {
+        InputCode::Button(code) => format!("{code:?}"),
+        InputCode::Axis(code) => format!("{code:?}"),
+    };
+    let short = match name.as_str() {
+        "MousePrimary" => "Left click",
+        "MouseSecondary" => "Right click",
+        "ArrowUp" => "Up",
+        "ArrowDown" => "Down",
+        "ArrowLeft" => "Left",
+        "ArrowRight" => "Right",
+        "Backspace" => "Bksp",
+        "Escape" => "Esc",
+        "ShiftLeft" | "ShiftRight" => "Shift",
+        "ControlLeft" | "ControlRight" => "Ctrl",
+        "AltLeft" | "AltRight" => "Alt",
+        "CapsLock" => "Caps",
+        "Minus" => "-",
+        "Equal" => "=",
+        "Comma" => ",",
+        "Period" => ".",
+        "Slash" => "/",
+        "Semicolon" => ";",
+        "Quote" => "'",
+        "BracketLeft" => "[",
+        "BracketRight" => "]",
+        "Backquote" => "`",
+        "Backslash" => "\\",
+        other => other
+            .strip_prefix("Key")
+            .or_else(|| other.strip_prefix("Digit"))
+            .unwrap_or(other),
+    };
+    short.to_string()
 }

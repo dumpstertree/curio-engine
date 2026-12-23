@@ -1,6 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use camera::SysRecordCamera;
-use curio_core::{Ledger, Services};
+use curio_core::{Ledger, PassCounts, Services};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use ext_rendering::{AmbientOcclusionSettings, SysRecordAmbientOcclusion};
 use std::borrow::Cow;
@@ -227,6 +227,7 @@ impl RenderFeaturePostProcessAmbientOcclusion {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
+        PassCounts::count("post", 3, 1);
     }
 }
 

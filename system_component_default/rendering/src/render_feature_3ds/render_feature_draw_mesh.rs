@@ -1,5 +1,5 @@
 use crate::{camera_rendering_components::CameraRenderingComponents, render_feature_3d::RenderFeature3D, render_feature_3ds::mesh_batch::MeshBatch};
-use curio_core::{Ledger, Matrix4x4, Services, TextureAsset, Vector3};
+use curio_core::{Ledger, Matrix4x4, PassCounts, Services, TextureAsset, Vector3};
 use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, BlendState, Buffer, BufferAddress, BufferDescriptor, BufferUsages, ColorTargetState, Device, Face, FragmentState, RenderPass, RenderPipeline, ShaderModule, VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
 use ext_rendering::{DrawCall, MaterialShader, SysRecordRendering, data::mesh::Vertex};
 use lighting::{LightSystem, MAX_LIGHTS, SysRecordAmbient, SysRecordLights, SysRecordSun, visible_lights};
@@ -227,6 +227,7 @@ impl RenderFeatureDrawMesh {
 
             let (first, count) = (*first as u32, *count as u32);
             render_pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, first..first + count);
+            PassCounts::count("mesh", mesh.indicies.len() as u32, count);
         }
     }
 

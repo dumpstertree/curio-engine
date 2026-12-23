@@ -1,3 +1,4 @@
+use curio_core::PassCounts;
 use egui_wgpu::wgpu;
 use ext_rendering::UpscaleFilter;
 use std::borrow::Cow;
@@ -135,5 +136,6 @@ impl RenderFeatureUpscale {
             &[],
         );
         pass.draw(0..3, 0..1);
+        PassCounts::count("upscale", 3, 1);
     }
 }

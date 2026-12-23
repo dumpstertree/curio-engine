@@ -12,9 +12,7 @@ mod tests {
         assert!(project.build_args.is_empty());
     }
 
-    // load_local always reads the one fixed path ./test.proj relative to cwd,
-    // and cargo test runs with this package directory as cwd — so the whole
-    // contract lives in one sequential test that owns the file's lifecycle.
+    // load_local reads the .proj file in cwd, which cargo test sets to this package's folder, so one sequential test owns that file
     #[test]
     fn project_contract_through_cwd_file() {
         // 1. no test.proj present — load_local must panic with the
@@ -25,9 +23,12 @@ mod tests {
         // 2. a full project file parses every field
         let yaml = "name: Runner Test\nproject_path: ./fixtures/game\nbuild_args:\n  - --flag\n";
         assert!(fs::write("./test.proj", yaml.as_bytes()).is_ok());
+        assert!(fs::create_dir_all("./fixtures/game").is_ok());
+        assert!(fs::write("./fixtures/game/Cargo.toml", b"").is_ok());
         let project = Project::load_local();
+        assert!(fs::remove_dir_all("./fixtures").is_ok());
         assert_eq!(project.name, "Runner Test");
-        assert_eq!(project.project_path, "./fixtures/game");
+        assert!(project.project_path.ends_with("fixtures/game"), "{}", project.project_path);
         assert_eq!(project.build_args, vec!["--flag"]);
 
         // 3. build_args is optional — #[serde(default)]

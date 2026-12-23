@@ -43,5 +43,9 @@ impl Services {
         unsafe { &mut *self.assets }
     }
 }
+/// Which code and compiler this copy of the crate was built from (see build.rs). A host only starts a game with the same one.
+pub fn engine_stamp() -> u64 {
+    env!("CURIO_ENGINE_STAMP").parse().unwrap_or(0)
+}
 unsafe impl Send for Services {}
 unsafe impl Sync for Services {}

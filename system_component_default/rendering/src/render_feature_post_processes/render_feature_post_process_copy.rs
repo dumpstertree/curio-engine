@@ -1,3 +1,4 @@
+use curio_core::PassCounts;
 use egui_wgpu::wgpu;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -121,5 +122,6 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessCopy {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.groups[index], &[]);
         pass.draw(0..3, 0..1);
+        PassCounts::count("post", 3, 1);
     }
 }

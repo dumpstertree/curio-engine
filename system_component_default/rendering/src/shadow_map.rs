@@ -1,5 +1,5 @@
 use crate::shadow_system::SHADOW_SIZE;
-use curio_core::{FrustrumPlanes, Matrix4x4, Services};
+use curio_core::{FrustrumPlanes, Matrix4x4, PassCounts, Services};
 use egui_wgpu::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindingResource, Buffer, BufferDescriptor, BufferUsages, CommandEncoder, Extent3d, IndexFormat, LoadOp, Operations, RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPassTimestampWrites, RenderPipeline, Sampler,
     StoreOp, Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
@@ -148,6 +148,7 @@ impl ShadowMap {
             pass.set_vertex_buffer(1, instance_buffer.slice(byte_offset..));
             pass.set_index_buffer(mesh.get_index_buffer_for_device().slice(..), IndexFormat::Uint32);
             pass.draw_indexed(0..(mesh.indicies.len() as u32), 0, 0..matrices.len() as u32);
+            PassCounts::count("shadow", mesh.indicies.len() as u32, matrices.len() as u32);
             offset += matrices.len();
         }
     }

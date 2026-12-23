@@ -23,7 +23,6 @@ pub struct PrefabState {
 
     pub selected_path: Option<Vec<usize>>,
     pub expanded_nodes: HashSet<String>,
-    pub open_components: HashSet<String>,
 
     pub camera_reset_requested: bool,
 
@@ -46,7 +45,6 @@ impl PrefabState {
             load_error: None,
             selected_path: None,
             expanded_nodes: HashSet::new(),
-            open_components: HashSet::new(),
             camera_reset_requested: false,
             gizmo_mode: GizmoMode::default(),
             gizmo_space: GizmoSpace::default(),
@@ -99,12 +97,6 @@ impl PrefabState {
             PrefabAction::ToggleExpand(key) => {
                 if !self.expanded_nodes.remove(&key) {
                     self.expanded_nodes.insert(key);
-                }
-                return;
-            }
-            PrefabAction::ToggleComponentOpen(key) => {
-                if !self.open_components.remove(&key) {
-                    self.open_components.insert(key);
                 }
                 return;
             }
@@ -210,7 +202,7 @@ impl PrefabState {
                     }
                 }
             }
-            PrefabAction::ToggleExpand(_) | PrefabAction::ToggleComponentOpen(_) | PrefabAction::Select(_) | PrefabAction::RequestCameraReset => unreachable!("handled above"),
+            PrefabAction::ToggleExpand(_) | PrefabAction::Select(_) | PrefabAction::RequestCameraReset => unreachable!("handled above"),
         }
 
         self.raw = Some(new_raw);
@@ -320,7 +312,6 @@ fn split_last(path: &[usize]) -> Option<(Vec<usize>, usize)> {
 /// `asset_state.rs::TreeAction`.
 pub enum PrefabAction {
     ToggleExpand(String),
-    ToggleComponentOpen(String),
     Select(Option<Vec<usize>>),
     RequestCameraReset,
 

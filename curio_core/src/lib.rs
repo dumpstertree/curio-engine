@@ -32,6 +32,7 @@ pub use crate::io::assets::Assets;
 pub use crate::io::cache_metadata::CacheMetadata;
 pub use crate::io::file::File;
 pub use crate::io::logger::Logger;
+pub use crate::io::project::Project;
 pub use crate::io::severity::Severity;
 
 // assets
@@ -79,6 +80,7 @@ pub use crate::engine::nerve::Nerve;
 pub use crate::engine::plugin_common::PluginCommon;
 pub use crate::engine::profiling::frame_profile::FrameProfile;
 pub use crate::engine::profiling::gpu_profile::GpuProfile;
+pub use crate::engine::profiling::pass_counts::PassCounts;
 pub use crate::engine::profiling::profile_sample::ProfileSample;
 pub use crate::engine::record_clone::RecordClone;
 pub use crate::engine::record_common::RecordCommon;
@@ -91,7 +93,7 @@ pub use crate::engine::serialization::plugin_group_state::FieldState;
 pub use crate::engine::serialization::plugin_group_state::ObjectState;
 pub use crate::engine::serialization::plugin_group_state::PluginGroupState;
 pub use crate::engine::serialization::plugin_group_state::PluginState;
-pub use crate::engine::services::Services;
+pub use crate::engine::services::{engine_stamp, Services};
 
 // network
 pub use crate::network::network_modes::NetworkModes;
@@ -157,6 +159,7 @@ pub mod engine {
     pub mod profiling {
         pub(crate) mod frame_profile;
         pub(crate) mod gpu_profile;
+        pub(crate) mod pass_counts;
         pub(crate) mod profile_sample;
     }
     pub(crate) mod as_any;
@@ -203,6 +206,7 @@ pub mod io {
     pub(crate) mod cache_metadata;
     pub(crate) mod file;
     pub(crate) mod logger;
+    pub(crate) mod project;
     pub(crate) mod severity;
 }
 pub mod collections {

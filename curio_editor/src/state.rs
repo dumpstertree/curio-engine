@@ -4,18 +4,28 @@
 //! there's no IPC boundary anymore, "call a command" and "call a method"
 //! are the same thing.
 
+use crate::build::{BuildMessage, BuildProgress, CargoReader};
+use crate::dock_tab::DockTab;
+use crate::frame_stats::FrameStats;
+use crate::git::GitState;
+use crate::log_level::LogLevel;
+use crate::log_line::LogLine;
+use crate::pane::Pane;
 use crate::png_viewer::PngPreview;
 use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
 use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PREVIEW_REQUEST};
-use crate::project::Project;
+use crate::runner::capture::{Frame, CAPTURE_HEIGHT, CAPTURE_WIDTH};
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
+use crate::screenshot;
+use crate::start_state::StartState;
+use crate::theme;
 
-use curio_core::{Curio, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Severity};
+use curio_core::{FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
 
 use std::{
     collections::{HashSet, VecDeque},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -23,6 +33,7 @@ use std::{
         mpsc, Arc,
     },
     thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 use parking_lot::Mutex;
@@ -53,21 +64,6 @@ pub enum TopTab {
     Play,
     Asset,
     Input,
-    Prefab,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogLevel {
-    Info,
-    Warn,
-    Error,
-}
-
-#[derive(Debug, Clone)]
-pub struct LogLine {
-    pub level: LogLevel,
-    pub message: String,
-    pub time: String,
 }
 
 fn timestamp() -> String {
@@ -88,6 +84,9 @@ fn timestamp() -> String {
 struct CompileHandle {
     status: Mutex<CompileStatus>,
     child: Mutex<Option<Child>>,
+    // What cargo printed, for the console. The engine's logger is no use here: the console reads the game's copy of it.
+    output: Mutex<Vec<BuildMessage>>,
+    progress: Mutex<BuildProgress>,
     // Bumped by every spawn and cancel, so a build thread can tell it was cancelled before storing its child.
     generation: AtomicU64,
 }
@@ -97,6 +96,8 @@ impl Default for CompileHandle {
         Self {
             status: Mutex::new(CompileStatus::Idle),
             child: Mutex::new(None),
+            output: Mutex::new(Vec::new()),
+            progress: Mutex::new(BuildProgress::default()),
             generation: AtomicU64::new(0),
         }
     }
@@ -111,15 +112,20 @@ pub struct EditorState {
 
     pub mode: EditorMode,
     pub compile_status: CompileStatus,
-    pub compile_error: String,
     compile: Arc<CompileHandle>,
+    build_started: Option<Instant>,
 
     pub logs: VecDeque<LogLine>,
     pub unread_logs: usize,
-    pub console_open: bool,
+    pub dock: Option<DockTab>,
+    pub focused: Pane,
+    /// The size the game renders at.
+    pub resolution: (u32, u32),
+    pub stats: FrameStats,
+    /// Shown in the viewport while no game runs, rebuilt when its size changes.
+    pub idle_texture: Option<eframe::egui::TextureHandle>,
     log_polling: bool,
 
-    pub profiler_open: bool,
     // holds the shown profile still so its numbers can be read
     pub profiler_frozen: bool,
     pub profile: FrameProfile,
@@ -154,6 +160,17 @@ pub struct EditorState {
     pub game_texture_handle: Option<eframe::egui::TextureHandle>,
 
     pub asset: crate::asset_state::AssetState,
+    pub input: crate::input_state::InputState,
+    pub start: StartState,
+    pub git: GitState,
+    /// The game's newest frame, for a screenshot.
+    pub last_frame: Option<Frame>,
+    pub screenshot_at: Option<Instant>,
+    saving: Option<mpsc::Receiver<Result<String, String>>>,
+    // shown in the status bar for a few seconds
+    notice: Option<(String, eframe::egui::Color32, Instant)>,
+    /// The modifier keys the running game was last told about.
+    pub sent_modifiers: eframe::egui::Modifiers,
 
     // PNG previews are loaded lazily when selected and kept until another PNG is
     pub png_preview: Option<PngPreview>,
@@ -171,17 +188,22 @@ pub struct EditorState {
 impl EditorState {
     pub fn new(project: Project) -> Self {
         let project_path = project.project_path.clone();
+        let input = crate::input_state::InputState::new(&project_path);
+        let git = GitState::new(&project_path);
         Self {
             active_tab: TopTab::Play,
             mode: EditorMode::Stopped,
             compile_status: CompileStatus::Idle,
-            compile_error: String::new(),
             compile: Arc::new(CompileHandle::default()),
+            build_started: None,
             logs: VecDeque::new(),
             unread_logs: 0,
-            console_open: false,
+            dock: None,
+            focused: Pane::Center,
+            resolution: (CAPTURE_WIDTH, CAPTURE_HEIGHT),
+            stats: FrameStats::new(),
+            idle_texture: None,
             log_polling: false,
-            profiler_open: false,
             profiler_frozen: false,
             profile: FrameProfile::default(),
             profile_history: vec![],
@@ -202,6 +224,14 @@ impl EditorState {
             runner_started: AtomicBool::new(false),
             game_texture_handle: None,
             asset: crate::asset_state::AssetState::new(),
+            input,
+            start: StartState::new(),
+            git,
+            last_frame: None,
+            screenshot_at: None,
+            saving: None,
+            notice: None,
+            sent_modifiers: eframe::egui::Modifiers::NONE,
             png_preview: None,
             png_preview_error: None,
             preview: PreviewView::new(),
@@ -209,6 +239,114 @@ impl EditorState {
             prefab: PrefabState::new(),
             prefab_picker: PrefabPicker::new(),
         }
+    }
+
+    // ── Project ──────────────────────────────────────────────────────────────
+
+    pub fn has_project(&self) -> bool {
+        !self.project_path.is_empty()
+    }
+
+    /// Opens the project at `path`, a folder or `.proj` file, in place of the open one. On failure the start screen says why.
+    pub fn open_path(&mut self, path: &Path) {
+        // games read and write files relative to the working directory, and expect it to be their own folder
+        let opened = Project::open(path).and_then(|project| {
+            std::env::set_current_dir(&project.project_path).map_err(|e| format!("{}: {e}", project.project_path))?;
+            Ok(project)
+        });
+        match opened {
+            Ok(project) => {
+                self.replace_project(project);
+                self.start.shown = false;
+                let name = self.project.lock().name.clone();
+                self.start.recent.add(&name, &self.project_path);
+            }
+            Err(e) => {
+                self.start.show_open();
+                self.start.path = path.to_string_lossy().to_string();
+                self.start.error = Some(e);
+            }
+        }
+    }
+
+    pub fn close_project(&mut self) {
+        self.replace_project(Project::default());
+    }
+
+    /// Starts over with nothing of the last project left, keeping only the runner thread, which owns the GPU and lives as long as the editor.
+    fn replace_project(&mut self, project: Project) {
+        self.stop();
+        let mut fresh = EditorState::new(project.clone());
+        std::mem::swap(&mut fresh.game_tx, &mut self.game_tx);
+        std::mem::swap(&mut fresh.game_thread, &mut self.game_thread);
+        std::mem::swap(&mut fresh.runner_started, &mut self.runner_started);
+        fresh.project = self.project.clone();
+        *fresh.project.lock() = project;
+        fresh.set_resolution(self.resolution);
+        *self = fresh;
+        PREVIEW_REQUEST.lock().reload_assets();
+    }
+
+    /// Whether git may replace the project's files: not while a game runs or is being built from them.
+    pub fn can_change_files(&self) -> bool {
+        self.mode == EditorMode::Stopped && self.compile_status != CompileStatus::Compiling
+    }
+
+    pub fn tick_git(&mut self, ctx: &eframe::egui::Context) {
+        let focused = ctx.input(|i| i.focused);
+        if self.git.tick(focused) {
+            self.reload_project();
+        }
+        if let Some(wait) = self.git.next_tick() {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
+    /// Reads everything again after git changed the files. What was loaded before must not be saved over them.
+    fn reload_project(&mut self) {
+        let git = std::mem::take(&mut self.git);
+        let (tab, dock) = (self.active_tab, self.dock);
+        let folder = self.project_path.clone();
+        self.open_path(Path::new(&folder));
+        self.git = git;
+        self.active_tab = tab;
+        self.dock = dock;
+    }
+
+    // ── Screenshots ──────────────────────────────────────────────────────────
+
+    /// Saves the game's last frame into the project and puts it on the clipboard.
+    pub fn take_screenshot(&mut self, ctx: &eframe::egui::Context) {
+        let Some(frame) = &mut self.last_frame else { return };
+        screenshot::make_opaque(frame);
+        ctx.copy_image(eframe::egui::ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &frame.rgba));
+        let frame = Frame {
+            width: frame.width,
+            height: frame.height,
+            rgba: frame.rgba.clone(),
+        };
+        self.screenshot_at = Some(Instant::now());
+        let project = self.project_path.clone();
+        let (tx, rx) = mpsc::channel();
+        self.saving = Some(rx);
+        std::thread::spawn(move || tx.send(screenshot::save(&project, frame)).ok());
+    }
+
+    fn poll_screenshot(&mut self) {
+        let Some(saved) = self.saving.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.saving = None;
+        self.notice = Some(match saved {
+            Ok(file) => (format!("Saved {file}"), theme::ACCENT, Instant::now()),
+            Err(e) => (format!("Screenshot not saved: {e}"), theme::RED, Instant::now()),
+        });
+    }
+
+    pub fn current_notice(&self) -> Option<(&str, eframe::egui::Color32)> {
+        const SHOWN: Duration = Duration::from_secs(5);
+        self.notice
+            .as_ref()
+            .filter(|(_, _, at)| at.elapsed() < SHOWN)
+            .map(|(text, color, _)| (text.as_str(), *color))
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -274,8 +412,10 @@ impl EditorState {
     /// Mirrors the old store's `play()` — polling is now just "check this
     /// each frame" instead of a `setInterval`.
     pub fn play(&mut self) {
+        if self.git.is_changing_files() {
+            return;
+        }
         self.compile_status = CompileStatus::Compiling;
-        self.compile_error.clear();
         self.clear_logs();
         self.log_polling = true;
         self.spawn_compile();
@@ -289,9 +429,9 @@ impl EditorState {
         self.log_polling = false;
         self.mode = EditorMode::Stopped;
         self.compile_status = CompileStatus::Idle;
-        self.compile_error.clear();
         self.clear_logs();
         self.game_texture_handle = None;
+        self.last_frame = None;
         // Left panel (object tree), inspector, and the status bar's object/
         // instance counts all key off `tab_group_state` — clearing it (and
         // the selection state that pointed into it) is what makes them go
@@ -300,6 +440,7 @@ impl EditorState {
         // below, so it doesn't immediately get refilled with stale data
         // still sitting in `SHARED_DATA` from the run that just ended.
         self.tab_group_state = None;
+        self.stats = FrameStats::new();
         self.profile = FrameProfile::default();
         self.profile_history.clear();
         self.slowest_profile = FrameProfile::default();
@@ -329,6 +470,7 @@ impl EditorState {
     fn press_play_start(&mut self) {
         self.ensure_runner_started();
         self.send(GameMessage::Start);
+        self.sent_modifiers = eframe::egui::Modifiers::NONE;
         self.mode = EditorMode::Playing;
     }
 
@@ -340,7 +482,19 @@ impl EditorState {
 
     pub fn tick(&mut self) {
         self.poll_compile();
+        self.poll_screenshot();
+        let build_lines = std::mem::take(&mut *self.compile.output.lock());
+        for message in build_lines {
+            self.push_entry(message.level, message.text);
+        }
         self.poll_logs();
+        let load_error = SHARED_DATA.lock().load_error.take();
+        if let Some(error) = load_error {
+            self.stop();
+            self.push_log(format!("[ERROR]: {error}"));
+            self.dock = Some(DockTab::Console);
+            self.unread_logs = 0;
+        }
         let preview_lines = std::mem::take(&mut *PREVIEW_LOG.lock());
         for line in preview_lines {
             self.push_log(line);
@@ -348,6 +502,11 @@ impl EditorState {
         if self.mode != EditorMode::Stopped {
             self.refresh_tab_group();
             self.refresh_profile();
+            if self.mode == EditorMode::Playing {
+                self.stats.refresh();
+            } else {
+                self.stats.restart();
+            }
         }
     }
 
@@ -363,8 +522,9 @@ impl EditorState {
             }
             CompileStatus::Error => {
                 self.compile_status = CompileStatus::Error;
-                self.compile_error = "Build failed — see console for details".to_string();
-                // keep log polling running so the user can read the errors
+                // log polling keeps running, so the errors arrive in the console opened here
+                self.dock = Some(DockTab::Console);
+                self.unread_logs = 0;
             }
             _ => {}
         }
@@ -398,7 +558,7 @@ impl EditorState {
     }
 
     fn refresh_profile(&mut self) {
-        if !self.profiler_open || self.profiler_frozen {
+        if self.dock != Some(DockTab::Profiler) || self.profiler_frozen {
             return;
         }
         let mut shared_data = SHARED_DATA.lock();
@@ -433,20 +593,24 @@ impl EditorState {
 
     pub fn push_log(&mut self, line: String) {
         let lower = line.to_lowercase();
-        let level = if lower.contains("[error]") || lower.contains("error:") || lower.contains("panicked") {
+        let level = if lower.contains("[error]") || lower.starts_with("error") || lower.contains("error:") || lower.contains("panicked") {
             LogLevel::Error
-        } else if lower.contains("[warn]") || lower.contains("warning:") {
+        } else if lower.contains("[warn]") || lower.starts_with("warning") || lower.contains("warning:") {
             LogLevel::Warn
         } else {
             LogLevel::Info
         };
 
+        self.push_entry(level, line);
+    }
+
+    fn push_entry(&mut self, level: LogLevel, message: String) {
         self.logs
-            .push_back(LogLine { level, message: line, time: timestamp() });
+            .push_back(LogLine::new(level, message, timestamp()));
         while self.logs.len() > 500 {
             self.logs.pop_front();
         }
-        if !self.console_open {
+        if self.dock != Some(DockTab::Console) {
             self.unread_logs += 1;
         }
     }
@@ -456,11 +620,22 @@ impl EditorState {
         self.unread_logs = 0;
     }
 
-    pub fn toggle_console(&mut self) {
-        self.console_open = !self.console_open;
-        if self.console_open {
+    /// Opens the dock on `tab`, or closes it when it already shows that.
+    pub fn toggle_dock(&mut self, tab: DockTab) {
+        self.dock = if self.dock == Some(tab) { None } else { Some(tab) };
+        if self.dock == Some(DockTab::Console) {
             self.unread_logs = 0;
         }
+    }
+
+    pub fn set_resolution(&mut self, resolution: (u32, u32)) {
+        self.resolution = resolution;
+        self.send(GameMessage::Resize(resolution.0, resolution.1));
+    }
+
+    /// How far the running build is, and for how long it has been going.
+    pub fn build_progress(&self) -> (BuildProgress, Duration) {
+        (self.compile.progress.lock().clone(), self.build_started.map_or(Duration::ZERO, |at| at.elapsed()))
     }
 
     // ── Compile process management ──────────────────────────────────────────
@@ -468,6 +643,9 @@ impl EditorState {
     fn spawn_compile(&mut self) {
         let project = self.project.lock().clone();
         *self.compile.status.lock() = CompileStatus::Compiling;
+        self.compile.output.lock().clear();
+        *self.compile.progress.lock() = BuildProgress::default();
+        self.build_started = Some(Instant::now());
         *self.compile.child.lock() = None;
 
         let generation = self.compile.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -478,15 +656,29 @@ impl EditorState {
             for arg in &project.build_args {
                 command.arg(arg);
             }
+            // the compiler then sends each message whole; a project that asks for another format gets that one
+            if !project
+                .build_args
+                .iter()
+                .any(|arg| arg.starts_with("--message-format"))
+            {
+                command.arg("--message-format=json");
+            }
             command
                 .current_dir(&project.project_path)
+                // cargo leaves its progress bar out when it does not write to a terminal
+                .env("CARGO_TERM_PROGRESS_WHEN", "always")
+                .env("CARGO_TERM_PROGRESS_WIDTH", "100")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
 
             let mut child = match command.spawn() {
                 Ok(c) => c,
                 Err(e) => {
-                    Curio::log(Severity::Error, &format!("Failed to spawn cargo: {e}"));
+                    handle
+                        .output
+                        .lock()
+                        .push(BuildMessage::new(LogLevel::Error, format!("error: failed to start cargo: {e}")));
                     *handle.status.lock() = CompileStatus::Error;
                     return;
                 }
@@ -495,6 +687,7 @@ impl EditorState {
             // Stored before the blocking stderr read so cancel_compile can kill it mid-build.
             let pid = child.id();
             let stderr = child.stderr.take();
+            let stdout = child.stdout.take();
             {
                 let mut slot = handle.child.lock();
                 if handle.generation.load(Ordering::SeqCst) != generation {
@@ -505,10 +698,22 @@ impl EditorState {
                 *slot = Some(child);
             }
 
+            // both are read at once: cargo stops when either pipe fills up
+            let messages = stdout.map(|stdout| {
+                let handle = handle.clone();
+                std::thread::spawn(move || {
+                    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                        if let Some(message) = BuildMessage::from_json(&line) {
+                            handle.output.lock().push(message);
+                        }
+                    }
+                })
+            });
             if let Some(stderr) = stderr {
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    Curio::log(Severity::Info, &line);
-                }
+                read_cargo(stderr, &handle);
+            }
+            if let Some(messages) = messages {
+                messages.join().ok();
             }
 
             // Poll rather than wait() so the lock is never held while cargo runs; a child that is gone or replaced means this build was cancelled.
@@ -525,7 +730,10 @@ impl EditorState {
                         Ok(None) => {}
                         Err(e) => {
                             *slot = None;
-                            Curio::log(Severity::Error, &format!("Failed to wait for cargo: {e}"));
+                            handle
+                                .output
+                                .lock()
+                                .push(BuildMessage::new(LogLevel::Error, format!("error: failed to wait for cargo: {e}")));
                             *handle.status.lock() = CompileStatus::Error;
                             return;
                         }
@@ -572,6 +780,35 @@ impl EditorState {
             self.expanded_nodes.insert(path.to_string());
         }
     }
+}
+
+/// Follows cargo's plain output until it ends. The progress bar is redrawn with a carriage return, so that ends a line too.
+fn read_cargo(output: impl Read, handle: &CompileHandle) {
+    let mut reader = CargoReader::default();
+    let mut line = Vec::new();
+    for byte in BufReader::new(output).bytes().map_while(Result::ok) {
+        if byte != b'\n' && byte != b'\r' {
+            line.push(byte);
+            continue;
+        }
+        let (messages, progress) = reader.read(&String::from_utf8_lossy(&line));
+        line.clear();
+        if !messages.is_empty() {
+            handle.output.lock().extend(messages);
+        }
+        if let Some(progress) = progress {
+            let mut current = handle.progress.lock();
+            // a line about one crate between two redraws must not empty the bar
+            if progress.total > 0 || current.total == 0 {
+                *current = progress;
+            }
+        }
+    }
+    let (messages, _) = reader.read(&String::from_utf8_lossy(&line));
+    handle
+        .output
+        .lock()
+        .extend(messages.into_iter().chain(reader.finish()));
 }
 
 fn resolve_object<'a>(tab_group_state: &'a PluginGroupState, selected_instance: &str, active_left_tab: usize, path: &[usize]) -> Option<&'a ObjectState> {

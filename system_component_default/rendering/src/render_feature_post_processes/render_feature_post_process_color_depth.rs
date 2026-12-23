@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use curio_core::{Ledger, Services};
+use curio_core::{Ledger, PassCounts, Services};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use ext_rendering::{ColorDepthSettings, SysRecordColorDepth};
 use std::borrow::Cow;
@@ -166,5 +166,6 @@ impl RenderFeaturePostProcess for RenderFeaturePostProcessColorDepth {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.groups[index], &[]);
         pass.draw(0..3, 0..1);
+        PassCounts::count("post", 3, 1);
     }
 }

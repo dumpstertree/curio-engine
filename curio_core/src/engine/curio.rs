@@ -5,7 +5,7 @@ use crate::{engine::metadata::identity::Identity, ButtonCode, ButtonPressed, Com
 use crate::{
     engine::{curio_common::CurioCommon, serialization::plugin_group_state::CurioState},
     input::axis_code::AxisCode,
-    Formation, FrameProfile, GpuProfile, Ledger, PluginCommon, Portal, ProfileSample, Severity, Vector3, Version,
+    Formation, FrameProfile, GpuProfile, Ledger, PassCounts, PluginCommon, Portal, ProfileSample, Severity, Vector3, Version,
 };
 use egui_wgpu::wgpu::{Texture, TextureView};
 use std::{collections::HashMap, time::Instant};
@@ -171,6 +171,9 @@ impl CurioCommon for Curio {
             let start = Instant::now();
             x.render(output_texture, output_view, &mut encoder, &mut self.ledgers, &mut self.nerves);
             render.add_child(ProfileSample::since(&x.name(), start));
+            for counts in x.drain_pass_counts() {
+                PassCounts::merge_into(&mut self.profile.passes, counts);
+            }
         }
         render.micros = ProfileSample::elapsed_micros(render_start);
         self.profile.add(render);

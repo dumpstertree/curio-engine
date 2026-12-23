@@ -1,5 +1,5 @@
 use crate::input::axis_code::AxisCode;
-use crate::{ButtonCode, ButtonPressed, ComponentState, GpuProfile, Nerve, PluginState, ProfileSample};
+use crate::{ButtonCode, ButtonPressed, ComponentState, GpuProfile, Nerve, PassCounts, PluginState, ProfileSample};
 use crate::{Commands, Ledger};
 use crate::{Formation, Vector3};
 use egui_wgpu::wgpu::{CommandEncoder, Texture, TextureView};
@@ -55,6 +55,12 @@ pub trait PluginCommon {
     /// Breakdown of the time spent in the last `tick`, shown under this Plugin in the profiler. Optional.
     fn drain_profile(&mut self) -> Vec<ProfileSample> {
         vec![]
+    }
+
+    /// What the last `render` drew. Asked of the Plugin because a loaded game has its own copy of this crate, and so its own tally;
+    /// the default returns that, so a Plugin only has to call `PassCounts::count` beside its draws.
+    fn drain_pass_counts(&mut self) -> Vec<PassCounts> {
+        PassCounts::drain()
     }
 
     /// Event called after the host submitted the commands `render` encoded, so GPU results can be read back. Optional.

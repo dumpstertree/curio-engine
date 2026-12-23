@@ -1,0 +1,32 @@
+[package]
+name = "curio_editor-tests"
+version = "0.1.0"
+edition = "2024"
+# the starter game's own build script, so it is compiled and run too
+build = "../curio_editor/template/build.rs"
+
+[dependencies]
+# what curio_editor/template/Cargo.toml.template lists
+curio_core = { workspace = true }
+gameplay = { workspace = true }
+rendering = { workspace = true }
+input = { workspace = true }
+networking = { workspace = true }
+time = { workspace = true }
+camera = { workspace = true }
+lighting = { workspace = true }
+rendering_static = { workspace = true }
+curio_entry = { path = "../system_component_default/gameplay_macros/curio_entry" }
+habit = { workspace = true }
+impulse = { workspace = true }
+ctor = "0.8.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_yaml = "0.9"
+serde_json = "1"
+
+[build-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_yaml = "0.9"
+
+[dev-dependencies]
+tempfile = "3"

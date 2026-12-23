@@ -12,6 +12,7 @@ pub mod engine {
     pub mod profiling {
         pub mod frame_profile;
         pub mod gpu_profile;
+        pub mod pass_counts;
         pub mod profile_sample;
     }
     pub mod curio;
@@ -57,4 +58,5 @@ pub mod io {
     pub mod asset_pipeline;
     pub mod file;
     pub mod logger;
+    pub mod project;
 }
