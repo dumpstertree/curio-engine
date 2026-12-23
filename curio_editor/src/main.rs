@@ -15,6 +15,7 @@ mod icons;
 mod input_codes;
 mod input_schemes;
 mod input_state;
+mod leave;
 mod log_level;
 mod log_line;
 mod new_project;
@@ -37,6 +38,7 @@ mod screenshot;
 mod start_state;
 mod state;
 mod theme;
+mod yaml;
 
 use app::CurioEditorApp;
 use curio_core::Project;

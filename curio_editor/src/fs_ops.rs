@@ -89,7 +89,12 @@ pub fn file_ext(name: &str) -> String {
     }
 }
 
-pub const SUPPORTED_EXTS: &[&str] = &[".png", ".glb", ".anim", ".comp"];
+pub const SUPPORTED_EXTS: &[&str] = &[".png", ".glb", ".anim", ".comp", ".yaml", ".yml", ".particles", ".audiogroup"];
+
+/// Files that are YAML, whatever they are called.
+pub fn is_yaml(name: &str) -> bool {
+    matches!(file_ext(name).as_str(), ".yaml" | ".yml" | ".particles" | ".audiogroup")
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Directory listing — .meta files hidden, dirs first then alpha, same as

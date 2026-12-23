@@ -1,11 +1,12 @@
 use crate::icons::Icon;
+use crate::leave::Leave;
 use crate::new_project::{expand_home, NewProject};
 use crate::panels::{center_panel, top_bar, widgets};
 use crate::recent_projects::RecentProjects;
 use crate::state::EditorState;
 use crate::theme;
 use eframe::egui::{self, RichText, Stroke, Ui};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const WIDTH: f32 = 620.0;
 const HEIGHT: f32 = 420.0;
@@ -51,9 +52,9 @@ pub fn show(ctx: &egui::Context, state: &mut EditorState) {
         });
 
     match action {
-        Some(Action::Open(path)) => state.open_path(&path),
+        Some(Action::Open(path)) => state.leave(ctx, Leave::Open(path)),
         Some(Action::Create(new)) => match new.create() {
-            Ok(folder) => state.open_path(&folder),
+            Ok(folder) => state.leave(ctx, Leave::Open(folder)),
             Err(e) => state.start.error = Some(e),
         },
         Some(Action::Forget(folder)) => state.start.recent.remove(&folder),
@@ -86,7 +87,7 @@ pub fn menu(ui: &mut Ui, state: &mut EditorState) {
         ui.menu_button("Open recent", |ui| {
             for (name, folder) in others {
                 if ui.button(name).on_hover_text(&folder).clicked() {
-                    state.open_path(Path::new(&folder));
+                    state.leave(ui.ctx(), Leave::Open(PathBuf::from(folder)));
                     ui.close_menu();
                 }
             }
@@ -96,7 +97,7 @@ pub fn menu(ui: &mut Ui, state: &mut EditorState) {
         .add_enabled(state.has_project(), egui::Button::new("Close project"))
         .clicked()
     {
-        state.close_project();
+        state.leave(ui.ctx(), Leave::Close);
         ui.close_menu();
     }
 }

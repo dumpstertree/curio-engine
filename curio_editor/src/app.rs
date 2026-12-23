@@ -1,5 +1,6 @@
+use crate::leave::Leave;
 use crate::pane::Pane;
-use crate::panels::{asset_tab, center_panel, dock, figma_tab, input_tab, inspector, left_panel, penpot_tab, start_screen, status_bar, top_bar, widgets};
+use crate::panels::{asset_tab, center_panel, dock, figma_tab, input_tab, inspector, left_panel, penpot_tab, start_screen, status_bar, top_bar, unsaved_dialog, widgets};
 use crate::state::{CompileStatus, EditorMode, EditorState, TopTab};
 use crate::theme;
 use curio_core::Project;
@@ -31,6 +32,11 @@ impl eframe::App for CurioEditorApp {
         let state = &mut self.state;
         state.tick();
         state.tick_git(ctx);
+        if ctx.input(|i| i.viewport().close_requested()) && !state.yaml.unsaved().is_empty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            state.leave = Some(Leave::Quit);
+        }
+        unsaved_dialog::show(ctx, state);
 
         // egui only repaints on input, so keep it going while something moves by itself
         let live = state.mode != EditorMode::Stopped || state.compile_status == CompileStatus::Compiling;

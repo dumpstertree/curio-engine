@@ -13,6 +13,7 @@ pub struct TreeRowState<'a> {
     pub renaming_path: &'a Option<String>,
     pub rename_draft: &'a str,
     pub confirming_delete_path: &'a Option<String>,
+    pub unsaved: &'a [String],
 }
 
 impl TreeRowState<'_> {
@@ -62,6 +63,9 @@ impl TreeRowState<'_> {
                 self.rename_field(ui, &entry.path, actions);
             } else {
                 widgets::row_label(ui, &entry.name, color);
+                if self.unsaved.contains(&entry.path) {
+                    widgets::unsaved_dot(ui);
+                }
             }
         });
         if (entry.is_dir && is_row(self.drop_target)) || is_row(self.dragging) {

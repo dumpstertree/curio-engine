@@ -89,6 +89,8 @@ pub struct AssetState {
     pub load_error: Option<String>,
 
     pub selected_path: Option<String>,
+    /// Files and folders that got a new path, or None when deleted, for whoever keeps things by path. Emptied by the reader.
+    pub moved: Vec<(String, Option<String>)>,
 
     // Note: there's no `drag_path` field anymore — which item is being
     // dragged is now tracked by egui's own `DragAndDrop` plugin (queried
@@ -130,6 +132,7 @@ impl AssetState {
             roots_loaded: false,
             load_error: None,
             selected_path: None,
+            moved: Vec::new(),
             drop_target: None,
             renaming_path: None,
             rename_draft: String::new(),
@@ -281,6 +284,20 @@ impl AssetState {
         }
     }
 
+    /// Keeps the selection on a file that moved, also when it was a folder around it that did.
+    fn path_changed(&mut self, from: String, to: Option<String>) {
+        if let Some(rest) = self
+            .selected_path
+            .as_deref()
+            .and_then(|path| path.strip_prefix(&from))
+        {
+            if rest.is_empty() || rest.starts_with('/') {
+                self.selected_path = to.as_ref().map(|to| format!("{to}{rest}"));
+            }
+        }
+        self.moved.push((from, to));
+    }
+
     pub fn apply(&mut self, action: TreeAction, project_root: &str) {
         match action {
             TreeAction::ToggleExpand(path) => {
@@ -326,9 +343,7 @@ impl AssetState {
                 let new_path = format!("{dir}/{new_name}");
                 if fs_ops::rename_path(&old_path, &new_path).is_ok() {
                     let _ = fs_ops::rename_path(&format!("{old_path}.meta"), &format!("{new_path}.meta"));
-                    if self.selected_path.as_deref() == Some(old_path.as_str()) {
-                        self.selected_path = Some(new_path);
-                    }
+                    self.path_changed(old_path, Some(new_path));
                     self.refresh_dir(&dir);
                     let _ = fs_ops::rebuild_manifest(project_root);
                 }
@@ -340,10 +355,8 @@ impl AssetState {
                 self.confirming_delete_path = None;
                 if fs_ops::delete_path(&path).is_ok() {
                     let _ = fs_ops::delete_path(&format!("{path}.meta"));
-                    if self.selected_path.as_deref() == Some(path.as_str()) {
-                        self.selected_path = None;
-                    }
                     let dir = path[..path.rfind('/').unwrap_or(0)].to_string();
+                    self.path_changed(path, None);
                     self.refresh_dir(&dir);
                     let _ = fs_ops::rebuild_manifest(project_root);
                 }
@@ -365,6 +378,7 @@ impl AssetState {
                 let dst = fs_ops::resolve_conflict(&target, &name);
                 if fs_ops::move_path(&source, &dst).is_ok() {
                     let _ = fs_ops::move_path(&format!("{source}.meta"), &format!("{dst}.meta"));
+                    self.path_changed(source, Some(dst));
                     self.refresh_dir(&target);
                     self.refresh_dir(&src_dir);
                     let _ = fs_ops::rebuild_manifest(project_root);

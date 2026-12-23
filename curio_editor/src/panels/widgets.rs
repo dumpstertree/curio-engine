@@ -56,6 +56,13 @@ pub fn icon(ui: &mut Ui, icon: Icon, color: Color32) {
     icons::paint(ui.painter(), rect, icon, color);
 }
 
+/// Marks a name whose file has unsaved changes.
+pub fn unsaved_dot(ui: &mut Ui) {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(8.0, ICON), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.0, theme::CREAM);
+    response.on_hover_text("Unsaved changes");
+}
+
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
     icon_button_sized(ui, icon, tooltip, egui::vec2(26.0, 22.0), false)
 }
