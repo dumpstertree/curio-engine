@@ -1,0 +1,33 @@
+[package]
+name = "{{crate}}"
+version = "0.1.0"
+edition = "2024"
+
+# the editor loads the game as a dynamic library
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[workspace]
+
+[dependencies]
+curio_core = { path = "{{engine}}/curio_core" }
+gameplay = { path = "{{engine}}/system_component_default/gameplay" }
+rendering = { path = "{{engine}}/system_component_default/rendering" }
+input = { path = "{{engine}}/system_component_default/input" }
+networking = { path = "{{engine}}/system_component_default/networking" }
+time = { path = "{{engine}}/system_component_default/time" }
+
+camera = { path = "{{engine}}/optional_systems/camera" }
+lighting = { path = "{{engine}}/optional_systems/lighting" }
+rendering_static = { path = "{{engine}}/optional_systems/rendering_static" }
+
+curio_entry = { path = "{{engine}}/system_component_default/gameplay_macros/curio_entry" }
+habit = { path = "{{engine}}/system_component_default/gameplay_macros/habit" }
+impulse = { path = "{{engine}}/system_component_default/gameplay_macros/impulse" }
+
+ctor = "0.8.0"
+serde = { version = "1.0", features = ["derive"] }
+
+[build-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_yaml = "0.9"

@@ -14,7 +14,7 @@
 //!   dies mid-run leaves a `HALT:` line and a nonzero exit instead of
 //!   bare panic noise.
 //!
-//! Exit codes: 0 done · 2 bad/missing scenario · 3 no ./test.proj ·
+//! Exit codes: 0 done · 2 bad/missing scenario · 3 no .proj file ·
 //! 4 no game plugin · 5 plugin died mid-run.
 
 use curio_engine::curio_cabinet::{self, expected_plugin_stem, load_curio, LoadedCurio};
@@ -175,7 +175,7 @@ impl Simulation {
 
         // ── project ───────────────────────────────────────────────────────
         let Ok(project) = catch_unwind(AssertUnwindSafe(|| Project::load_local())) else {
-            println!("HEADLESS: no ./test.proj in the working directory");
+            println!("HEADLESS: no .proj file in the working directory");
             return 3;
         };
 
@@ -214,7 +214,7 @@ impl Simulation {
         // ── load the game plugin ──────────────────────────────────────────
         lock_process_memory();
 
-        let path = format!("{}/target/release/", project.project_path);
+        let path = project.library_folder();
         let stem = expected_plugin_stem(project.project_path.as_str());
         match catch_unwind(AssertUnwindSafe(|| load_curio(Path::new(&path), services_ptr, stem.as_deref()))) {
             Ok(loaded) => {

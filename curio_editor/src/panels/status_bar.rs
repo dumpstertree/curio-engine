@@ -51,7 +51,7 @@ pub fn show(ui: &mut Ui, state: &EditorState) {
     }
     widgets::right(ui, |ui| {
         ui.add_space(4.0);
-        widgets::row_label(ui, "curio engine", theme::TEXT_MUTED);
+        widgets::row_label(ui, &state.project.lock().name, theme::TEXT_MUTED);
     });
 }
 

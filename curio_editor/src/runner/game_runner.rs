@@ -28,7 +28,6 @@
 //! argument (`None` here).
 
 use crate::preview::PreviewRunner;
-use crate::project::Project;
 use crate::runner::{
     capture::{lock_process_memory, record_readback, ReadbackBuffers, CAPTURE_HEIGHT, CAPTURE_WIDTH},
     plugin_loader::{self, load_library},
@@ -38,7 +37,7 @@ use curio_core::AssetDatabase;
 use curio_core::AssetPipeline;
 use curio_core::{AssetCache, Severity};
 use curio_core::{AxisCode, ButtonCode, ButtonPressed, Vector3};
-use curio_core::{ComponentState, Curio, CurioCommon, FrameProfile, Gpu, Logger, PluginGroupState, Services};
+use curio_core::{ComponentState, Curio, CurioCommon, FrameProfile, Gpu, Logger, PluginGroupState, Project, Services};
 
 use egui_wgpu::wgpu::{Adapter, CommandEncoderDescriptor, Device, DeviceDescriptor, Extent3d, Features, Instance, Limits, PowerPreference, Queue, RequestAdapterOptions, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor};
 
@@ -77,6 +76,8 @@ pub struct SharedGameData {
     pub profile_history: VecDeque<FrameProfile>,
     // seconds from each frame's start to the next one's, oldest first; unlike a profile's total it includes every wait
     pub frame_intervals: VecDeque<f64>,
+    // why the last Start did not start, until the ui takes it
+    pub load_error: Option<String>,
 }
 
 pub static SHARED_DATA: Lazy<Mutex<SharedGameData>> = Lazy::new(|| Mutex::new(SharedGameData::default()));
@@ -385,9 +386,19 @@ impl GameRunner {
                 GameMessage::Start => {
                     let project = self.project.lock().clone();
                     let services_ptr = self.services.as_deref().unwrap() as *const Services;
-                    let path = format!("{}/target/release/", project.project_path);
-                    let stem = expected_plugin_stem(&project.project_path);
-                    let loaded_curio = load_curio(Path::new(&path), services_ptr, stem.as_deref());
+                    // the last game goes first: loading unmaps the library its code is in
+                    self.loaded_app = None;
+                    let loaded = project
+                        .library()
+                        .and_then(|library| load_curio(&library, services_ptr));
+                    let loaded_curio = match loaded {
+                        Ok(loaded) => loaded,
+                        Err(e) => {
+                            self.state = RunnerState::Stopped;
+                            SHARED_DATA.lock().load_error = Some(format!("The game could not be loaded: {e}"));
+                            continue;
+                        }
+                    };
                     let mut app_instance = AppInstance::new(loaded_curio);
                     app_instance.app_instance.curio.window_opened();
                     self.loaded_app = Some(app_instance);
@@ -480,70 +491,43 @@ pub fn peek_curio(folder: &Path) -> Box<Vec<ComponentState>> {
     panic!("No curio plugin found");
 }
 
-/// Derive the plugin file stem the project's own crate produces
-/// (`package.name` with dashes as underscores, cargo's `lib` prefix).
-/// Returns None when the Cargo.toml is unreadable or has no package name.
-pub fn expected_plugin_stem(project_path: &str) -> Option<String> {
-    let manifest = std::fs::read_to_string(format!("{project_path}/Cargo.toml")).ok()?;
-    let mut in_package = false;
-    for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_package = line == "[package]";
-            continue;
-        }
-        if in_package && line.starts_with("name") {
-            let name = line.split('=').nth(1)?.trim().trim_matches(['"', '\'']);
-            return Some(format!("lib{}", name.replace('-', "_")));
-        }
+/// Runs the `curio_init` of the game in `library`.
+pub fn load_curio(library: &Path, services: *const Services) -> Result<LoadedCurio, String> {
+    load_library(library).map_err(|e| format!("{}: {e}", library.display()))?;
+    let slot = plugin_loader::library_slot().lock().unwrap();
+    let lib = slot
+        .as_ref()
+        .ok_or_else(|| "the library was unloaded".to_string())?;
+    type StampFn = unsafe extern "C" fn() -> u64;
+    let stamp = unsafe { lib.get::<StampFn>(b"curio_engine_stamp").map(|f| f()).ok() };
+    if stamp != Some(curio_core::engine_stamp()) {
+        let editor = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap_or(Path::new("?"));
+        return Err(format!(
+            "it was built with a different version of the engine. This editor was built from {}: point the engine paths in the game's Cargo.toml there, or build the editor from the engine the game uses",
+            editor.display()
+        ));
     }
-    None
-}
-
-pub fn load_curio(folder: &Path, gpu: *const Services, preferred_stem: Option<&str>) -> LoadedCurio {
-    println!("folder: {}", folder.as_os_str().to_str().unwrap());
-    let entries = std::fs::read_dir(folder).unwrap_or_else(|e| panic!("plugins folder not found at {:?}: {e}", folder));
-    let mut plugins: Vec<_> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|path| matches!(path.extension().and_then(|e| e.to_str()), Some("so") | Some("dll") | Some("dylib")))
-        .collect();
-    // A build dir may hold plugins from other projects (shared targets,
-    // leftovers). Always try this project's own crate first, so 'first .so
-    // with a curio_init wins' can never boot somebody else's game.
-    if let Some(stem) = preferred_stem {
-        plugins.sort_by_key(|path| if path.file_stem().and_then(|s| s.to_str()) == Some(stem) { 0 } else { 1 });
+    // a game that panics while starting must not take the editor down with it
+    let started = unsafe {
+        let init: Symbol<InitCurioFn> = lib
+            .get(b"curio_init")
+            .map_err(|_| "it has no function marked #[curio_entry]".to_string())?;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init(services)))
+    };
+    let raw = started.map_err(|payload| {
+        let message = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_else(|| "panic with no message".to_string());
+        format!("it panicked while starting: {message}")
+    })?;
+    if raw.is_null() {
+        return Err("curio_init returned nothing".to_string());
     }
-    for path in plugins {
-        if let Err(e) = load_library(&path) {
-            eprintln!("load_library failed for {:?}: {}", path, e);
-            continue;
-        }
-        let lib = plugin_loader::library_slot().lock().unwrap();
-        let Some(lib) = lib.as_ref() else { continue };
-        let curio = unsafe {
-            let f: Symbol<InitCurioFn> = if let Ok(f) = lib.get(b"curio_init") { f } else { continue };
-            // a plugin that panics in curio_init must not take the editor
-            // down with it — catch, report, and skip this library
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(gpu))) {
-                Ok(raw) if !raw.is_null() => Box::from_raw(raw),
-                Ok(_) => {
-                    eprintln!("curio_init null for {:?}", path);
-                    continue;
-                }
-                Err(payload) => {
-                    let msg = payload
-                        .downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                        .unwrap_or_else(|| "panic with no message".to_string());
-                    eprintln!("CURIO PLUGIN PANIC in {:?}:\n  {msg}\n  (the game crashed while initializing; fix the game and press play again)", path);
-                    continue;
-                }
-            }
-        };
-        eprintln!("loaded: {}", curio.identity.name);
-        return LoadedCurio { curio };
-    }
-    panic!("No curio plugin found");
+    let curio = unsafe { Box::from_raw(raw) };
+    eprintln!("loaded: {}", curio.identity.name);
+    Ok(LoadedCurio { curio })
 }

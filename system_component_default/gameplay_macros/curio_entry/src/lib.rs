@@ -19,6 +19,12 @@ pub fn curio_entry(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let expanded = quote! {
         #func
 
+        // asked by a host before curio_init
+        #[unsafe(no_mangle)]
+        pub extern "C" fn curio_engine_stamp() -> u64 {
+            curio_core::engine_stamp()
+        }
+
         #[unsafe(no_mangle)]
         pub extern "C" fn curio_init(
             services: *const curio_core::Services,

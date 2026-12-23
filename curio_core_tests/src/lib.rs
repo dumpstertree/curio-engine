@@ -59,4 +59,5 @@ pub mod io {
     pub mod asset_pipeline;
     pub mod file;
     pub mod logger;
+    pub mod project;
 }

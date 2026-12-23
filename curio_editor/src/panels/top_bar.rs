@@ -1,5 +1,5 @@
 use crate::icons::Icon;
-use crate::panels::widgets;
+use crate::panels::{start_screen, widgets};
 use crate::state::{EditorState, TopTab};
 use crate::theme;
 use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, Ui, UiBuilder};
@@ -7,7 +7,8 @@ use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, Ui, UiBuilder};
 pub const HEIGHT: f32 = 32.0;
 const TABS: &[(TopTab, &str)] = &[(TopTab::Play, "Play"), (TopTab::Asset, "Asset"), (TopTab::Input, "Input")];
 
-pub fn show(ui: &mut Ui, state: &mut EditorState) {
+/// The bar's full width, laid out from the left in the accent colour.
+pub fn strip(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEIGHT), Sense::hover());
     let mut ui = ui.new_child(
         UiBuilder::new()
@@ -17,15 +18,23 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
     let ui = &mut ui;
     ui.spacing_mut().item_spacing.x = 0.0;
     theme::tint(ui, theme::BG_SECONDARY, theme::ACCENT);
-    ui.add_space(8.0);
-    widgets::icon_menu(ui, Icon::Menu, "File menu", |ui| {
-        // none of these do anything yet
-        for label in ["New", "Load", "Undo", "Redo"] {
-            ui.add_enabled(false, egui::Button::new(label));
-        }
-    });
-    ui.add_space(8.0);
+    add_contents(ui);
+}
 
+pub fn file_menu(ui: &mut Ui, state: &mut EditorState) {
+    ui.add_space(8.0);
+    widgets::icon_menu(ui, Icon::Menu, "File menu", |ui| start_screen::menu(ui, state));
+    ui.add_space(8.0);
+}
+
+pub fn show(ui: &mut Ui, state: &mut EditorState) {
+    strip(ui, |ui| {
+        file_menu(ui, state);
+        tabs(ui, state);
+    });
+}
+
+fn tabs(ui: &mut Ui, state: &mut EditorState) {
     for &(tab, label) in TABS {
         let on = state.active_tab == tab;
         let galley = egui::WidgetText::from(RichText::new(label)).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Button);

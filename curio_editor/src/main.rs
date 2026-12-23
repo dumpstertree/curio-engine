@@ -10,6 +10,7 @@ mod fs_ops;
 mod icons;
 mod input_codes;
 mod input_state;
+mod new_project;
 mod pane;
 mod panels;
 mod penpot;
@@ -23,13 +24,15 @@ mod prefab_state;
 mod prefab_transforms;
 mod prefab_types;
 mod preview;
-mod project;
+mod recent_projects;
 mod runner;
+mod start_state;
 mod state;
 mod theme;
 
 use app::CurioEditorApp;
-use project::Project;
+use curio_core::Project;
+use std::path::{Path, PathBuf};
 
 fn main() -> eframe::Result<()> {
     // A game plugin (or the editor itself) panicking on a runner thread used
@@ -53,9 +56,11 @@ fn main() -> eframe::Result<()> {
         default_hook(info);
     }));
 
-    // Load ./test.proj relative to the working directory — same convention
-    // as the Tauri build's main.rs.
-    let project = Project::load_local();
+    // a project given on the command line, else one in the working directory, else the start screen
+    let project: Option<PathBuf> = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .or_else(|| Project::find_file(Path::new(".")));
 
     let native_options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

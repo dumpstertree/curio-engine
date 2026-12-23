@@ -21,11 +21,11 @@ Logger sink, seeded `Random`).
 
 ```
 cargo build -p curio_editor_headless
-cd <dir containing ./test.proj>
+cd <dir containing a .proj file>
 ./target/debug/curio_editor_headless scenario.yaml
 ```
 
-- **`./test.proj`** — same project descriptor the engine and the egui
+- **the `.proj` file** — same project descriptor the engine and the egui
   editor read (name + project path). The game plugin is loaded from
   `{project_path}/target/release/` exactly as the engine does, with the
   plugin stem preferred (`lib{package_name_snake}` first) so shared
@@ -146,7 +146,7 @@ A game plugin that dies mid-run doesn't leave bare panic noise:
 |---|---|
 | 0 | run completed |
 | 2 | scenario missing / invalid / `steps: 0` |
-| 3 | no `./test.proj` in the working directory |
+| 3 | no `.proj` file in the working directory |
 | 4 | no game plugin could be loaded |
 | 5 | plugin panicked mid-run |
 

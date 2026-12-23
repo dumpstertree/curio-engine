@@ -32,6 +32,7 @@ pub use crate::io::assets::Assets;
 pub use crate::io::cache_metadata::CacheMetadata;
 pub use crate::io::file::File;
 pub use crate::io::logger::Logger;
+pub use crate::io::project::Project;
 pub use crate::io::severity::Severity;
 
 // assets
@@ -96,7 +97,7 @@ pub use crate::engine::serialization::plugin_group_state::FieldState;
 pub use crate::engine::serialization::plugin_group_state::ObjectState;
 pub use crate::engine::serialization::plugin_group_state::PluginGroupState;
 pub use crate::engine::serialization::plugin_group_state::PluginState;
-pub use crate::engine::services::Services;
+pub use crate::engine::services::{engine_stamp, Services};
 
 // network
 pub use crate::network::network_modes::NetworkModes;
@@ -213,6 +214,7 @@ pub mod io {
     pub(crate) mod cache_metadata;
     pub(crate) mod file;
     pub(crate) mod logger;
+    pub(crate) mod project;
     pub(crate) mod severity;
 }
 pub mod collections {

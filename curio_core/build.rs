@@ -1,110 +1,43 @@
-use std::{fs, path::Path};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct Manifest {
-    manifest: Vec<Entry>,
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    id: i32,
-    r#type: EntryType,
-    uri: String,
-}
-
-#[derive(Deserialize)]
-enum EntryType {
-    Local,
-    Remote,
-    Embedded,
-}
-
+/// Stamps the build with a hash of this crate's code and compiler. A host and a game pass each other this crate's types as plain
+/// memory, so a game built from other code crashes its host; comparing the two stamps first turns that into a message.
 fn main() {
-    return;
-    let manifest_path = Path::new("/home/dumpstertree/Git/Rust/system_test/asset.manifest");
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=build.rs");
+    let mut files = vec![];
+    collect(Path::new("src"), &mut files);
+    files.sort();
 
-    let yaml = fs::read_to_string(manifest_path).expect("failed to read asset.manifest");
+    let mut hash = Fnv(0xcbf29ce484222325);
+    for file in files {
+        hash.add(file.to_string_lossy().as_bytes());
+        hash.add(&std::fs::read(&file).unwrap_or_default());
+    }
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let version = Command::new(rustc).arg("-vV").output();
+    hash.add(&version.map(|x| x.stdout).unwrap_or_default());
+    println!("cargo:rustc-env=CURIO_ENGINE_STAMP={}", hash.0);
+}
 
-    let manifest: Manifest = serde_yaml::from_str(&yaml).expect("failed to parse asset.manifest");
-
-    let mut generated = String::new();
-
-    generated.push_str(r#"use curio_core::AssetDatabaseListing;"#);
-    generated.push_str(
-        r#"
-pub fn generated_assets() -> Vec<(String, i16, AssetDatabaseListing)> {
-    vec![
-"#,
-    );
-
-    for entry in manifest.manifest {
-        match entry.r#type {
-            EntryType::Embedded => {
-                println!("cargo:rerun-if-changed={}", entry.uri);
-
-                let path = entry.uri.replace('\\', "/");
-
-                generated.push_str(&format!(
-                    r#"
-        (
-            "{name}".to_string(),
-            {id},
-            AssetDatabaseListing::Embedded(
-                include_bytes!("../{path}")
-                .to_vec()
-            ),
-        ),
-"#,
-                    name = path,
-                    id = entry.id,
-                    path = path,
-                ));
-            }
-
-            EntryType::Local => {
-                generated.push_str(&format!(
-                    r#"
-        (
-            "{name}".to_string(),
-            {id},
-            AssetDatabaseListing::Local(
-                "{path}".to_string()
-            ),
-        ),
-"#,
-                    name = entry.uri,
-                    id = entry.id,
-                    path = entry.uri,
-                ));
-            }
-
-            EntryType::Remote => {
-                generated.push_str(&format!(
-                    r#"
-        (
-            "{name}".to_string(),
-            {id},
-            AssetDatabaseListing::Remote(
-                "{uri}".to_string()
-            ),
-        ),
-"#,
-                    name = entry.uri,
-                    id = entry.id,
-                    uri = entry.uri,
-                ));
-            }
+fn collect(folder: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, files);
+        } else {
+            files.push(path);
         }
     }
-
-    generated.push_str(
-        r#"
-    ]
 }
-"#,
-    );
 
-    fs::write("/home/dumpstertree/Git/Rust/system_test/src/generated_assets.rs", generated).expect("failed to write generated_assets.rs");
+// the standard hasher may change between compilers; this one gives every build the same answer
+struct Fnv(u64);
+impl Fnv {
+    fn add(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ *byte as u64).wrapping_mul(0x100000001b3);
+        }
+    }
 }

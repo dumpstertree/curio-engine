@@ -64,17 +64,7 @@ fn controls(ui: &mut Ui, state: &mut EditorState) {
 
 /// What the viewport shows while no game runs: a play button over a dithered glow.
 fn idle(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
-    let size = [(rect.width() / 2.0).max(1.0) as usize, (rect.height() / 2.0).max(1.0) as usize];
-    if state.idle_texture.as_ref().map(|t| t.size()) != Some(size) {
-        state.idle_texture = Some(
-            ui.ctx()
-                .load_texture("idle_viewport", dithered_glow(size), egui::TextureOptions::NEAREST),
-        );
-    }
-    if let Some(texture) = &state.idle_texture {
-        ui.painter()
-            .image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
-    }
+    glow(ui, state, rect);
 
     let building = state.compile_status == CompileStatus::Compiling;
     let text = if building { "Building..." } else { "Press Play to launch" };
@@ -92,6 +82,21 @@ fn idle(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
         .galley(egui::pos2(button.left() + 34.0, button.center().y - galley.size().y / 2.0), galley, theme::ACCENT);
     if response.clicked() {
         state.play();
+    }
+}
+
+/// Fills `rect` with the dithered glow.
+pub fn glow(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
+    let size = [(rect.width() / 2.0).max(1.0) as usize, (rect.height() / 2.0).max(1.0) as usize];
+    if state.idle_texture.as_ref().map(|t| t.size()) != Some(size) {
+        state.idle_texture = Some(
+            ui.ctx()
+                .load_texture("idle_viewport", dithered_glow(size), egui::TextureOptions::NEAREST),
+        );
+    }
+    if let Some(texture) = &state.idle_texture {
+        ui.painter()
+            .image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
     }
 }
 

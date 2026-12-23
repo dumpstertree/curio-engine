@@ -11,11 +11,11 @@ use crate::png_viewer::PngPreview;
 use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
 use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PREVIEW_REQUEST};
-use crate::project::Project;
 use crate::runner::capture::{CAPTURE_HEIGHT, CAPTURE_WIDTH};
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
+use crate::start_state::StartState;
 
-use curio_core::{FrameProfile, GpuProfile, ObjectState, PluginGroupState, Severity};
+use curio_core::{FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -165,6 +165,7 @@ pub struct EditorState {
 
     pub asset: crate::asset_state::AssetState,
     pub input: crate::input_state::InputState,
+    pub start: StartState,
     /// The modifier keys the running game was last told about.
     pub sent_modifiers: eframe::egui::Modifiers,
 
@@ -219,6 +220,7 @@ impl EditorState {
             game_texture_handle: None,
             asset: crate::asset_state::AssetState::new(),
             input,
+            start: StartState::new(),
             sent_modifiers: eframe::egui::Modifiers::NONE,
             png_preview: None,
             png_preview_error: None,
@@ -227,6 +229,52 @@ impl EditorState {
             prefab: PrefabState::new(),
             prefab_picker: PrefabPicker::new(),
         }
+    }
+
+    // ── Project ──────────────────────────────────────────────────────────────
+
+    pub fn has_project(&self) -> bool {
+        !self.project_path.is_empty()
+    }
+
+    /// Opens the project at `path`, a folder or `.proj` file, in place of the open one. On failure the start screen says why.
+    pub fn open_path(&mut self, path: &Path) {
+        // games read and write files relative to the working directory, and expect it to be their own folder
+        let opened = Project::open(path).and_then(|project| {
+            std::env::set_current_dir(&project.project_path).map_err(|e| format!("{}: {e}", project.project_path))?;
+            Ok(project)
+        });
+        match opened {
+            Ok(project) => {
+                self.replace_project(project);
+                self.start.shown = false;
+                let name = self.project.lock().name.clone();
+                self.start.recent.add(&name, &self.project_path);
+            }
+            Err(e) => {
+                self.start.show_open();
+                self.start.path = path.to_string_lossy().to_string();
+                self.start.error = Some(e);
+            }
+        }
+    }
+
+    pub fn close_project(&mut self) {
+        self.replace_project(Project::default());
+    }
+
+    /// Starts over with nothing of the last project left, keeping only the runner thread, which owns the GPU and lives as long as the editor.
+    fn replace_project(&mut self, project: Project) {
+        self.stop();
+        let mut fresh = EditorState::new(project.clone());
+        std::mem::swap(&mut fresh.game_tx, &mut self.game_tx);
+        std::mem::swap(&mut fresh.game_thread, &mut self.game_thread);
+        std::mem::swap(&mut fresh.runner_started, &mut self.runner_started);
+        fresh.project = self.project.clone();
+        *fresh.project.lock() = project;
+        fresh.set_resolution(self.resolution);
+        *self = fresh;
+        PREVIEW_REQUEST.lock().reload_assets();
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -363,6 +411,13 @@ impl EditorState {
             self.push_log(line);
         }
         self.poll_logs();
+        let load_error = SHARED_DATA.lock().load_error.take();
+        if let Some(error) = load_error {
+            self.stop();
+            self.push_log(format!("[ERROR]: {error}"));
+            self.dock = Some(DockTab::Console);
+            self.unread_logs = 0;
+        }
         let preview_lines = std::mem::take(&mut *PREVIEW_LOG.lock());
         for line in preview_lines {
             self.push_log(line);

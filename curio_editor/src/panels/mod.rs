@@ -12,6 +12,7 @@ pub mod penpot_tab;
 pub mod placeholder;
 pub mod prefab_tab;
 pub mod profiler;
+pub mod start_screen;
 pub mod status_bar;
 pub mod top_bar;
 pub mod tree_row_state;

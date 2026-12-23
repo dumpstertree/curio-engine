@@ -1,22 +1,28 @@
 use crate::pane::Pane;
-use crate::panels::{asset_tab, center_panel, dock, figma_tab, input_tab, inspector, left_panel, penpot_tab, status_bar, top_bar, widgets};
-use crate::project::Project;
+use crate::panels::{asset_tab, center_panel, dock, figma_tab, input_tab, inspector, left_panel, penpot_tab, start_screen, status_bar, top_bar, widgets};
 use crate::state::{CompileStatus, EditorMode, EditorState, TopTab};
 use crate::theme;
+use curio_core::Project;
 use eframe::egui::{self, Frame};
+use std::path::PathBuf;
 
 pub struct CurioEditorApp {
     state: EditorState,
+    // the window title last set
+    title: String,
 }
 
 impl CurioEditorApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, project: Project) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, project: Option<PathBuf>) -> Self {
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx);
-        let mut state = EditorState::new(project);
+        let mut state = EditorState::new(Project::default());
         state.ensure_runner_started();
+        if let Some(path) = project {
+            state.open_path(&path);
+        }
 
-        Self { state }
+        Self { state, title: String::new() }
     }
 }
 
@@ -29,6 +35,20 @@ impl eframe::App for CurioEditorApp {
         let live = state.mode != EditorMode::Stopped || state.compile_status == CompileStatus::Compiling;
         if live {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+
+        let title = if state.has_project() { format!("{} - Curio Editor", state.project.lock().name) } else { "Curio Editor".to_string() };
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+        if state.start.shown {
+            egui::TopBottomPanel::top("start_bar")
+                .frame(Frame::NONE.fill(theme::BG_SECONDARY))
+                .exact_height(top_bar::HEIGHT)
+                .show(ctx, |ui| start_screen::title_bar(ui, state));
+            start_screen::show(ctx, state);
+            return;
         }
 
         // inspectors are drawn before anything that changes what they show, so text typed in one is

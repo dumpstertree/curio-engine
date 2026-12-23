@@ -53,6 +53,11 @@ impl File {
         Self::get_app_data_path("cache")
     }
 
+    /// Get a path that contains the location of the editor's own settings - OS specific
+    pub fn get_editor_path() -> String {
+        Self::get_app_data_path("editor")
+    }
+
     /// Never empty: `join_path("", p)` would put the data at the filesystem root.
     fn get_app_data_path(folder: &str) -> String {
         let Some(home_path_buf) = env::home_dir() else {

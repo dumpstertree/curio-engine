@@ -1,0 +1,16 @@
+schemes:
+- name: walking
+  buttons:
+  - forward
+  - back
+  - left
+  - right
+  axes: []
+players:
+- name: Player 1
+  keys:
+    walking:
+      back: KeyS
+      forward: KeyW
+      left: KeyA
+      right: KeyD

@@ -1020,6 +1020,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "curio_editor-tests"
+version = "0.1.0"
+dependencies = [
+ "camera",
+ "ctor",
+ "curio_core",
+ "curio_entry",
+ "gameplay",
+ "habit",
+ "impulse",
+ "input",
+ "lighting",
+ "networking",
+ "rendering",
+ "rendering_static",
+ "serde",
+ "serde_yaml",
+ "tempfile",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "curio_editor_headless"
 version = "0.1.0"
 dependencies = [

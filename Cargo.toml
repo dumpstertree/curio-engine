@@ -30,6 +30,7 @@ members = [
     "system_component_default/particles",
     "system_component_default/particles_tests",
     "curio_editor",
+    "curio_editor_tests",
     "optional_systems/camera",
     "optional_systems/rendering_static",
     "optional_systems/spine",
