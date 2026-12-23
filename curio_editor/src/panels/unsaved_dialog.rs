@@ -6,7 +6,7 @@ use eframe::egui;
 /// Asks what to do with unsaved changes before the project or the editor is closed.
 pub fn show(ctx: &egui::Context, state: &mut EditorState) {
     let Some(leave) = state.leave.clone() else { return };
-    let unsaved = state.yaml.unsaved();
+    let unsaved = state.files.unsaved();
     let (mut go, mut failed, mut cancel) = (false, false, false);
     let modal = egui::Modal::new(egui::Id::new("unsaved")).show(ctx, |ui| {
         ui.set_width(380.0);
@@ -18,11 +18,11 @@ pub fn show(ctx: &egui::Context, state: &mut EditorState) {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui.button("Save all").clicked() {
-                go = state.yaml.save_all();
+                go = state.files.save_all();
                 failed = !go;
             }
             if ui.button("Discard").clicked() {
-                state.yaml = Default::default();
+                state.files = Default::default();
                 go = true;
             }
             cancel = ui.button("Cancel").clicked();
@@ -34,7 +34,7 @@ pub fn show(ctx: &egui::Context, state: &mut EditorState) {
     } else if failed {
         state.leave = None;
         // its own pane says why it could not be saved
-        if let Some(path) = state.yaml.unsaved().into_iter().next() {
+        if let Some(path) = state.files.unsaved().into_iter().next() {
             state.start.shown = false;
             state.active_tab = crate::state::TopTab::Asset;
             state.asset.selected_path = Some(path);

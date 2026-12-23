@@ -1,19 +1,27 @@
-//! The Asset tab's text editor for YAML files.
+//! The Asset tab's text editor: for YAML files, and beside a plugin's own editor.
 
 use crate::pane::Pane;
-use crate::panels::yaml_view::YamlView;
+use crate::panels::text_view::TextView;
 use crate::panels::{placeholder, widgets};
 use crate::state::EditorState;
+use crate::text::TextFile;
 use crate::theme;
-use crate::yaml::{lines, YamlFile};
+use crate::yaml::lines;
 use eframe::egui::{self, text::CCursor, text::CCursorRange, text_edit::TextEditState, Event, FontId, Id, Key, Modifiers, Rect, RichText, Shape, Ui};
 
 const FONT_SIZE: f32 = 13.0;
 
 pub fn show(ui: &mut Ui, state: &mut EditorState, path: &str) {
+    let Some(id) = top(ui, state, path, true, |_| {}) else { return };
+    text(ui, state, path, true, id);
+}
+
+/// The header of a text file and what has to be settled first, for every way to edit one. `add_tabs` puts more in the header.
+/// Returns the id of its text field, or None when there is nothing to edit.
+pub fn top(ui: &mut Ui, state: &mut EditorState, path: &str, is_yaml: bool, add_tabs: impl FnOnce(&mut Ui)) -> Option<Id> {
     let focused = state.focused == Pane::Center;
     let asking = state.leave.is_some();
-    let file = state.yaml.open(path);
+    let file = state.files.open(path, is_yaml);
     if let Some(wait) = file.check() {
         ui.ctx().request_repaint_after(wait);
     }
@@ -21,24 +29,29 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, path: &str) {
         file.save();
     }
 
-    let id = Id::new(("yaml", path));
-    header(ui, file, focused, id);
+    let id = Id::new(("text", path));
+    header(ui, file, focused, id, add_tabs);
     if let Some(error) = &file.read_error {
         placeholder::message(ui, &format!("Could not be read: {error}"), theme::RED);
-        return;
+        return None;
     }
     if file.theirs.is_some() {
         changed_on_disk(ui, file, id);
     }
+    Some(id)
+}
 
+/// The file's text to edit, filling the pane.
+pub fn text(ui: &mut Ui, state: &mut EditorState, path: &str, is_yaml: bool, id: Id) {
+    let file = state.files.open(path, is_yaml);
     let rest = ui.available_rect_before_wrap();
     let (text, status) = rest.split_top_bottom_at_y(rest.bottom() - widgets::HEADER_HEIGHT);
-    let place = text_area(&mut ui.new_child(egui::UiBuilder::new().max_rect(text)), file, &mut state.yaml_view, id);
-    status_line(&mut ui.new_child(egui::UiBuilder::new().max_rect(status)), file, &mut state.yaml_view, place);
+    let place = text_area(&mut ui.new_child(egui::UiBuilder::new().max_rect(text)), file, &mut state.text_view, id);
+    status_line(&mut ui.new_child(egui::UiBuilder::new().max_rect(status)), file, &mut state.text_view, place);
 }
 
 /// `text` is the text field, which gets the keyboard back after Revert so Ctrl+Z works at once.
-fn header(ui: &mut Ui, file: &mut YamlFile, focused: bool, text: Id) {
+fn header(ui: &mut Ui, file: &mut TextFile, focused: bool, text: Id, add_tabs: impl FnOnce(&mut Ui)) {
     let unsaved = file.is_unsaved();
     let name = file.path.rsplit('/').next().unwrap_or_default().to_string();
     widgets::header(ui, focused, |ui| {
@@ -47,6 +60,7 @@ fn header(ui: &mut Ui, file: &mut YamlFile, focused: bool, text: Id) {
             ui.add_space(3.0);
             widgets::unsaved_dot(ui);
         }
+        add_tabs(ui);
         widgets::right(ui, |ui| {
             ui.add_enabled_ui(unsaved, |ui| {
                 if ui.button("Save").on_hover_text("Ctrl+S").clicked() {
@@ -65,7 +79,7 @@ fn header(ui: &mut Ui, file: &mut YamlFile, focused: bool, text: Id) {
     });
 }
 
-fn changed_on_disk(ui: &mut Ui, file: &mut YamlFile, text: Id) {
+fn changed_on_disk(ui: &mut Ui, file: &mut TextFile, text: Id) {
     ui.add_space(4.0);
     widgets::note(ui, "Something else changed this file, and there are unsaved changes here.", theme::CREAM);
     widgets::row(ui, |ui| {
@@ -90,8 +104,9 @@ fn changed_on_disk(ui: &mut Ui, file: &mut YamlFile, text: Id) {
 }
 
 /// The text with its line numbers. Returns the cursor's line and column, counted from 1, while the text has the keyboard.
-fn text_area(ui: &mut Ui, file: &mut YamlFile, view: &mut YamlView, id: Id) -> Option<(usize, usize)> {
+fn text_area(ui: &mut Ui, file: &mut TextFile, view: &mut TextView, id: Id) -> Option<(usize, usize)> {
     let font = FontId::monospace(FONT_SIZE);
+    let is_yaml = file.is_yaml;
     let (row_height, digit) = ui.fonts(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
     let area = ui.available_rect_before_wrap();
     let line_count = file.text.matches('\n').count() + 1;
@@ -114,7 +129,7 @@ fn text_area(ui: &mut Ui, file: &mut YamlFile, view: &mut YamlView, id: Id) -> O
         .auto_shrink([false, false])
         .show(&mut ui, |ui| {
             let mark = ui.painter().add(Shape::Noop);
-            let mut layouter = |ui: &Ui, text: &str, _: f32| view.layout(ui, text, &font);
+            let mut layouter = |ui: &Ui, text: &str, _: f32| view.layout(ui, text, is_yaml, &font);
             let output = egui::TextEdit::multiline(&mut file.text)
                 .id(id)
                 .code_editor()
@@ -168,7 +183,7 @@ fn text_area(ui: &mut Ui, file: &mut YamlFile, view: &mut YamlView, id: Id) -> O
 }
 
 /// Tab and Enter as YAML needs them: spaces, and a new line that starts below the last one.
-fn indent_keys(ui: &mut Ui, file: &mut YamlFile, id: Id) {
+fn indent_keys(ui: &mut Ui, file: &mut TextFile, id: Id) {
     let Some(range) = TextEditState::load(ui.ctx(), id).and_then(|state| state.cursor.char_range()) else { return };
     let [from, to] = range.sorted();
     let mut shifted = None;
@@ -209,7 +224,7 @@ fn set_cursor(ui: &Ui, id: Id, range: CCursorRange) {
 }
 
 /// The line under the text: what is wrong with it, and where the cursor is.
-fn status_line(ui: &mut Ui, file: &YamlFile, view: &mut YamlView, place: Option<(usize, usize)>) {
+fn status_line(ui: &mut Ui, file: &TextFile, view: &mut TextView, place: Option<(usize, usize)>) {
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0.0, theme::BG_SECONDARY);
     ui.painter()
@@ -226,7 +241,7 @@ fn status_line(ui: &mut Ui, file: &YamlFile, view: &mut YamlView, place: Option<
                     return;
                 }
                 let Some(error) = &file.error else {
-                    widgets::row_label(ui, "Valid YAML", theme::TEXT_MUTED);
+                    widgets::row_label(ui, if file.is_yaml { "Valid YAML" } else { "" }, theme::TEXT_MUTED);
                     return;
                 };
                 let text = match error.line {

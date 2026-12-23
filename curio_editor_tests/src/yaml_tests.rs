@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
-    use crate::yaml::{SpanKind, Spans, YamlError, YamlFile, YamlFiles, lines};
+    use crate::text::{TextFile, TextFiles};
+    use crate::yaml::{SpanKind, Spans, YamlError, lines};
     use std::{fs, path::Path, time::Duration};
 
     /// The text with each key as <key> and each comment as (comment).
@@ -115,7 +116,7 @@ mod tests {
     fn saving_changes_only_what_was_edited() {
         for text in ["# why\na:   1 # one\n\nb: 'x'", "a: 1\r\n# why\r\nb: 2\r\n", "a: 1\r\nb: 2\n"] {
             let (_dir, path) = temp("a.yaml", text);
-            let mut file = YamlFile::open(&path);
+            let mut file = TextFile::open(&path, true);
             assert!(!file.is_unsaved());
             file.text = file.text.replacen('1', "5", 1);
             assert!(file.is_unsaved());
@@ -128,7 +129,7 @@ mod tests {
     #[test]
     fn a_file_changed_elsewhere_is_read_again() {
         let (_dir, path) = temp("a.yaml", "a: 1");
-        let mut file = YamlFile::open(&path);
+        let mut file = TextFile::open(&path, true);
         write(&path, "a: 2");
         file.sync();
         assert_eq!(file.text, "a: 2");
@@ -140,7 +141,7 @@ mod tests {
         let (_dir, path) = temp("a.yaml", "a: 1");
         for take_theirs in [true, false] {
             write(&path, "a: 1");
-            let mut file = YamlFile::open(&path);
+            let mut file = TextFile::open(&path, true);
             file.text = "a: mine".to_string();
             write(&path, "a: theirs");
             assert!(!file.save(), "saving waits for an answer");
@@ -158,7 +159,7 @@ mod tests {
     #[test]
     fn unsaved_text_brings_back_a_deleted_file() {
         let (_dir, path) = temp("a.yaml", "a: 1");
-        let mut file = YamlFile::open(&path);
+        let mut file = TextFile::open(&path, true);
         file.text = "a: 2".to_string();
         fs::remove_file(&path).unwrap();
         assert!(file.save());
@@ -170,10 +171,10 @@ mod tests {
         let (dir, path) = temp("a.yaml", "a: 1");
         let other = dir.path().join("b.yaml").to_string_lossy().to_string();
         fs::write(&other, "b: 1").unwrap();
-        let mut files = YamlFiles::default();
-        files.open(&path).text = "a: 2".to_string();
-        files.open(&other);
-        assert_eq!(files.open(&path).text, "a: 2");
+        let mut files = TextFiles::default();
+        files.open(&path, true).text = "a: 2".to_string();
+        files.open(&other, true);
+        assert_eq!(files.open(&path, true).text, "a: 2");
         assert_eq!(files.unsaved(), vec![path.clone()]);
 
         let folder = dir.path().to_string_lossy().to_string();
@@ -187,7 +188,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&moved).unwrap(), "a: 2");
         assert!(!Path::new(&path).exists());
 
-        files.open(&moved).text = "a: 3".to_string();
+        files.open(&moved, true).text = "a: 3".to_string();
         files.moved(&folder, None);
         assert!(files.unsaved().is_empty());
     }

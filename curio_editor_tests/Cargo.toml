@@ -24,6 +24,9 @@ ctor = "0.8.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_yaml = "0.9"
 serde_json = "1"
+# for the editor's plugins
+curio_editor_api = { workspace = true }
+libloading = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [build-dependencies]

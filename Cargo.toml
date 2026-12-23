@@ -30,7 +30,9 @@ members = [
     "system_component_default/particles",
     "system_component_default/particles_tests",
     "curio_editor",
+    "curio_editor_api",
     "curio_editor_tests",
+    "curio_editor_tests/test_plugin",
     "optional_systems/camera",
     "optional_systems/rendering_static",
     "optional_systems/spine",
@@ -90,6 +92,7 @@ ui_overlay = { path = "optional_systems/ui_overlay" }
 ext_audio = { path = "optional_systems/audio" }
 ext_particles = { path = "optional_systems/particles" }
 curio_editor = { path = "curio_editor" }
+curio_editor_api = { path = "curio_editor_api" }
 
 
 [workspace.package]

@@ -14,6 +14,8 @@ pub struct TreeRowState<'a> {
     pub rename_draft: &'a str,
     pub confirming_delete_path: &'a Option<String>,
     pub unsaved: &'a [String],
+    /// Extensions a plugin opens.
+    pub more: &'a [String],
 }
 
 impl TreeRowState<'_> {
@@ -39,7 +41,8 @@ impl TreeRowState<'_> {
     fn row(&self, ui: &mut Ui, node: &TreeNode, depth: usize, actions: &mut Vec<TreeAction>) {
         let entry = &node.entry;
         let is_row = |path: &Option<String>| path.as_deref() == Some(entry.path.as_str());
-        let is_supported = entry.is_dir || SUPPORTED_EXTS.contains(&fs_ops::file_ext(&entry.name).as_str());
+        let ext = fs_ops::file_ext(&entry.name);
+        let is_supported = entry.is_dir || SUPPORTED_EXTS.contains(&ext.as_str()) || self.more.contains(&ext);
         let is_selected = is_row(self.selected_path);
         let is_renaming = is_row(self.renaming_path);
 

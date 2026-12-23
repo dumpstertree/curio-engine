@@ -1,6 +1,5 @@
-use crate::design::import_target::metas;
 use crate::design::{DesignService, DesignSource, ImportReport, ImportTarget};
-use crate::meta_file::write_meta;
+use crate::meta_file::{metas, write_meta};
 use crate::{figma, penpot};
 
 /// Brings the compositions of a design up to date. Blocks until done, so not for the UI thread.

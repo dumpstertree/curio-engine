@@ -21,6 +21,8 @@ pub mod input_schemes;
 #[path = "../../curio_editor/src/field_value.rs"]
 pub mod field_value;
 
+#[path = "../../curio_editor/src/text/mod.rs"]
+pub mod text;
 #[path = "../../curio_editor/src/yaml/mod.rs"]
 pub mod yaml;
 
@@ -37,6 +39,8 @@ pub mod figma;
 pub mod meta_file;
 #[path = "../../curio_editor/src/penpot/mod.rs"]
 pub mod penpot;
+#[path = "../../curio_editor/src/plugins/mod.rs"]
+pub mod plugins;
 #[path = "../../curio_editor/src/prefab_types.rs"]
 pub mod prefab_types;
 
@@ -48,4 +52,5 @@ mod field_value_tests;
 mod git_repo_tests;
 mod input_schemes_tests;
 mod new_project_tests;
+mod plugin_tests;
 mod yaml_tests;

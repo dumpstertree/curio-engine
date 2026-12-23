@@ -26,6 +26,7 @@ mod new_project;
 mod pane;
 mod panels;
 mod penpot;
+mod plugins;
 mod png_viewer;
 mod prefab_facets;
 mod prefab_gizmo;
@@ -41,6 +42,7 @@ mod runner;
 mod screenshot;
 mod start_state;
 mod state;
+mod text;
 mod theme;
 mod yaml;
 

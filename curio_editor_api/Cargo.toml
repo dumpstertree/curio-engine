@@ -1,0 +1,10 @@
+[package]
+name = "curio_editor_api"
+version = "0.1.0"
+description = "What a plugin of the Curio editor is made of"
+edition = "2021"
+
+[dependencies]
+# a plugin draws into the editor's own egui, so both have to be the same version built with the same features:
+# EGUI_BUILD in src/build_check.rs lists them, and the editor refuses a plugin that differs
+egui = { version = "=0.31.1", features = ["bytemuck", "log", "persistence", "serde"] }
