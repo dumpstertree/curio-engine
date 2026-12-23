@@ -14,6 +14,8 @@ pub struct RendererImage {
     pub bounds_matrix: Matrix4x4,
     pub enabled: bool,
     pub tint: Color,
+    /// Off leaves the meshes out of the sun and point light shadow maps; they are still drawn and shadowed.
+    pub cast_shadows: bool,
 }
 impl RendererImage {
     pub fn default() -> RendererImage {
@@ -21,12 +23,18 @@ impl RendererImage {
             asset: None,
             enabled: true,
             tint: Color::white(),
+            cast_shadows: true,
             owner: None,
             bounds_matrix: Matrix4x4::default(),
         }
     }
     pub fn builder() -> RendererImageBuilder {
-        RendererImageBuilder { texture: None, enabled: true, tint: Color::white() }
+        RendererImageBuilder {
+            texture: None,
+            enabled: true,
+            tint: Color::white(),
+            cast_shadows: true,
+        }
     }
 }
 impl FieldOverride for RendererImage {
@@ -41,6 +49,7 @@ impl FieldOverride for RendererImage {
             }
             "enabled" => self.enabled = value.parse().unwrap_or_default(),
             "tint" => self.tint = value.parse().unwrap_or(self.tint),
+            "cast_shadows" => self.cast_shadows = value.parse().unwrap_or(self.cast_shadows),
             _ => {}
         }
     }
@@ -51,6 +60,7 @@ impl FieldOverride for RendererImage {
         vec![
             FieldState::new("enabled", self.enabled), //
             FieldState::new("tint", self.tint),
+            FieldState::new("cast_shadows", self.cast_shadows),
         ]
     }
 }
@@ -74,6 +84,7 @@ pub struct RendererImageBuilder {
     texture: Option<Arc<TextureAsset>>,
     enabled: bool,
     tint: Color,
+    cast_shadows: bool,
 }
 impl RendererImageBuilder {
     pub fn texture(mut self, texture: Option<Arc<TextureAsset>>) -> Self {
@@ -88,11 +99,16 @@ impl RendererImageBuilder {
         self.tint = tint;
         self
     }
+    pub fn cast_shadows(mut self, cast_shadows: bool) -> Self {
+        self.cast_shadows = cast_shadows;
+        self
+    }
     pub fn build(self) -> RendererImage {
         let mut image = RendererImage {
             asset: None,
             enabled: self.enabled,
             tint: self.tint,
+            cast_shadows: self.cast_shadows,
             owner: None,
             bounds_matrix: Matrix4x4::default(),
         };

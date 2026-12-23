@@ -4120,9 +4120,11 @@ dependencies = [
  "ext_particles",
  "ext_rendering",
  "gameplay",
+ "hecs",
  "lighting",
  "pollster 0.3.0",
  "rendering",
+ "rendering_static",
  "skybox",
  "ui_overlay",
 ]

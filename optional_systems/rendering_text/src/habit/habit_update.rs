@@ -45,7 +45,7 @@ impl Habit for Instance {
                             }
 
                             x.draw_calls
-                                .push(DrawCall::draw_mesh_instanced(arc_mesh.clone(), asset_for_matricies.0.materials[0].clone(), inst_matricies, renderer.tint, true));
+                                .push(DrawCall::draw_mesh_instanced(arc_mesh.clone(), asset_for_matricies.0.materials[0].clone(), inst_matricies, renderer.tint, renderer.cast_shadows));
                         }
                     }
                 }

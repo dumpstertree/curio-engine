@@ -47,7 +47,7 @@ impl Habit for Instance {
 
                     // add draw call
                     x.draw_calls
-                        .push(DrawCall::draw_mesh_single(mesh.clone(), asset.materials[0].clone(), matrix, renderer.tint, true));
+                        .push(DrawCall::draw_mesh_single(mesh.clone(), asset.materials[0].clone(), matrix, renderer.tint, renderer.cast_shadows));
                 }
             });
         });

@@ -13,6 +13,8 @@ pub struct RendererDynamic {
     animation: String,
     pub enabled: bool,
     pub tint: Color,
+    /// Off leaves the meshes out of the sun and point light shadow maps; they are still drawn and shadowed.
+    pub cast_shadows: bool,
     looping: bool,
     last_anim: String,
     last_frame_index: i32,
@@ -25,6 +27,7 @@ impl RendererDynamic {
             animation: Default::default(),
             enabled: true,
             tint: Color::white(),
+            cast_shadows: true,
             looping: Default::default(),
             last_anim: Default::default(),
             last_frame_index: Default::default(),
@@ -38,6 +41,7 @@ impl RendererDynamic {
             looping: false,
             enabled: true,
             tint: Color::white(),
+            cast_shadows: true,
         }
     }
 }
@@ -53,6 +57,7 @@ impl FieldOverride for RendererDynamic {
             }
             "enabled" => self.enabled = value.parse().unwrap_or_default(),
             "tint" => self.tint = value.parse().unwrap_or(self.tint),
+            "cast_shadows" => self.cast_shadows = value.parse().unwrap_or(self.cast_shadows),
             "animation" => self.animation = value.to_string(),
             "looping" => self.looping = value.parse().unwrap_or_default(),
             _ => {}
@@ -63,7 +68,13 @@ impl FieldOverride for RendererDynamic {
         // ("asset: <name>"), but no name is stored on the loaded asset, so a placeholder here would
         // be fed back through apply() and fail the lookup (see FormBuilder3D::facet re-applying
         // state onto an existing facet).
-        vec![FieldState::new("enabled", self.enabled), FieldState::new("tint", self.tint), FieldState::new("animation", self.animation.clone()), FieldState::new("looping", self.looping)]
+        vec![
+            FieldState::new("enabled", self.enabled),
+            FieldState::new("tint", self.tint),
+            FieldState::new("cast_shadows", self.cast_shadows),
+            FieldState::new("animation", self.animation.clone()),
+            FieldState::new("looping", self.looping),
+        ]
     }
 }
 impl RendererDynamic {
@@ -102,6 +113,7 @@ pub struct RendererDynamicBuilder {
     looping: bool,
     enabled: bool,
     tint: Color,
+    cast_shadows: bool,
 }
 impl RendererDynamicBuilder {
     pub fn asset(mut self, asset: Option<Arc<ModelAssetAnimated>>) -> Self {
@@ -121,6 +133,10 @@ impl RendererDynamicBuilder {
         self.tint = tint;
         self
     }
+    pub fn cast_shadows(mut self, cast_shadows: bool) -> Self {
+        self.cast_shadows = cast_shadows;
+        self
+    }
     pub fn build(self) -> RendererDynamic {
         RendererDynamic {
             asset: self.asset,
@@ -128,6 +144,7 @@ impl RendererDynamicBuilder {
             animation: self.animation,
             enabled: self.enabled,
             tint: self.tint,
+            cast_shadows: self.cast_shadows,
             looping: self.looping,
             last_anim: String::new(),
             last_frame_index: -1,

@@ -19,3 +19,6 @@ skybox = { workspace = true }
 # the render size test draws a ui box over the scaled-up frame
 ui_overlay = { workspace = true }
 gameplay = { workspace = true }
+# the renderer cast shadows test spawns renderers and runs their habit into the frame
+rendering_static = { workspace = true }
+hecs = "0.10.5"
