@@ -11,7 +11,7 @@ use time::ExtensionsLedger as _;
 
 const SPEED: f32 = 5.0;
 
-/// A camera that walks around with the "walking" scheme's keys.
+/// A camera that walks around with the keys set in lib.rs.
 #[habit]
 pub struct Player {
     camera: Option<Form>,
@@ -39,9 +39,8 @@ impl Habit for Player {
 
     fn tick(&mut self, ledger: &mut Ledger, _: &mut Context3D, _: &mut Nerve) {
         let input = ledger.input();
-        let keys = input.scheme("walking");
         let step = SPEED * ledger.time().scaled_delta_time;
-        let toward = |positive: &str, negative: &str| (keys.is_down(positive) as i32 - keys.is_down(negative) as i32) as f32 * step;
+        let toward = |positive: &str, negative: &str| (input.is_down(positive) as i32 - input.is_down(negative) as i32) as f32 * step;
 
         let Some(camera) = &self.camera else { return };
         if let Some(mut position) = camera.transform_position() {

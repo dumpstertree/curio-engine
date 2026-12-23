@@ -39,7 +39,6 @@ pub mod input {
     pub mod button_state;
     pub mod input_mapped;
     pub mod input_raw;
-    pub mod input_schemes;
 }
 
 pub mod math {

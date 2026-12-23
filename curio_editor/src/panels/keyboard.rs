@@ -1,6 +1,7 @@
 use crate::input_codes;
+use crate::input_schemes::InputCode;
 use crate::theme;
-use curio_core::{ButtonCode, InputCode};
+use curio_core::ButtonCode;
 use eframe::egui::{self, Color32, Rect, Sense, Stroke, Ui};
 
 const KEY: f32 = 23.0;

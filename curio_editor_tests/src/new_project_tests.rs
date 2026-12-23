@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests {
     use crate::new_project::NewProject;
-    use curio_core::{InputSchemes, Project};
+    use curio_core::Project;
     use std::path::Path;
     use tempfile::tempdir;
 
@@ -28,9 +28,6 @@ mod tests {
             let text = std::fs::read_to_string(folder.join(file)).unwrap();
             assert!(text.contains("\"my-game\"") && !text.contains("{{"), "{file}: {text}");
         }
-        let input = std::fs::read_to_string(folder.join(InputSchemes::FILE_NAME)).unwrap();
-        let schemes = InputSchemes::parse(&input).expect("the input file is valid");
-        assert!(schemes.mappings_for(0)[0].unassigned.is_empty());
     }
 
     #[test]

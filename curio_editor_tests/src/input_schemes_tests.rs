@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
-    use curio_core::{AxisCode, ButtonCode, Formation, InputCode, InputMapping, InputSchemes};
+    use crate::input_schemes::{InputCode, InputSchemes};
+    use curio_core::{AxisCode, ButtonCode};
 
     const FILE: &str = "
 schemes:
@@ -24,33 +25,11 @@ players:
     }
 
     #[test]
-    fn each_player_gets_one_mapping_per_scheme() {
-        let one = schemes().mappings_for(0);
-        assert_eq!(one.len(), 2);
-        assert_eq!(one[0].scheme, "walking");
-        assert_eq!(one[0].mapping_button, vec![("forward".to_string(), ButtonCode::KeyW), ("jump".to_string(), ButtonCode::Space)]);
-        assert_eq!(one[0].mapping_axis, vec![("cursor".to_string(), AxisCode::Cursor)]);
-        assert!(one[0].unassigned.is_empty());
-        assert_eq!(one[1].scheme, "menu");
-
-        assert!(schemes().mappings_for(2).is_empty(), "there is no third player");
-    }
-
-    #[test]
-    fn actions_without_a_key_are_listed() {
-        let two = schemes().mappings_for(1);
-        assert_eq!(two[0].mapping_button, vec![("forward".to_string(), ButtonCode::ArrowUp)]);
-        assert_eq!(two[0].unassigned, vec!["jump", "cursor"]);
-        assert_eq!(two[1].unassigned, vec!["select"], "a scheme the player has no keys for at all");
-    }
-
-    #[test]
-    fn a_button_action_does_not_accept_an_axis() {
-        let mut schemes = schemes();
-        schemes.players[0].set_key("walking", "jump", Some(InputCode::Axis(AxisCode::Cursor)));
-        let mapping = &schemes.mappings_for(0)[0];
-        assert_eq!(mapping.unassigned, vec!["jump"]);
-        assert_eq!(mapping.mapping_axis.len(), 1);
+    fn keys_are_read_by_scheme_and_action() {
+        let schemes = schemes();
+        assert_eq!(schemes.players[0].key("walking", "jump"), Some(InputCode::Button(ButtonCode::Space)));
+        assert_eq!(schemes.players[0].key("walking", "cursor"), Some(InputCode::Axis(AxisCode::Cursor)));
+        assert_eq!(schemes.players[1].key("menu", "select"), None, "a scheme the player has no keys for at all");
     }
 
     #[test]
@@ -107,17 +86,5 @@ players:
         schemes.players[1].set_key("walking", "jump", Some(key));
         schemes.players[1].set_key("menu", "select", Some(key));
         assert_eq!(schemes.uses("walking", key), vec![(0, "forward"), (1, "jump")]);
-    }
-
-    #[test]
-    fn a_formation_seats_the_players_in_order() {
-        let empty = InputMapping::default;
-        let split = Formation::template_local_splitscreen_2p_horizontal(empty(), empty()).with_schemes(&schemes());
-        assert_eq!(split.seats[0].input[0].mapping_button[0].1, ButtonCode::KeyW);
-        assert_eq!(split.seats[1].input[0].mapping_button[0].1, ButtonCode::ArrowUp);
-
-        let single = Formation::template_local_single(empty()).with_schemes(&schemes());
-        assert_eq!(single.seats[0].input.len(), 2);
-        assert!(single.seats[1].input.is_empty(), "the host seat takes no input, even with a second player in the file");
     }
 }

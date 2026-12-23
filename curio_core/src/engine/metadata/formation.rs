@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::{GraphicsMapping, InputMapping, InputSchemes, NetworkModes, Seat, Vector2};
+use crate::{GraphicsMapping, InputMapping, NetworkModes, Seat, Vector2};
 
 /// A formation of Seats used to define the visuals and input for a Curio
 #[derive(Default, Clone, Serialize)]
@@ -11,16 +11,6 @@ impl Formation {
     /// Create a custom instance
     pub fn custom(game_instances: Vec<Seat>) -> Formation {
         Formation { seats: game_instances }
-    }
-
-    /// Hand out the players' keys: each seat that has a mapping gets the next player's, one mapping per scheme.
-    /// Seats without one (the host in every template) take no input, and seats past the last player keep theirs.
-    pub fn with_schemes(mut self, schemes: &InputSchemes) -> Formation {
-        let seats = self.seats.iter_mut().filter(|x| !x.input.is_empty());
-        for (player, seat) in seats.enumerate().take(schemes.players.len()) {
-            seat.input = schemes.mappings_for(player);
-        }
-        self
     }
 
     /// Create an instance for single player gameplay

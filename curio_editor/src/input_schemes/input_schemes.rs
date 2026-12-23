@@ -1,10 +1,8 @@
-use crate::input::{input_code::InputCode, input_player::InputPlayer, input_scheme::InputScheme};
-use crate::{Curio, InputMapping, Severity};
+use crate::input_schemes::{InputCode, InputPlayer, InputScheme};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// A game's input file (`input.manifest`): the schemes, and the players who assign keys to them.
-/// The editor's Input tab writes it; a game embeds it with `InputSchemes::load(include_str!("../input.manifest"))`.
+/// A project's input file (`input.manifest`): the schemes, and the players who assign keys to them.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputSchemes {
@@ -38,45 +36,8 @@ impl InputSchemes {
         Ok(schemes)
     }
 
-    /// `parse` for a game's start: a broken file is logged as an error, and the game runs without any keys.
-    pub fn load(text: &str) -> InputSchemes {
-        InputSchemes::parse(text).unwrap_or_else(|error| {
-            Curio::log(Severity::Error, &format!("{} could not be read, so no player has any keys: {}", InputSchemes::FILE_NAME, error));
-            InputSchemes::default()
-        })
-    }
-
     pub fn to_text(&self) -> Result<String, String> {
         serde_yaml::to_string(self).map_err(|e| e.to_string())
-    }
-}
-
-// impl - playing
-impl InputSchemes {
-    /// What a `Seat` needs for `player` (an index into `players`): one named mapping per scheme, in the file's order.
-    pub fn mappings_for(&self, player: usize) -> Vec<InputMapping> {
-        let Some(player) = self.players.get(player) else {
-            return vec![];
-        };
-        self.schemes
-            .iter()
-            .map(|scheme| {
-                let mut mapping = InputMapping { scheme: scheme.name.clone(), ..InputMapping::default() };
-                for action in &scheme.buttons {
-                    match player.key(&scheme.name, action) {
-                        Some(InputCode::Button(code)) => mapping.mapping_button.push((action.clone(), code)),
-                        _ => mapping.unassigned.push(action.clone()),
-                    }
-                }
-                for action in &scheme.axes {
-                    match player.key(&scheme.name, action) {
-                        Some(InputCode::Axis(code)) => mapping.mapping_axis.push((action.clone(), code)),
-                        _ => mapping.unassigned.push(action.clone()),
-                    }
-                }
-                mapping
-            })
-            .collect()
     }
 }
 

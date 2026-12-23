@@ -10,5 +10,9 @@ pub mod new_project;
 #[path = "../../curio_editor/src/git/mod.rs"]
 pub mod git;
 
+#[path = "../../curio_editor/src/input_schemes/mod.rs"]
+pub mod input_schemes;
+
 mod git_repo_tests;
+mod input_schemes_tests;
 mod new_project_tests;

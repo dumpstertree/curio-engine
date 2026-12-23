@@ -86,11 +86,6 @@ impl PluginCommon for SystemComponentDefaultInput {
         for game_instance in &game_mode.seats {
             active_mappings.push(game_instance.input.clone());
             ledger[index].log(Severity::Info, &format!("Set num of Inputs: {}", game_instance.input.len()));
-            for mapping in &game_instance.input {
-                if !mapping.unassigned.is_empty() {
-                    ledger[index].log(Severity::Warning, &format!("Input scheme '{}' has no key for: {}", mapping.scheme, mapping.unassigned.join(", ")));
-                }
-            }
             index += 1;
         }
         self.active_mappings = active_mappings;
@@ -113,35 +108,29 @@ impl SysRecordInput {
     pub fn first_mapped(&self) -> Option<&InputMapped> {
         self.mapped.first()
     }
-    /// This player's keys for one scheme: `input.scheme("menu").is_down("select")`. Every scheme is live at once.
-    /// Reads as nothing pressed when no scheme has that name.
-    pub fn scheme(&self, name: &str) -> &InputMapped {
-        static NONE: std::sync::OnceLock<InputMapped> = std::sync::OnceLock::new();
-        self.mapped
-            .iter()
-            .find(|m| m.scheme() == name)
-            .unwrap_or_else(|| NONE.get_or_init(InputMapped::default))
-    }
     /// Is the mapped action currently held down? False when unmapped.
     #[inline]
     pub fn is_down(&self, action: &str) -> bool {
-        self.first_mapped().is_some_and(|m| m.is_down(action))
+        self.first_mapped()
+            .is_some_and(|m| m.get_button_or_default(action).is_down)
     }
     /// Did the mapped action transition to down this frame? False when unmapped.
     #[inline]
     pub fn is_pressed(&self, action: &str) -> bool {
-        self.first_mapped().is_some_and(|m| m.is_pressed(action))
+        self.first_mapped()
+            .is_some_and(|m| m.get_button_or_default(action).went_down)
     }
     /// Did the mapped action transition to up this frame? False when unmapped.
     #[inline]
     pub fn is_released(&self, action: &str) -> bool {
-        self.first_mapped().is_some_and(|m| m.is_released(action))
+        self.first_mapped()
+            .is_some_and(|m| m.get_button_or_default(action).went_up)
     }
     /// The mapped axis value. Zero when unmapped.
     #[inline]
     pub fn axis(&self, action: &str) -> Vector2 {
         self.first_mapped()
-            .map(|m| m.axis(action))
+            .map(|m| m.get_axis_or_default(action).position)
             .unwrap_or_default()
     }
 }

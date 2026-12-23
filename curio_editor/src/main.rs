@@ -10,6 +10,7 @@ mod fs_ops;
 mod git;
 mod icons;
 mod input_codes;
+mod input_schemes;
 mod input_state;
 mod magpie;
 mod new_project;

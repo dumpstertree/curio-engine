@@ -6,7 +6,8 @@
 //! function keys past `F12`, modifiers, which egui delivers separately via
 //! `Modifiers`) maps to `None` and is simply not forwarded.
 
-use curio_core::{ButtonCode, InputCode};
+use crate::input_schemes::InputCode;
+use curio_core::ButtonCode;
 
 pub fn egui_key_to_button_code(key: egui::Key) -> Option<ButtonCode> {
     let code = match key {

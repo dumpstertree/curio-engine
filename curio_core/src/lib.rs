@@ -47,12 +47,8 @@ pub use crate::input::axis_state::AxisState;
 pub use crate::input::button_code::ButtonCode;
 pub use crate::input::button_pressed::ButtonPressed;
 pub use crate::input::button_state::ButtonState;
-pub use crate::input::input_code::InputCode;
 pub use crate::input::input_mapped::InputMapped;
-pub use crate::input::input_player::InputPlayer;
 pub use crate::input::input_raw::InputRaw;
-pub use crate::input::input_scheme::InputScheme;
-pub use crate::input::input_schemes::InputSchemes;
 
 // graphics
 pub use crate::graphics::gpu::Gpu;
@@ -127,12 +123,8 @@ pub mod input {
     pub(crate) mod button_code;
     pub(crate) mod button_pressed;
     pub(crate) mod button_state;
-    pub(crate) mod input_code;
     pub(crate) mod input_mapped;
-    pub(crate) mod input_player;
     pub(crate) mod input_raw;
-    pub(crate) mod input_scheme;
-    pub(crate) mod input_schemes;
 }
 pub mod math {
     pub(crate) mod color;

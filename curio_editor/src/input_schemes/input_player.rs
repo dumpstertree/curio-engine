@@ -1,4 +1,4 @@
-use crate::input::input_code::InputCode;
+use crate::input_schemes::InputCode;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

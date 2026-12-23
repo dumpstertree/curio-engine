@@ -1,4 +1,4 @@
-use curio_core::{InputCode, InputPlayer, InputScheme, InputSchemes};
+use crate::input_schemes::{InputCode, InputPlayer, InputScheme, InputSchemes};
 use eframe::egui;
 use std::{collections::HashSet, time::SystemTime};
 

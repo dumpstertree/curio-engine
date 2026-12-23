@@ -1,4 +1,4 @@
-use curio_core::{AssetDatabaseListing, Assets, Curio, Formation, Identity, InputMapping, InputSchemes, Version};
+use curio_core::{AssetDatabaseListing, Assets, ButtonCode, Curio, Formation, Identity, InputMapping, Version};
 use curio_entry::curio_entry;
 use gameplay::system_component_default_gameplay::SystemComponentDefaultGameplay;
 use input::SystemComponentDefaultInput;
@@ -17,8 +17,9 @@ include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 pub fn curio() -> Curio {
     Assets::append_listing_group(generated_assets());
 
-    // edited in the editor's Input tab
-    let schemes = InputSchemes::load(include_str!("../input.manifest"));
+    // what each action is called, and its key; `Player` reads them by name
+    let keys = [("forward", ButtonCode::KeyW), ("back", ButtonCode::KeyS), ("left", ButtonCode::KeyA), ("right", ButtonCode::KeyD)];
+    let keys = keys.map(|(action, key)| (action.to_string(), key));
 
     Curio::create()
         .identity(Identity::new("{{crate}}", "", Version::new(0, 1, 0)))
@@ -27,7 +28,7 @@ pub fn curio() -> Curio {
         .plugin(SystemComponentDefaultInput::new())
         .plugin(SystemComponentDefaultNetworking::new())
         .plugin(SystemComponentDefaultGameplay::<events::GameEvents, events::UiEvents>::new())
-        .formation(Formation::template_local_single(InputMapping::default()).with_schemes(&schemes))
+        .formation(Formation::template_local_single(InputMapping::new(keys.to_vec(), vec![])))
         .imbue()
 }
 

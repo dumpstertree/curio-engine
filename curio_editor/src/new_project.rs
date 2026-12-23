@@ -1,6 +1,6 @@
 //! Writes a new game: a small scene to walk around in, set up for the editor.
 
-use curio_core::{InputSchemes, Project};
+use curio_core::Project;
 use std::path::{Path, PathBuf};
 
 const CARGO_TOML: &str = include_str!("../template/Cargo.toml.template");
@@ -10,7 +10,6 @@ const FILES: &[(&str, &str)] = &[
     ("src/events.rs", include_str!("../template/src/events.rs")),
     ("src/scene.rs", include_str!("../template/src/scene.rs")),
     ("src/player.rs", include_str!("../template/src/player.rs")),
-    (InputSchemes::FILE_NAME, include_str!("../template/input.manifest")),
     (".gitignore", include_str!("../template/gitignore.template")),
     ("asset.manifest", "manifest: []\n"),
 ];

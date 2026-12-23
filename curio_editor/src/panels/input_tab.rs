@@ -2,23 +2,18 @@
 
 use crate::icons::Icon;
 use crate::input_codes::{self, egui_key_to_button_code, modifier_buttons};
+use crate::input_schemes::{InputCode, InputScheme};
 use crate::input_state::InputState;
 use crate::pane::Pane;
 use crate::panels::keyboard::{self, KeyLook};
 use crate::panels::{placeholder, widgets};
 use crate::state::EditorState;
 use crate::theme;
-use curio_core::{AxisCode, ButtonCode, InputCode, InputScheme};
+use curio_core::{AxisCode, ButtonCode};
 use eframe::egui::{self, Color32, RichText, Stroke, Ui};
 use std::collections::HashSet;
 
-const LOAD_CODE: &str = r#"let schemes = InputSchemes::load(
-  include_str!("../input.manifest"));
-
-.formation(
-  Formation::template_local_single(
-    InputMapping::default())
-  .with_schemes(&schemes))"#;
+const NOT_READ_YET: &str = "Games do not read this yet. It is saved to input.manifest, but a game's keys still come from its own code.";
 
 // ── Left: schemes and their players ─────────────────────────────────────────
 
@@ -134,7 +129,7 @@ pub fn show_actions(ui: &mut Ui, state: &mut EditorState) {
     }
     let Some(scheme) = input.current().cloned() else {
         widgets::header(ui, focused, |_| {});
-        placeholder::message(ui, "Add a scheme to start", theme::TEXT_MUTED);
+        placeholder::message(ui, &format!("Add a scheme to start.\n\n{NOT_READ_YET}"), theme::TEXT_MUTED);
         return;
     };
     capture(ui.ctx(), input, &scheme);
@@ -171,6 +166,7 @@ pub fn show_actions(ui: &mut Ui, state: &mut EditorState) {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(5.0);
+                widgets::note(ui, NOT_READ_YET, theme::CREAM);
                 action_group(ui, input, &scheme, &scheme.buttons, "Buttons", true, &down);
                 action_group(ui, input, &scheme, &scheme.axes, "Axes", false, &down);
             });
@@ -425,8 +421,6 @@ fn scheme_details(ui: &mut Ui, input: &mut InputState, scheme: &InputScheme) {
         let assigned = input.assigned(scheme, p);
         value(ui, &player.name, format!("{assigned}/{total}"), assigned < total);
     }
-    widgets::section(ui, None, "In the game's lib.rs", false, |_| {});
-    code(ui, LOAD_CODE);
 
     if remove_button(ui, input, "Remove scheme") {
         input.schemes.remove_scheme(&scheme.name);
@@ -452,8 +446,6 @@ fn action_details(ui: &mut Ui, input: &mut InputState, scheme: &InputScheme, act
         let code = input.key(scheme, p, action);
         value(ui, &player.name, code.map_or("Not set".to_string(), input_codes::label), code.is_none());
     }
-    widgets::section(ui, None, "In code", false, |_| {});
-    code(ui, &format!("input.scheme({:?})\n  .{}({:?})", scheme.name, if axis { "axis" } else { "is_down" }, action));
 
     if remove_button(ui, input, "Remove action") {
         input.schemes.remove_action(&scheme.name, action);
@@ -511,19 +503,6 @@ fn key_details(ui: &mut Ui, input: &mut InputState, scheme: &InputScheme, player
     if text_button(ui, "Clear", theme::ACCENT) {
         input.assign(None);
     }
-}
-
-/// Text to copy into the game.
-fn code(ui: &mut Ui, text: &str) {
-    egui::Frame::NONE
-        .outer_margin(egui::Margin::symmetric(9, 3))
-        .inner_margin(egui::Margin::symmetric(7, 5))
-        .fill(theme::BG_PRIMARY)
-        .stroke(Stroke::new(1.0_f32, theme::BORDER))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(text).size(11.0).monospace()).wrap());
-        });
 }
 
 fn text_button(ui: &mut Ui, text: &str, color: Color32) -> bool {
