@@ -1,8 +1,9 @@
-use crate::panels::{center_panel, inspector, left_panel, placeholder, profiler, status_bar, tab_bar, toolbar};
+use crate::pane::Pane;
+use crate::panels::{asset_tab, center_panel, dock, figma_tab, inspector, left_panel, penpot_tab, placeholder, status_bar, top_bar, widgets};
 use crate::project::Project;
 use crate::state::{CompileStatus, EditorMode, EditorState, TopTab};
 use crate::theme;
-use eframe::egui;
+use eframe::egui::{self, Frame};
 
 pub struct CurioEditorApp {
     state: EditorState,
@@ -21,106 +22,113 @@ impl CurioEditorApp {
 
 impl eframe::App for CurioEditorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.state.tick();
-        toolbar::handle_shortcuts(ctx, &mut self.state);
+        let state = &mut self.state;
+        state.tick();
 
-        // Keep repainting while there's something moving (playing, compiling,
-        // or logs streaming in) — otherwise egui only repaints on input.
-        let live = self.state.mode != EditorMode::Stopped || self.state.compile_status == CompileStatus::Compiling;
+        // egui only repaints on input, so keep it going while something moves by itself
+        let live = state.mode != EditorMode::Stopped || state.compile_status == CompileStatus::Compiling;
         if live {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
 
-        egui::TopBottomPanel::top("toolbar")
-            .frame(egui::Frame::NONE.fill(theme::BG_SECONDARY).inner_margin(4))
-            .show(ctx, |ui| {
-                toolbar::show(ui, &mut self.state);
-            });
-
-        egui::TopBottomPanel::top("tab_bar")
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::BG_SECONDARY)
-                    .inner_margin(egui::Margin::symmetric(8, 4)),
-            )
-            .show(ctx, |ui| {
-                tab_bar::show(ui, &mut self.state);
-            });
-
+        let bar = Frame::NONE.fill(theme::BG_SECONDARY);
+        egui::TopBottomPanel::top("top_bar")
+            .frame(bar)
+            .exact_height(top_bar::HEIGHT)
+            .show(ctx, |ui| top_bar::show(ui, state));
         egui::TopBottomPanel::bottom("status_bar")
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::BG_SECONDARY)
-                    .inner_margin(egui::Margin::symmetric(10, 4)),
-            )
-            .show(ctx, |ui| {
-                status_bar::show(ui, &self.state);
-            });
+            .frame(bar)
+            .exact_height(status_bar::HEIGHT)
+            .show(ctx, |ui| status_bar::show(ui, state));
 
-        match self.state.active_tab {
+        match state.active_tab {
             TopTab::Play => {
-                egui::SidePanel::left("left_panel")
-                    .frame(egui::Frame::NONE.fill(theme::BG_SECONDARY).inner_margin(6))
-                    .default_width(240.0)
-                    .resizable(true)
-                    .show(ctx, |ui| {
-                        left_panel::show(ui, &mut self.state);
-                    });
-                egui::SidePanel::right("inspector_panel")
-                    .frame(egui::Frame::NONE.fill(theme::BG_SECONDARY).inner_margin(6))
-                    .default_width(280.0)
-                    // Only a minimum here — no max. `inspector.rs` now
-                    // bounds every value widget to the space actually
-                    // available to it (wrapping text, DragValues that
-                    // wrap onto a new line instead of overflowing, etc.),
-                    // so content can no longer force the panel wider on
-                    // its own; the user is free to drag it as large as
-                    // they want.
-                    .min_width(220.0)
-                    .resizable(true)
-                    .show(ctx, |ui| {
-                        inspector::show(ui, &self.state);
-                    });
-                if self.state.profiler_open {
-                    egui::TopBottomPanel::bottom("profiler_panel")
-                        .frame(egui::Frame::NONE.fill(theme::BG_SECONDARY).inner_margin(6))
-                        .default_height(260.0)
-                        .resizable(true)
-                        .show(ctx, |ui| {
-                            profiler::show(ui, &mut self.state);
-                        });
-                }
+                side_pane(ctx, state, Pane::Left, left_panel::show);
+                side_pane(ctx, state, Pane::Right, |ui, state| inspector::show(ui, state));
+                dock_pane(ctx, state);
+                center_pane(ctx, state, center_panel::show);
             }
             TopTab::Asset => {
-                egui::SidePanel::left("asset_tree_panel")
-                    .frame(egui::Frame::NONE.fill(theme::BG_SECONDARY).inner_margin(6))
-                    .default_width(260.0)
-                    .resizable(true)
-                    .show(ctx, |ui| {
-                        crate::panels::asset_tab::show_tree(ui, &mut self.state);
-                    });
-                egui::SidePanel::right("asset_inspector_panel")
-                    .frame(egui::Frame::NONE.fill(theme::BG_SECONDARY).inner_margin(6))
-                    .default_width(280.0)
-                    .resizable(true)
-                    .show(ctx, |ui| {
-                        crate::panels::asset_tab::show_inspector_for_selected(ui, &mut self.state);
-                    });
-                // "Import from Figma" dialog: floats over the tab while its own
-                // open flag is set (`panels/figma_tab.rs` draws nothing
-                // otherwise), so it must live in the same Asset-tab branch.
-                crate::panels::figma_tab::show_dialog(ctx, &mut self.state);
-                crate::panels::penpot_tab::show_dialog(ctx, &mut self.state);
+                side_pane(ctx, state, Pane::Left, asset_tab::show_tree);
+                side_pane(ctx, state, Pane::Right, asset_tab::show_inspector_for_selected);
+                center_pane(ctx, state, asset_tab::show_viewport);
+                figma_tab::show_dialog(ctx, state);
+                penpot_tab::show_dialog(ctx, state);
             }
-            _ => {}
+            TopTab::Input => center_pane(ctx, state, |ui, _| placeholder::show(ui, "Input schemes")),
         }
+    }
+}
 
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(theme::BG_PRIMARY).inner_margin(6))
-            .show(ctx, |ui| match self.state.active_tab {
-                TopTab::Play => center_panel::show(ui, &mut self.state),
-                TopTab::Asset => crate::panels::asset_tab::show_viewport(ui, &mut self.state),
-                other => placeholder::show(ui, other),
-            });
+/// The left or right pane. Its width is capped to a share of the window, so a narrow one still leaves room for the middle.
+fn side_pane(ctx: &egui::Context, state: &mut EditorState, pane: Pane, show: impl FnOnce(&mut egui::Ui, &mut EditorState)) {
+    let window = ctx.screen_rect().width();
+    // egui remembers a width per id: with its own, a narrow window does not shrink the panes for good
+    let narrow = window < 900.0;
+    let (panel, default_width, share) = if pane == Pane::Left {
+        (egui::SidePanel::left(egui::Id::new(("left_pane", narrow))), 240.0, 0.26)
+    } else {
+        (egui::SidePanel::right(egui::Id::new(("right_pane", narrow))), 290.0, 0.3)
+    };
+    let max = (window * if narrow { share } else { 0.4 }).max(120.0);
+    let response = panel
+        .frame(Frame::NONE.fill(theme::BG_SECONDARY))
+        .default_width(default_width)
+        .width_range(120.0..=max)
+        .resizable(true)
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            show(ui, state);
+        })
+        .response;
+    focus_on_press(ctx, state, pane, response.rect);
+}
+
+fn center_pane(ctx: &egui::Context, state: &mut EditorState, show: impl FnOnce(&mut egui::Ui, &mut EditorState)) {
+    let response = egui::CentralPanel::default()
+        .frame(Frame::NONE.fill(theme::BG_PRIMARY))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            show(ui, state);
+        })
+        .response;
+    focus_on_press(ctx, state, Pane::Center, response.rect);
+}
+
+fn dock_pane(ctx: &egui::Context, state: &mut EditorState) {
+    // separate ids, so closing the dock does not overwrite the height it was dragged to
+    let window = ctx.screen_rect().height();
+    let panel = if state.dock.is_some() {
+        egui::TopBottomPanel::bottom("dock")
+            .resizable(true)
+            .default_height((window * 0.34).min(280.0))
+            .height_range(widgets::HEADER_HEIGHT * 3.0..=window * 0.5)
+    } else {
+        egui::TopBottomPanel::bottom("dock_closed").exact_height(widgets::HEADER_HEIGHT)
+    };
+    let response = panel
+        .frame(Frame::NONE.fill(theme::BG_SECONDARY))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            dock::show(ui, state);
+        })
+        .response;
+    focus_on_press(ctx, state, Pane::Dock, response.rect);
+}
+
+/// Gives `pane` the accent header when a press lands in it, unless a menu or dialog above it took the press.
+fn focus_on_press(ctx: &egui::Context, state: &mut EditorState, pane: Pane, rect: egui::Rect) {
+    let pressed = ctx.input(|i| {
+        i.pointer
+            .any_pressed()
+            .then(|| i.pointer.interact_pos())
+            .flatten()
+    });
+    let Some(pos) = pressed.filter(|p| rect.contains(*p)) else { return };
+    if ctx
+        .layer_id_at(pos)
+        .is_none_or(|layer| layer.order == egui::Order::Background)
+    {
+        state.focused = pane;
     }
 }

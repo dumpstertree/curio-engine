@@ -4,14 +4,18 @@
 //! there's no IPC boundary anymore, "call a command" and "call a method"
 //! are the same thing.
 
+use crate::dock_tab::DockTab;
+use crate::frame_stats::FrameStats;
+use crate::pane::Pane;
 use crate::png_viewer::PngPreview;
 use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
 use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PREVIEW_REQUEST};
 use crate::project::Project;
+use crate::runner::capture::{CAPTURE_HEIGHT, CAPTURE_WIDTH};
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
 
-use curio_core::{Curio, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Severity};
+use curio_core::{FrameProfile, GpuProfile, ObjectState, PluginGroupState, Severity};
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -53,7 +57,6 @@ pub enum TopTab {
     Play,
     Asset,
     Input,
-    Prefab,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +91,8 @@ fn timestamp() -> String {
 struct CompileHandle {
     status: Mutex<CompileStatus>,
     child: Mutex<Option<Child>>,
+    // What cargo printed, for the console. The engine's logger is no use here: the console reads the game's copy of it.
+    output: Mutex<Vec<String>>,
     // Bumped by every spawn and cancel, so a build thread can tell it was cancelled before storing its child.
     generation: AtomicU64,
 }
@@ -97,6 +102,7 @@ impl Default for CompileHandle {
         Self {
             status: Mutex::new(CompileStatus::Idle),
             child: Mutex::new(None),
+            output: Mutex::new(Vec::new()),
             generation: AtomicU64::new(0),
         }
     }
@@ -111,15 +117,19 @@ pub struct EditorState {
 
     pub mode: EditorMode,
     pub compile_status: CompileStatus,
-    pub compile_error: String,
     compile: Arc<CompileHandle>,
 
     pub logs: VecDeque<LogLine>,
     pub unread_logs: usize,
-    pub console_open: bool,
+    pub dock: Option<DockTab>,
+    pub focused: Pane,
+    /// The size the game renders at.
+    pub resolution: (u32, u32),
+    pub stats: FrameStats,
+    /// Shown in the viewport while no game runs, rebuilt when its size changes.
+    pub idle_texture: Option<eframe::egui::TextureHandle>,
     log_polling: bool,
 
-    pub profiler_open: bool,
     // holds the shown profile still so its numbers can be read
     pub profiler_frozen: bool,
     pub profile: FrameProfile,
@@ -175,13 +185,15 @@ impl EditorState {
             active_tab: TopTab::Play,
             mode: EditorMode::Stopped,
             compile_status: CompileStatus::Idle,
-            compile_error: String::new(),
             compile: Arc::new(CompileHandle::default()),
             logs: VecDeque::new(),
             unread_logs: 0,
-            console_open: false,
+            dock: None,
+            focused: Pane::Center,
+            resolution: (CAPTURE_WIDTH, CAPTURE_HEIGHT),
+            stats: FrameStats::new(),
+            idle_texture: None,
             log_polling: false,
-            profiler_open: false,
             profiler_frozen: false,
             profile: FrameProfile::default(),
             profile_history: vec![],
@@ -275,7 +287,6 @@ impl EditorState {
     /// each frame" instead of a `setInterval`.
     pub fn play(&mut self) {
         self.compile_status = CompileStatus::Compiling;
-        self.compile_error.clear();
         self.clear_logs();
         self.log_polling = true;
         self.spawn_compile();
@@ -289,7 +300,6 @@ impl EditorState {
         self.log_polling = false;
         self.mode = EditorMode::Stopped;
         self.compile_status = CompileStatus::Idle;
-        self.compile_error.clear();
         self.clear_logs();
         self.game_texture_handle = None;
         // Left panel (object tree), inspector, and the status bar's object/
@@ -300,6 +310,7 @@ impl EditorState {
         // below, so it doesn't immediately get refilled with stale data
         // still sitting in `SHARED_DATA` from the run that just ended.
         self.tab_group_state = None;
+        self.stats = FrameStats::new();
         self.profile = FrameProfile::default();
         self.profile_history.clear();
         self.slowest_profile = FrameProfile::default();
@@ -340,6 +351,10 @@ impl EditorState {
 
     pub fn tick(&mut self) {
         self.poll_compile();
+        let build_lines = std::mem::take(&mut *self.compile.output.lock());
+        for line in build_lines {
+            self.push_log(line);
+        }
         self.poll_logs();
         let preview_lines = std::mem::take(&mut *PREVIEW_LOG.lock());
         for line in preview_lines {
@@ -348,6 +363,11 @@ impl EditorState {
         if self.mode != EditorMode::Stopped {
             self.refresh_tab_group();
             self.refresh_profile();
+            if self.mode == EditorMode::Playing {
+                self.stats.refresh();
+            } else {
+                self.stats.restart();
+            }
         }
     }
 
@@ -363,8 +383,9 @@ impl EditorState {
             }
             CompileStatus::Error => {
                 self.compile_status = CompileStatus::Error;
-                self.compile_error = "Build failed — see console for details".to_string();
-                // keep log polling running so the user can read the errors
+                // log polling keeps running, so the errors arrive in the console opened here
+                self.dock = Some(DockTab::Console);
+                self.unread_logs = 0;
             }
             _ => {}
         }
@@ -398,7 +419,7 @@ impl EditorState {
     }
 
     fn refresh_profile(&mut self) {
-        if !self.profiler_open || self.profiler_frozen {
+        if self.dock != Some(DockTab::Profiler) || self.profiler_frozen {
             return;
         }
         let mut shared_data = SHARED_DATA.lock();
@@ -433,9 +454,9 @@ impl EditorState {
 
     pub fn push_log(&mut self, line: String) {
         let lower = line.to_lowercase();
-        let level = if lower.contains("[error]") || lower.contains("error:") || lower.contains("panicked") {
+        let level = if lower.contains("[error]") || lower.starts_with("error") || lower.contains("error:") || lower.contains("panicked") {
             LogLevel::Error
-        } else if lower.contains("[warn]") || lower.contains("warning:") {
+        } else if lower.contains("[warn]") || lower.starts_with("warning") || lower.contains("warning:") {
             LogLevel::Warn
         } else {
             LogLevel::Info
@@ -446,7 +467,7 @@ impl EditorState {
         while self.logs.len() > 500 {
             self.logs.pop_front();
         }
-        if !self.console_open {
+        if self.dock != Some(DockTab::Console) {
             self.unread_logs += 1;
         }
     }
@@ -456,11 +477,17 @@ impl EditorState {
         self.unread_logs = 0;
     }
 
-    pub fn toggle_console(&mut self) {
-        self.console_open = !self.console_open;
-        if self.console_open {
+    /// Opens the dock on `tab`, or closes it when it already shows that.
+    pub fn toggle_dock(&mut self, tab: DockTab) {
+        self.dock = if self.dock == Some(tab) { None } else { Some(tab) };
+        if self.dock == Some(DockTab::Console) {
             self.unread_logs = 0;
         }
+    }
+
+    pub fn set_resolution(&mut self, resolution: (u32, u32)) {
+        self.resolution = resolution;
+        self.send(GameMessage::Resize(resolution.0, resolution.1));
     }
 
     // ── Compile process management ──────────────────────────────────────────
@@ -468,6 +495,7 @@ impl EditorState {
     fn spawn_compile(&mut self) {
         let project = self.project.lock().clone();
         *self.compile.status.lock() = CompileStatus::Compiling;
+        self.compile.output.lock().clear();
         *self.compile.child.lock() = None;
 
         let generation = self.compile.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -486,7 +514,10 @@ impl EditorState {
             let mut child = match command.spawn() {
                 Ok(c) => c,
                 Err(e) => {
-                    Curio::log(Severity::Error, &format!("Failed to spawn cargo: {e}"));
+                    handle
+                        .output
+                        .lock()
+                        .push(format!("error: failed to start cargo: {e}"));
                     *handle.status.lock() = CompileStatus::Error;
                     return;
                 }
@@ -507,7 +538,7 @@ impl EditorState {
 
             if let Some(stderr) = stderr {
                 for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    Curio::log(Severity::Info, &line);
+                    handle.output.lock().push(line);
                 }
             }
 
@@ -525,7 +556,10 @@ impl EditorState {
                         Ok(None) => {}
                         Err(e) => {
                             *slot = None;
-                            Curio::log(Severity::Error, &format!("Failed to wait for cargo: {e}"));
+                            handle
+                                .output
+                                .lock()
+                                .push(format!("error: failed to wait for cargo: {e}"));
                             *handle.status.lock() = CompileStatus::Error;
                             return;
                         }

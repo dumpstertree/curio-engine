@@ -3,10 +3,13 @@
 
 mod app;
 mod asset_state;
+mod dock_tab;
 mod figma;
+mod frame_stats;
 mod fs_ops;
 mod icons;
 mod input_codes;
+mod pane;
 mod panels;
 mod penpot;
 mod png_viewer;
@@ -56,7 +59,7 @@ fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1400.0, 900.0])
-            .with_min_inner_size([900.0, 600.0])
+            .with_min_inner_size([640.0, 360.0])
             .with_title("Curio Editor"),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()

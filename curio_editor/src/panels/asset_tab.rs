@@ -2,39 +2,58 @@
 //! `.glb`, `.anim` and `.comp` are drawn by the preview engine (`crate::preview`), PNGs by `png_viewer.rs`.
 
 use crate::fs_ops;
+use crate::icons::Icon;
+use crate::pane::Pane;
+use crate::panels::{asset_tree, left_panel, placeholder, prefab_tab, widgets};
 use crate::preview::{PreviewScene, PREVIEW_REPORT};
 use crate::state::EditorState;
 use crate::theme;
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, Ui};
 
 pub fn show_tree(ui: &mut Ui, state: &mut EditorState) {
-    ui.vertical(|ui| {
-        // Built manually (rather than via `theme::section_title`) because
-        // it needs to sense clicks for `context_menu` to work at all —
-        // `Response::context_menu` is a no-op on responses that don't
-        // sense clicks, which plain labels don't by default.
-        let title = ui
-            .scope(|ui| {
-                ui.visuals_mut().override_text_color = Some(theme::TEXT_PRIMARY);
-                ui.add(egui::Label::new(RichText::new("Assets").strong()).sense(egui::Sense::click()))
-            })
-            .inner;
-        let project_path = state.project_path.clone();
-        crate::panels::asset_tree::attach_root_context_menu(title, &mut state.asset, &project_path);
-        ui.separator();
-        crate::panels::asset_tree::show(ui, &mut state.asset, &project_path);
+    let project_path = state.project_path.clone();
+    widgets::header(ui, state.focused == Pane::Left, |ui| {
+        widgets::title(ui, "Assets");
+        widgets::right(ui, |ui| {
+            widgets::icon_menu(ui, Icon::Plus, "Import or create", |ui| {
+                asset_tree::root_creation_menu(ui, &mut state.asset, &project_path);
+            });
+        });
     });
+    widgets::header(ui, false, |ui| {
+        widgets::icon(ui, Icon::Search, theme::TEXT_MUTED);
+        if !state.asset.filter.is_empty() {
+            widgets::right(ui, |ui| {
+                if widgets::small_icon_button(ui, Icon::Cross, "Clear the filter").clicked() {
+                    state.asset.filter.clear();
+                }
+                filter_field(ui, &mut state.asset.filter);
+            });
+        } else {
+            filter_field(ui, &mut state.asset.filter);
+        }
+    });
+    widgets::body(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        asset_tree::show(ui, &mut state.asset, &project_path);
+    });
+}
+
+fn filter_field(ui: &mut Ui, filter: &mut String) {
+    // a fixed id: the field moves when the clear button appears, and would lose focus mid-word
+    ui.add(
+        egui::TextEdit::singleline(filter)
+            .id(egui::Id::new("asset_filter"))
+            .hint_text(egui::RichText::new("Filter").color(theme::TEXT_MUTED))
+            .frame(false)
+            .desired_width(ui.available_width()),
+    );
 }
 
 pub fn show_viewport(ui: &mut Ui, state: &mut EditorState) {
     let Some(path) = state.asset.selected_path.clone() else {
-        ui.centered_and_justified(|ui| {
-            ui.vertical_centered(|ui| {
-                ui.label(RichText::new("No selection").color(theme::TEXT_MUTED));
-                ui.add_space(6.0);
-                ui.label(RichText::new("Select an asset to preview").color(theme::TEXT_MUTED));
-            });
-        });
+        widgets::header(ui, state.focused == Pane::Center, |ui| widgets::title(ui, "Preview"));
+        placeholder::message(ui, "Select an asset to preview", theme::TEXT_MUTED);
         return;
     };
 
@@ -45,8 +64,11 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState) {
         ".png" => png_viewport(ui, state, &path),
         ".glb" => glb_viewport(ui, state, &path),
         ".anim" => anim_viewport(ui, state, &path),
-        ".comp" => crate::panels::prefab_tab::show_viewport(ui, state, &path),
-        _ => unsupported_placeholder(ui, &name),
+        ".comp" => prefab_tab::show_viewport(ui, state, &path),
+        _ => {
+            file_header(ui, state, &name, false);
+            placeholder::message(ui, &format!("No preview for {name}"), theme::TEXT_MUTED);
+        }
     }
 }
 
@@ -60,53 +82,69 @@ pub fn show_inspector_for_selected(ui: &mut Ui, state: &mut EditorState) {
     };
     let name = path.rsplit('/').next().unwrap_or(&path);
     if fs_ops::file_ext(name) == ".comp" {
-        crate::panels::prefab_tab::show_inspector(ui, state, &path);
+        prefab_tab::show_inspector(ui, state, &path);
     } else {
         show_inspector(ui, state);
     }
 }
 
+/// The header over a preview: the file's name, and the camera buttons when the preview engine draws it.
+fn file_header(ui: &mut Ui, state: &mut EditorState, name: &str, has_camera: bool) {
+    widgets::header(ui, state.focused == Pane::Center, |ui| {
+        widgets::right(ui, |ui| {
+            if has_camera {
+                preview_buttons(ui, state);
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| widgets::title(ui, name));
+        });
+    });
+}
+
+pub fn preview_buttons(ui: &mut Ui, state: &mut EditorState) {
+    if widgets::icon_button(ui, Icon::Reload, "Read the project's assets from disk again").clicked() {
+        state.preview.reload_assets();
+    }
+    if widgets::icon_button(ui, Icon::Camera, "Reset the camera").clicked() {
+        state.preview.reset_camera();
+    }
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
 // ── PNG ──────────────────────────────────────────────────────────────────────
 
 fn png_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
+    file_header(ui, state, file_name(path), false);
     let ctx = ui.ctx().clone();
     state.ensure_png_preview(&ctx, path);
 
     if let Some(err) = &state.png_preview_error {
-        error_box(ui, "PNG", err);
+        placeholder::message(ui, &format!("PNG preview failed: {err}"), theme::RED);
         return;
     }
     let Some(preview) = &state.png_preview else {
-        ui.centered_and_justified(|ui| ui.label(RichText::new("Loading...").color(theme::TEXT_MUTED)));
+        placeholder::message(ui, "Loading", theme::TEXT_MUTED);
         return;
     };
 
-    ui.vertical(|ui| {
-        let avail = ui.available_size();
-        let tex_aspect = preview.width as f32 / preview.height.max(1) as f32;
-        let avail_aspect = avail.x / avail.y.max(1.0);
-        let size = if avail_aspect > tex_aspect { egui::vec2(avail.y * tex_aspect, avail.y) } else { egui::vec2(avail.x, avail.x / tex_aspect) };
-
-        ui.centered_and_justified(|ui| {
-            ui.add(egui::Image::new(&preview.texture).fit_to_exact_size(size));
-        });
-    });
+    let area = ui.available_rect_before_wrap();
+    let size = egui::vec2(preview.width as f32, preview.height.max(1) as f32);
+    let scale = (area.width() / size.x).min(area.height() / size.y);
+    egui::Image::new(&preview.texture).paint_at(ui, egui::Rect::from_center_size(area.center(), size * scale));
 }
 
 // ── GLB and Spine: drawn by the preview engine (`crate::preview`) ────────────
 
 fn glb_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
+    file_header(ui, state, file_name(path), true);
     let uri = project_uri(&state.project_path, path);
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            preview_buttons(ui, state);
-        });
-        let project_root = state.project_path.clone();
-        let (_, response) = state
-            .preview
-            .show(ui, &project_root, PreviewScene::Model { uri }, path, false);
-        state.preview.orbit(ui, &response);
-    });
+    let project_root = state.project_path.clone();
+    let (_, response) = state
+        .preview
+        .show(ui, &project_root, PreviewScene::Model { uri }, path, false);
+    state.preview.orbit(ui, &response);
 }
 
 fn anim_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
@@ -115,40 +153,29 @@ fn anim_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
         state.spine_animation = (path.to_string(), String::new());
     }
     let report = PREVIEW_REPORT.lock().clone();
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            let current = report.animation.clone();
+    widgets::header(ui, state.focused == Pane::Center, |ui| {
+        widgets::right(ui, |ui| {
+            preview_buttons(ui, state);
             egui::ComboBox::from_id_salt("anim_selector")
-                .selected_text(if current.is_empty() { "(none)".to_string() } else { current.clone() })
+                .selected_text(if report.animation.is_empty() { "(none)" } else { &report.animation })
+                .icon(left_panel::chevron)
                 .show_ui(ui, |ui| {
                     for name in &report.animations {
-                        if ui.selectable_label(*name == current, name).clicked() {
+                        if ui
+                            .selectable_label(*name == report.animation, name)
+                            .clicked()
+                        {
                             state.spine_animation.1 = name.clone();
                         }
                     }
                 });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                preview_buttons(ui, state);
-            });
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| widgets::title(ui, file_name(path)));
         });
-        let project_root = state.project_path.clone();
-        let scene = PreviewScene::Spine { uri, animation: state.spine_animation.1.clone() };
-        let (_, response) = state.preview.show(ui, &project_root, scene, path, true);
-        state.preview.orbit(ui, &response);
     });
-}
-
-fn preview_buttons(ui: &mut Ui, state: &mut EditorState) {
-    if ui.small_button("Reset camera").clicked() {
-        state.preview.reset_camera();
-    }
-    if ui
-        .small_button("Reload")
-        .on_hover_text("Read the project's assets from disk again")
-        .clicked()
-    {
-        state.preview.reload_assets();
-    }
+    let project_root = state.project_path.clone();
+    let scene = PreviewScene::Spine { uri, animation: state.spine_animation.1.clone() };
+    let (_, response) = state.preview.show(ui, &project_root, scene, path, true);
+    state.preview.orbit(ui, &response);
 }
 
 /// The asset's path from the project root, the name `asset.manifest` lists it under.
@@ -157,108 +184,48 @@ fn project_uri(project_root: &str, path: &str) -> String {
     path.strip_prefix(&root).unwrap_or(path).to_string()
 }
 
-// ── Stubs ────────────────────────────────────────────────────────────────────
-
-fn error_box(ui: &mut Ui, kind: &str, message: &str) {
-    ui.centered_and_justified(|ui| {
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new(format!("{kind} preview failed")).color(theme::RED));
-            ui.label(RichText::new(message).small().color(theme::TEXT_MUTED));
-        });
-    });
-}
-
-fn unsupported_placeholder(ui: &mut Ui, name: &str) {
-    ui.centered_and_justified(|ui| {
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new("No preview available").color(theme::TEXT_SECONDARY));
-            ui.label(RichText::new(name).monospace().color(theme::BLUE));
-        });
-    });
-}
-
 /// The `.glb`/`.anim` info comes from the preview engine's report on the scene it is showing.
 pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
-    ui.vertical(|ui| {
-        theme::section_title(ui, "Inspector");
-        ui.separator();
-
+    widgets::header(ui, state.focused == Pane::Right, |ui| widgets::title(ui, "Inspector"));
+    widgets::body(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
         let Some(path) = state.asset.selected_path.clone() else {
-            ui.weak("No asset selected");
+            widgets::note(ui, "No asset selected", theme::TEXT_MUTED);
             return;
         };
+        asset_facts(ui, state, &path);
 
-        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-        theme::strong_label(ui, &name, theme::TEXT_PRIMARY);
-        ui.label(
-            RichText::new(path.as_str())
-                .small()
-                .color(theme::TEXT_MUTED),
-        );
-        ui.add_space(6.0);
-
-        // Meta info, if it's been loaded by the tree yet — mirrors what
-        // AssetInspectorView.tsx showed above the type-specific fields.
-        if let Some(meta) = find_meta(&state.asset.roots, &path) {
-            egui::Grid::new("asset_meta_grid")
-                .num_columns(2)
-                .spacing([12.0, 3.0])
-                .show(ui, |ui| {
-                    ui.label(RichText::new("ID").color(theme::TEXT_SECONDARY));
-                    ui.label(RichText::new(meta.id.to_string()).monospace());
-                    ui.end_row();
-                    ui.label(RichText::new("Included").color(theme::TEXT_SECONDARY));
-                    ui.label(RichText::new(meta.included.to_string()).monospace());
-                    ui.end_row();
-                });
-            ui.add_space(6.0);
-        }
-
-        let ext = fs_ops::file_ext(&name);
-        match ext.as_str() {
+        let (title, rows) = match fs_ops::file_ext(file_name(&path)).as_str() {
             ".png" => {
-                if let Some(preview) = &state.png_preview {
-                    if preview.path == path {
-                        ui.separator();
-                        theme::strong_label(ui, "Image", theme::TEXT_SECONDARY);
-                        egui::Grid::new("png_info_grid")
-                            .num_columns(2)
-                            .spacing([12.0, 3.0])
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("Dimensions").color(theme::TEXT_SECONDARY));
-                                ui.label(RichText::new(format!("{} x {} px", preview.width, preview.height)).monospace());
-                                ui.end_row();
-                            });
-                    }
-                }
+                let Some(preview) = state.png_preview.as_ref().filter(|p| p.path == path) else { return };
+                ("Image", vec![("width", format!("{} px", preview.width)), ("height", format!("{} px", preview.height))])
             }
-            ".glb" | ".anim" => {
+            ext @ (".glb" | ".anim") => {
                 let report = PREVIEW_REPORT.lock().clone();
-                let showing = state.preview_is_showing(&path);
-                if showing && report.error.is_none() {
-                    ui.separator();
-                    let rows: Vec<(&str, String)> = if ext == ".glb" {
-                        theme::strong_label(ui, "Mesh", theme::TEXT_SECONDARY);
-                        vec![("Meshes", report.mesh_count.to_string()), ("Triangles", report.triangle_count.to_string())]
-                    } else {
-                        theme::strong_label(ui, "Skeleton", theme::TEXT_SECONDARY);
-                        vec![("Bones", report.bone_count.to_string()), ("Slots", report.slot_count.to_string()), ("Animations", report.animations.len().to_string())]
-                    };
-                    egui::Grid::new("preview_info_grid")
-                        .num_columns(2)
-                        .spacing([12.0, 3.0])
-                        .show(ui, |ui| {
-                            for (label, value) in rows {
-                                ui.label(RichText::new(label).color(theme::TEXT_SECONDARY));
-                                ui.label(RichText::new(value).monospace());
-                                ui.end_row();
-                            }
-                        });
+                if !state.preview_is_showing(&path) || report.error.is_some() {
+                    return;
+                }
+                if ext == ".glb" {
+                    ("Mesh", vec![("meshes", report.mesh_count.to_string()), ("triangles", report.triangle_count.to_string())])
+                } else {
+                    ("Skeleton", vec![("bones", report.bone_count.to_string()), ("slots", report.slot_count.to_string()), ("animations", report.animations.len().to_string())])
                 }
             }
-            _ => {}
+            _ => return,
+        };
+        widgets::section(ui, None, title, false, |_| {});
+        for (name, value) in rows {
+            widgets::values(ui, 0, name, &[value]);
         }
     });
+}
+
+/// The rows every asset's inspector starts with: its name and id.
+pub fn asset_facts(ui: &mut Ui, state: &EditorState, path: &str) {
+    widgets::row(ui, |ui| widgets::row_label(ui, file_name(path), theme::TEXT_PRIMARY));
+    if let Some(meta) = find_meta(&state.asset.roots, path) {
+        widgets::values(ui, 0, "id", &[meta.id.to_string()]);
+    }
 }
 
 fn find_meta<'a>(nodes: &'a [crate::asset_state::TreeNode], path: &str) -> Option<&'a fs_ops::MetaFile> {

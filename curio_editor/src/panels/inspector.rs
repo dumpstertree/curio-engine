@@ -1,161 +1,73 @@
+use crate::icons::Icon;
+use crate::pane::Pane;
+use crate::panels::widgets;
 use crate::state::EditorState;
 use crate::theme;
 use curio_core::ComponentState;
-use eframe::egui::{self, CollapsingHeader, RichText, Ui};
+use eframe::egui::{self, Ui};
 use std::iter::Peekable;
 use std::str::Chars;
 
+/// The fields of the object selected in the ledger or context tree, as text: nothing here can be edited.
 pub fn show(ui: &mut Ui, state: &EditorState) {
-    ui.vertical(|ui| {
-        theme::section_title(ui, "Inspector");
-        ui.separator();
-
+    widgets::header(ui, state.focused == Pane::Right, |ui| widgets::title(ui, "Inspector"));
+    widgets::body(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
         let Some(obj) = state.selected_object() else {
-            ui.weak("Select an object");
+            widgets::note(ui, "Select an object", theme::TEXT_MUTED);
             return;
         };
-
-        ui.label(RichText::new(&obj.object_name).strong());
-        let mut meta = format!("{} component{}", obj.components.len(), if obj.components.len() == 1 { "" } else { "s" });
-        if !obj.children.is_empty() {
-            meta.push_str(&format!(" · {} children", obj.children.len()));
-        }
-        ui.label(RichText::new(meta).small().color(theme::TEXT_SECONDARY));
-        ui.add_space(6.0);
-
-        if obj.components.is_empty() {
-            ui.weak("No components");
-            return;
-        }
-
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for (i, comp) in obj.components.iter().enumerate() {
-                    component_block(ui, comp, i);
+                widgets::row(ui, |ui| widgets::row_label(ui, &obj.object_name, theme::TEXT_PRIMARY));
+                if obj.components.is_empty() {
+                    widgets::note(ui, "No components", theme::TEXT_MUTED);
+                }
+                for (i, component) in obj.components.iter().enumerate() {
+                    component_block(ui, component, i);
                 }
             });
     });
 }
 
-fn component_block(ui: &mut Ui, comp: &ComponentState, idx: usize) {
-    CollapsingHeader::new(RichText::new(&comp.component_name).color(theme::GREEN))
-        .id_salt(("comp", idx))
-        .default_open(true)
-        .show(ui, |ui| {
-            if comp.fields.is_empty() {
-                ui.weak("no fields");
-                return;
-            }
-            for (fi, field) in comp.fields.iter().enumerate() {
-                // NOTE: `field.data`'s exact Rust type is still unknown (see
-                // README § "Assumptions about curio_core's API"), so this can't
-                // `match` over the real enum. Instead `parse_debug_value` parses
-                // the *text* of its `Debug` output into a small `Value` tree
-                // (numbers/bools/strings/2-4 element vectors/nested structs —
-                // with the struct/enum's type name itself discarded, since it
-                // doesn't add anything the field name doesn't already say), and
-                // `render_value` draws that with real egui widgets (DragValue,
-                // Checkbox, TextEdit, labeled X/Y/Z/W rows) placed right next to
-                // the field name, rather than one long string underneath it.
-                // Every widget below sizes itself to the space it's actually
-                // given (wraps, or stops at `ui.available_width()`) instead of
-                // demanding more — see `app.rs`'s `inspector_panel` for why
-                // that matters.
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(&field.field_name)
-                            .small()
-                            .color(theme::TEXT_SECONDARY),
-                    );
-                    let value = parse_debug_value(&format!("{:?}", field.data));
-                    render_value(ui, &value);
-                });
-                if fi + 1 < comp.fields.len() {
-                    ui.add_space(2.0);
-                }
-            }
-        });
+fn component_block(ui: &mut Ui, component: &ComponentState, index: usize) {
+    widgets::section(ui, Some(Icon::for_component(&component.component_name)), &component.component_name, index == 0, |_| {});
+    if component.fields.is_empty() {
+        widgets::note(ui, "No fields", theme::TEXT_MUTED);
+    }
+    for field in &component.fields {
+        value_rows(ui, 0, &field.field_name, &parse_debug_value(&format!("{:?}", field.data)));
+    }
 }
 
-// ── Rendering ────────────────────────────────────────────────────────────────
-//
-// Always called with `ui` already inside a horizontal layout (the field's
-// name was just added to its left), so every arm here lays out left-to-right
-// starting from wherever that cursor is.
-
-fn render_value(ui: &mut Ui, value: &Value) {
+/// One row for a plain value; a list or struct gets a row for its name and one for each entry below it.
+fn value_rows(ui: &mut Ui, depth: usize, name: &str, value: &Value) {
+    let one = |ui: &mut Ui, text: String| widgets::values(ui, depth, name, &[text]);
     match value {
-        Value::Null => {
-            ui.weak("—");
+        Value::Null => one(ui, "none".to_string()),
+        Value::Bool(b) => one(ui, b.to_string()),
+        Value::Number(n) => one(ui, widgets::number(*n)),
+        Value::Str(s) if s.contains('\n') || s.chars().count() > 60 => {
+            widgets::values(ui, depth, name, &[]);
+            widgets::note(ui, s, theme::TEXT_PRIMARY);
         }
-        Value::Bool(b) => {
-            let mut b = *b;
-            ui.add_enabled(false, egui::Checkbox::new(&mut b, ""));
-        }
-        Value::Number(n) => {
-            let mut n = *n;
-            ui.add_enabled(false, egui::DragValue::new(&mut n));
-        }
-        Value::Str(s) => {
-            if s.contains('\n') || s.chars().count() > 60 {
-                ui.add(egui::Label::new(RichText::new(s).monospace().color(theme::TEXT_PRIMARY)).wrap());
-            } else {
-                let mut text = s.clone();
-                let width = ui.available_width().max(40.0);
-                ui.add_enabled(false, egui::TextEdit::singleline(&mut text).desired_width(width));
-            }
-        }
-        Value::Vector(nums, is_color) => {
-            const AXIS_LABELS: [&str; 4] = ["X", "Y", "Z", "W"];
-            const COLOR_LABELS: [&str; 4] = ["R", "G", "B", "A"];
-            let labels = if *is_color { COLOR_LABELS } else { AXIS_LABELS };
-            // Fixed-size + clipped instead of `horizontal_wrapped`: this
-            // never drops to a second line — if it doesn't fit, it's cut
-            // off rather than wrapped. Allocating the exact width up front
-            // (rather than letting content decide) also means an overly
-            // long row still can't force the panel wider.
-            let width = ui.available_width();
-            let height = ui.spacing().interact_size.y;
-            ui.allocate_ui_with_layout(egui::vec2(width, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.set_clip_rect(ui.max_rect());
-                for (i, n) in nums.iter().enumerate() {
-                    ui.label(
-                        RichText::new(labels.get(i).copied().unwrap_or("?"))
-                            .small()
-                            .color(theme::TEXT_MUTED),
-                    );
-                    let mut n = *n;
-                    ui.add_enabled(false, egui::DragValue::new(&mut n));
-                }
-            });
+        Value::Str(s) | Value::Raw(s) => one(ui, s.clone()),
+        Value::Vector(numbers) => {
+            let texts: Vec<String> = numbers.iter().map(|n| widgets::number(*n)).collect();
+            widgets::values(ui, depth, name, &texts);
         }
         Value::List(items) => {
-            ui.vertical(|ui| {
-                for (i, item) in items.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!("[{i}]"))
-                                .small()
-                                .color(theme::TEXT_MUTED),
-                        );
-                        render_value(ui, item);
-                    });
-                }
-            });
+            widgets::values(ui, depth, name, &[items.len().to_string()]);
+            for (i, item) in items.iter().enumerate() {
+                value_rows(ui, depth + 1, &i.to_string(), item);
+            }
         }
         Value::Map(fields) => {
-            ui.vertical(|ui| {
-                for (k, v) in fields {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(k).small().color(theme::TEXT_MUTED));
-                        render_value(ui, v);
-                    });
-                }
-            });
-        }
-        Value::Raw(s) => {
-            ui.add(egui::Label::new(RichText::new(s).monospace().color(theme::BLUE)).wrap());
+            widgets::values(ui, depth, name, &[]);
+            for (key, value) in fields {
+                value_rows(ui, depth + 1, key, value);
+            }
         }
     }
 }
@@ -176,7 +88,7 @@ enum Value {
     Bool(bool),
     Number(f64),
     Str(String),
-    Vector(Vec<f64>, bool), // bool: true if this came from r/g/b/a-named fields (render as a color row)
+    Vector(Vec<f64>),
     List(Vec<Value>),
     Map(Vec<(String, Value)>),
     Raw(String),
@@ -341,7 +253,7 @@ impl<'a> Parser<'a> {
             }
         }
         vector_from_fields(&fields)
-            .map(|(nums, is_color)| Value::Vector(nums, is_color))
+            .map(Value::Vector)
             .unwrap_or(Value::Map(fields))
     }
 
@@ -365,7 +277,7 @@ impl<'a> Parser<'a> {
 /// a 2-4 element numeric vector just becomes a plain list.
 fn finish_sequence(items: Vec<Value>) -> Value {
     if let Some(nums) = vector_from_items(&items) {
-        return Value::Vector(nums, false);
+        return Value::Vector(nums);
     }
     if items.len() == 1 {
         return items.into_iter().next().unwrap();
@@ -383,7 +295,7 @@ fn vector_from_items(items: &[Value]) -> Option<Vec<f64>> {
         .collect()
 }
 
-fn vector_from_fields(fields: &[(String, Value)]) -> Option<(Vec<f64>, bool)> {
+fn vector_from_fields(fields: &[(String, Value)]) -> Option<Vec<f64>> {
     let keys: Vec<String> = fields.iter().map(|(k, _)| k.to_lowercase()).collect();
     let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
     let is_axis = matches!(key_refs.as_slice(), ["x", "y"] | ["x", "y", "z"] | ["x", "y", "z", "w"]);
@@ -391,11 +303,10 @@ fn vector_from_fields(fields: &[(String, Value)]) -> Option<(Vec<f64>, bool)> {
     if !is_axis && !is_color {
         return None;
     }
-    let nums: Option<Vec<f64>> = fields
+    fields
         .iter()
         .map(|(_, v)| if let Value::Number(n) = v { Some(*n) } else { None })
-        .collect();
-    nums.map(|n| (n, is_color))
+        .collect()
 }
 
 /// A `Value::Str` might itself be this engine's own encoded-value
@@ -404,7 +315,7 @@ fn vector_from_fields(fields: &[(String, Value)]) -> Option<(Vec<f64>, bool)> {
 /// same structured `Value`s instead of leaving them as opaque text.
 fn refine_str(s: &str) -> Value {
     if let Some(nums) = parse_tuple_string(s) {
-        return Value::Vector(nums, false);
+        return Value::Vector(nums);
     }
     if let Ok(json) = serde_json::from_str::<serde_json::Value>(s) {
         if json.is_object() || json.is_array() {
@@ -440,7 +351,7 @@ fn json_to_value(json: &serde_json::Value) -> Value {
         serde_json::Value::Array(items) => {
             let values: Vec<Value> = items.iter().map(json_to_value).collect();
             vector_from_items(&values)
-                .map(|nums| Value::Vector(nums, false))
+                .map(Value::Vector)
                 .unwrap_or(Value::List(values))
         }
         serde_json::Value::Object(map) => {
@@ -449,7 +360,7 @@ fn json_to_value(json: &serde_json::Value) -> Value {
                 .map(|(k, v)| (k.clone(), json_to_value(v)))
                 .collect();
             vector_from_fields(&fields)
-                .map(|(nums, is_color)| Value::Vector(nums, is_color))
+                .map(Value::Vector)
                 .unwrap_or(Value::Map(fields))
         }
     }

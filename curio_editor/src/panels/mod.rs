@@ -1,6 +1,7 @@
 pub mod asset_tab;
 pub mod asset_tree;
 pub mod center_panel;
+pub mod dock;
 pub mod figma_tab;
 pub mod inspector;
 pub mod left_panel;
@@ -10,5 +11,6 @@ pub mod placeholder;
 pub mod prefab_tab;
 pub mod profiler;
 pub mod status_bar;
-pub mod tab_bar;
-pub mod toolbar;
+pub mod top_bar;
+pub mod tree_row_state;
+pub mod widgets;

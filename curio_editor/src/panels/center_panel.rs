@@ -1,131 +1,113 @@
-use crate::state::{CompileStatus, EditorMode, EditorState, LogLevel};
+use crate::icons::{self, Icon};
+use crate::pane::Pane;
+use crate::panels::{left_panel, widgets};
+use crate::state::{CompileStatus, EditorMode, EditorState};
 use crate::theme;
 use curio_core::{AxisCode, ButtonCode};
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, Color32, Sense, Stroke, Ui};
 
-const RESOLUTIONS: &[&str] = &["1280x720", "1920x1080", "2560x1440"];
-
-/// Strips ANSI escape sequences (`ESC[...m`) emitted by the `colored` crate.
-/// The original TS console overlay parsed these into colored spans; that's
-/// left as a follow-up (see doc comment on `console_overlay`) — for now the
-/// text is just de-escaped so it's at least readable.
-fn strip_ansi(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' && chars.peek() == Some(&'[') {
-            chars.next();
-            for c2 in chars.by_ref() {
-                if c2 == 'm' {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
+const RESOLUTIONS: &[(u32, u32)] = &[(1280, 720), (1920, 1080), (2560, 1440)];
 
 pub fn show(ui: &mut Ui, state: &mut EditorState) {
-    ui.vertical(|ui| {
-        ui.set_width(ui.available_width());
+    ui.spacing_mut().item_spacing.y = 0.0;
+    widgets::header(ui, state.focused == Pane::Center, |ui| controls(ui, state));
 
-        viewport_toolbar(ui, state);
-        ui.add_space(4.0);
-
-        let viewport_height = (ui.available_height() - 44.0).max(120.0); // leave room for play bar
-        egui::Frame::NONE.fill(theme::BG_TERTIARY).show(ui, |ui| {
-            // Both min *and* max are pinned here so this frame can never grow
-            // past the space we budgeted for it — without the max bound,
-            // `centered_and_justified` calls inside `viewport()` (used for
-            // both the "Press Play" placeholder and the game texture) would
-            // happily expand to fill *all* remaining vertical space in the
-            // outer vertical layout, pushing `play_bar` below the visible
-            // area the moment its content changed shape (e.g. on Play).
-            ui.set_min_size(egui::vec2(ui.available_width(), viewport_height));
-            ui.set_max_height(viewport_height);
-            viewport(ui, state);
-        });
-
-        compile_error_modal(ui, state);
-
-        ui.add_space(4.0);
-        play_bar(ui, state);
-    });
-}
-
-// ── Viewport toolbar ────────────────────────────────────────────────────────
-
-fn viewport_toolbar(ui: &mut Ui, state: &mut EditorState) {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Resolution")
-                .small()
-                .color(theme::TEXT_SECONDARY),
-        );
-        egui::ComboBox::from_id_salt("resolution_dropdown")
-            .selected_text(RESOLUTIONS[0])
-            .show_ui(ui, |ui| {
-                for r in RESOLUTIONS {
-                    ui.selectable_label(false, *r);
-                }
-            });
-
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = if state.console_open {
-                "Console (open)".to_string()
-            } else if state.unread_logs > 0 {
-                format!("Console ({})", state.unread_logs.min(99))
-            } else {
-                "Console".to_string()
-            };
-            let btn = egui::Button::new(label).fill(if state.console_open { theme::BG_ACTIVE } else { theme::BG_TERTIARY });
-            if ui.add(btn).clicked() {
-                state.toggle_console();
-            }
-            let btn = egui::Button::new("Profiler").fill(if state.profiler_open { theme::BG_ACTIVE } else { theme::BG_TERTIARY });
-            if ui.add(btn).clicked() {
-                state.profiler_open = !state.profiler_open;
-            }
-        });
-    });
-}
-
-// ── Viewport body ───────────────────────────────────────────────────────────
-
-fn viewport(ui: &mut Ui, state: &mut EditorState) {
-    // Captured before any content is added: `show()` already pinned this
-    // ui's min *and* max size to the viewport's budgeted rect, so this is
-    // exactly the center-viewport area (not the whole window) — used below
-    // to confine the console overlay to it instead of the full screen.
-    let viewport_rect = ui.max_rect();
-
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(rect, 0.0, theme::BG_PRIMARY);
     if state.mode == EditorMode::Stopped {
-        // `centered_and_justified` + a nested `vertical_centered` wasn't
-        // reliably centering this block vertically (nesting a real
-        // vertical layout inside a "center a single child" layout is
-        // fragile). Instead, compute the block's own rect directly and
-        // place a child ui exactly there — guaranteed correct regardless
-        // of layout nesting.
-        let block_size = egui::vec2(viewport_rect.width(), 66.0);
-        let block_rect = egui::Rect::from_center_size(viewport_rect.center(), block_size);
-        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(block_rect), |ui| {
-            ui.vertical_centered(|ui| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
-                let painter = ui.painter_at(rect);
-                painter.circle_stroke(rect.center(), 17.0, egui::Stroke::new(1.2, theme::TEXT_MUTED));
-                let c = rect.center();
-                painter.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-4.0, -7.0), c + egui::vec2(10.0, 0.0), c + egui::vec2(-4.0, 7.0)], theme::TEXT_MUTED, egui::Stroke::NONE));
-                ui.add_space(6.0);
-                ui.label(RichText::new("Press Play to launch").color(theme::TEXT_MUTED));
-            });
-        });
+        idle(ui, state, rect);
     } else {
         game_texture(ui, state);
     }
+}
 
-    console_overlay(ui, state, viewport_rect);
+fn controls(ui: &mut Ui, state: &mut EditorState) {
+    let stopped = state.mode == EditorMode::Stopped;
+    let building = state.compile_status == CompileStatus::Compiling;
+    ui.add_enabled_ui(stopped && !building, |ui| {
+        if widgets::icon_button(ui, Icon::Play, "Build and play").clicked() {
+            state.play();
+        }
+    });
+    ui.add_enabled_ui(!stopped, |ui| {
+        let (icon, tooltip) = if state.mode == EditorMode::Paused { (Icon::Resume, "Resume") } else { (Icon::Pause, "Pause") };
+        if widgets::icon_button(ui, icon, tooltip).clicked() {
+            state.pause();
+        }
+    });
+    ui.add_enabled_ui(!stopped || building, |ui| {
+        if widgets::icon_button(ui, Icon::Stop, if building { "Cancel the build" } else { "Stop" }).clicked() {
+            state.stop();
+        }
+    });
+
+    widgets::right(ui, |ui| {
+        let label = |(w, h): (u32, u32)| format!("{w}x{h}");
+        egui::ComboBox::from_id_salt("resolution_dropdown")
+            .selected_text(label(state.resolution))
+            .width(96.0)
+            .icon(left_panel::chevron)
+            .show_ui(ui, |ui| {
+                for &resolution in RESOLUTIONS {
+                    if ui
+                        .selectable_label(resolution == state.resolution, label(resolution))
+                        .clicked()
+                    {
+                        state.set_resolution(resolution);
+                    }
+                }
+            })
+            .response
+            .on_hover_text("The size the game renders at");
+    });
+}
+
+/// What the viewport shows while no game runs: a play button over a dithered glow.
+fn idle(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
+    let size = [(rect.width() / 2.0).max(1.0) as usize, (rect.height() / 2.0).max(1.0) as usize];
+    if state.idle_texture.as_ref().map(|t| t.size()) != Some(size) {
+        state.idle_texture = Some(
+            ui.ctx()
+                .load_texture("idle_viewport", dithered_glow(size), egui::TextureOptions::NEAREST),
+        );
+    }
+    if let Some(texture) = &state.idle_texture {
+        ui.painter()
+            .image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+    }
+
+    let building = state.compile_status == CompileStatus::Compiling;
+    let text = if building { "Building..." } else { "Press Play to launch" };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), egui::FontId::proportional(13.0), theme::ACCENT);
+    let button = egui::Rect::from_center_size(rect.center(), galley.size() + egui::vec2(48.0, 16.0));
+    let response = ui.interact(button, ui.id().with("idle_play"), if building { Sense::hover() } else { Sense::click() });
+    let fill = if response.hovered() && !building { theme::BG_ACTIVE } else { theme::BG_SECONDARY };
+    ui.painter()
+        .rect(button, 2.0, fill, Stroke::new(1.0_f32, theme::ACCENT), egui::StrokeKind::Inside);
+    let icon = egui::Rect::from_center_size(egui::pos2(button.left() + 20.0, button.center().y), egui::Vec2::splat(13.0));
+    icons::paint(ui.painter(), icon, if building { Icon::Reload } else { Icon::Play }, theme::ACCENT);
+    ui.painter()
+        .galley(egui::pos2(button.left() + 34.0, button.center().y - galley.size().y / 2.0), galley, theme::ACCENT);
+    if response.clicked() {
+        state.play();
+    }
+}
+
+/// Light from the bottom right corner through a 4x4 ordered dither.
+fn dithered_glow([width, height]: [usize; 2]) -> egui::ColorImage {
+    const BAYER: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0];
+    let mut image = egui::ColorImage::new([width, height], theme::BG_PRIMARY);
+    for y in 0..height {
+        for x in 0..width {
+            let distance = egui::vec2((width - x) as f32, (height - y) as f32).length() / height as f32;
+            if 0.62 - distance * 0.95 > (BAYER[y % 4 * 4 + x % 4] + 0.5) / 16.0 {
+                image[(x, y)] = theme::CREAM;
+            }
+        }
+    }
+    image
 }
 
 /// Displays the live game frame. **Uses CPU-readback frames, not the
@@ -158,9 +140,8 @@ fn game_texture(ui: &mut Ui, state: &mut EditorState) {
     let Some(handle) = state.game_texture_handle.clone() else {
         // Runner thread hasn't rendered a frame yet (e.g. the instant after
         // pressing Play, before the plugin finishes loading).
-        ui.centered_and_justified(|ui| {
-            ui.label(RichText::new("Waiting for first frame...").color(theme::TEXT_MUTED));
-        });
+        ui.painter()
+            .text(ui.max_rect().center(), egui::Align2::CENTER_CENTER, "Waiting for the first frame", egui::FontId::proportional(13.0), theme::TEXT_MUTED);
         return;
     };
 
@@ -240,122 +221,4 @@ fn forward_input(ui: &mut Ui, state: &mut EditorState, response: &egui::Response
             }
         });
     }
-}
-
-// ── Console overlay ─────────────────────────────────────────────────────────
-
-fn console_overlay(ui: &mut Ui, state: &EditorState, viewport_rect: egui::Rect) {
-    if !state.console_open {
-        return;
-    }
-    // Anchored to the viewport's own bottom-left corner (not the screen's),
-    // and clamped to stay within it, so the console sits inside the center
-    // viewport instead of spilling over the side panels/status bar.
-    egui::Area::new("console_overlay".into())
-        .fixed_pos(viewport_rect.left_bottom())
-        .pivot(egui::Align2::LEFT_BOTTOM)
-        .constrain_to(viewport_rect)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(theme::BG_PRIMARY.gamma_multiply(0.96))
-                .inner_margin(8)
-                .show(ui, |ui| {
-                    ui.set_width(viewport_rect.width());
-                    ui.set_max_height(220.0_f32.min(viewport_rect.height()));
-                    egui::ScrollArea::vertical()
-                        .stick_to_bottom(true)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            if state.logs.is_empty() {
-                                ui.weak("No output yet");
-                            }
-                            for line in &state.logs {
-                                let color = match line.level {
-                                    LogLevel::Error => theme::RED,
-                                    LogLevel::Warn => theme::YELLOW,
-                                    LogLevel::Info => theme::BLUE,
-                                };
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(&line.time)
-                                            .monospace()
-                                            .small()
-                                            .color(theme::TEXT_MUTED),
-                                    );
-                                    ui.label(
-                                        RichText::new(strip_ansi(&line.message))
-                                            .monospace()
-                                            .small()
-                                            .color(color),
-                                    );
-                                });
-                            }
-                        });
-                });
-        });
-}
-
-// ── Compile error modal ─────────────────────────────────────────────────────
-
-fn compile_error_modal(ui: &mut Ui, state: &mut EditorState) {
-    if state.compile_status != CompileStatus::Error || state.compile_error.is_empty() {
-        return;
-    }
-    let mut open = true;
-    egui::Window::new("Compile Failed")
-        .collapsible(false)
-        .resizable(true)
-        .open(&mut open)
-        .show(ui.ctx(), |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(300.0)
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(&state.compile_error)
-                            .monospace()
-                            .color(theme::RED),
-                    );
-                });
-        });
-    if !open {
-        state.compile_error.clear();
-    }
-}
-
-// ── Play bar ─────────────────────────────────────────────────────────────────
-
-fn play_bar(ui: &mut Ui, state: &mut EditorState) {
-    ui.vertical_centered(|ui| {
-        ui.horizontal(|ui| {
-            let playing = state.mode == EditorMode::Playing;
-            let paused = state.mode == EditorMode::Paused;
-            let stopped = state.mode == EditorMode::Stopped;
-
-            // `play()` always recompiles and starts a fresh run, so it must
-            // only be clickable when actually stopped. It used to also be
-            // enabled while Paused — clicking it there triggered a full
-            // recompile instead of the resume the button visually implied.
-            // Resuming from Paused is the Pause/Resume button's job below.
-            if ui
-                .add_enabled(stopped, egui::Button::new(RichText::new("Play").color(if playing { theme::PLAY } else { theme::TEXT_PRIMARY })))
-                .clicked()
-            {
-                state.play();
-            }
-            if ui
-                .add_enabled(!stopped, egui::Button::new(if paused { "Resume" } else { "Pause" }))
-                .clicked()
-            {
-                state.pause();
-            }
-            if ui
-                .add_enabled(!stopped, egui::Button::new("Stop"))
-                .clicked()
-            {
-                state.stop();
-            }
-            // Playing/Paused/Stopped mode is already surfaced in the global
-            // status bar (see `status_bar.rs`) — no need to duplicate it here.
-        });
-    });
 }

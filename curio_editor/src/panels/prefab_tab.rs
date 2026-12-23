@@ -2,10 +2,13 @@
 //! gizmo (`prefab_gizmo.rs`), grid and selection drawn over it, and the tree + component/field inspector.
 
 use crate::fs_ops;
+use crate::icons::Icon;
+use crate::pane::Pane;
+use crate::panels::{asset_tab, left_panel, placeholder, widgets};
 use crate::prefab_gizmo::{self, GizmoTarget};
 use crate::prefab_preview;
 use crate::prefab_resolver;
-use crate::prefab_state::{GizmoMode, PrefabAction};
+use crate::prefab_state::{GizmoMode, GizmoSpace, PrefabAction};
 use crate::prefab_transforms::{self, RendererKind};
 use crate::prefab_types::{self, EntryType, FieldDescriptor, PrefabComponentRaw, PrefabGameObjectRaw};
 use crate::preview::PREVIEW_REPORT;
@@ -23,17 +26,12 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     state.prefab.ensure_loaded(&project_root, path);
 
     if let Some(err) = &state.prefab.load_error {
-        ui.centered_and_justified(|ui| {
-            ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Prefab failed to load").color(theme::RED));
-                ui.label(RichText::new(err).small().color(theme::TEXT_MUTED));
-            });
-        });
+        placeholder::message(ui, &format!("The composition failed to load: {err}"), theme::RED);
         return;
     }
 
     let Some(resolved) = &state.prefab.resolved else {
-        ui.centered_and_justified(|ui| ui.label(RichText::new("Loading...").color(theme::TEXT_MUTED)));
+        placeholder::message(ui, "Loading", theme::TEXT_MUTED);
         return;
     };
 
@@ -153,40 +151,28 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     let mut pending_select: Option<Option<Vec<usize>>> = None;
     let mut gizmo_actions: Vec<PrefabAction> = Vec::new();
     let mut reload_assets = false;
+    let focused = state.focused == Pane::Center;
     let preview = &mut state.preview;
     let picker = &state.prefab_picker;
 
     ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!("{} render entries", entries.len()))
-                    .small()
-                    .color(theme::TEXT_SECONDARY),
-            );
-
-            ui.separator();
-            for (mode, label) in [(GizmoMode::Translate, "Move (W)"), (GizmoMode::Rotate, "Rotate (E)"), (GizmoMode::Scale, "Scale (R)")] {
-                if ui.selectable_label(gizmo_mode == mode, label).clicked() {
+        widgets::header(ui, focused, |ui| {
+            for (mode, icon, tooltip) in [(GizmoMode::Translate, Icon::Move, "Move (W)"), (GizmoMode::Rotate, Icon::Rotate, "Rotate (E)"), (GizmoMode::Scale, Icon::Scale, "Scale (R)")] {
+                if widgets::icon_toggle(ui, icon, tooltip, gizmo_mode == mode).clicked() {
                     gizmo_mode = mode;
                 }
             }
-
-            ui.separator();
-            for (space, label) in [(crate::prefab_state::GizmoSpace::Global, "Global"), (crate::prefab_state::GizmoSpace::Local, "Local")] {
-                if ui.selectable_label(gizmo_space == space, label).clicked() {
+            ui.add_space(4.0);
+            for (space, label) in [(GizmoSpace::Global, "Global"), (GizmoSpace::Local, "Local")] {
+                if widgets::tab(ui, label, gizmo_space == space).clicked() {
                     gizmo_space = space;
                 }
             }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .small_button("Reload")
-                    .on_hover_text("Read the project's assets from disk again")
-                    .clicked()
-                {
+            widgets::right(ui, |ui| {
+                if widgets::icon_button(ui, Icon::Reload, "Read the project's assets from disk again").clicked() {
                     reload_assets = true;
                 }
-                if ui.small_button("Reset camera").clicked() {
+                if widgets::icon_button(ui, Icon::Camera, "Reset the camera").clicked() {
                     preview.reset_camera();
                 }
             });
@@ -206,7 +192,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             if let Some(ui_box) = ui_boxes.iter().find(|b| &b.path == selected) {
                 let points: Vec<egui::Pos2> = ui_box.corners.iter().map(|c| ui_to_screen(*c)).collect();
                 ui.painter_at(rect)
-                    .add(egui::Shape::closed_line(points, egui::Stroke::new(1.5f32, theme::BLUE)));
+                    .add(egui::Shape::closed_line(points, egui::Stroke::new(1.5f32, theme::ACCENT)));
             }
         }
 
@@ -238,7 +224,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             let world_pos = entry.world_matrix.transform_point3(Vec3::ZERO);
             if let Some(screen_pos) = world_to_screen(world_pos, view_proj, rect) {
                 let is_selected = selected_path.as_deref() == Some(entry.path.as_slice());
-                let color = if is_selected { theme::BLUE } else { theme::ORANGE };
+                let color = if is_selected { theme::ACCENT } else { theme::CREAM };
                 ui.painter().circle_filled(screen_pos, 5.0, color);
                 ui.painter()
                     .text(screen_pos + egui::vec2(8.0, -4.0), egui::Align2::LEFT_CENTER, &entry.name, egui::FontId::proportional(11.0), color);
@@ -357,321 +343,246 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState, path: &str) {
     let project_root = state.project_path.clone();
     state.prefab.ensure_loaded(&project_root, path);
 
-    ui.horizontal(|ui| {
-        theme::section_title(ui, "Inspector");
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .small_button("Refresh")
-                .on_hover_text("Re-resolve from disk")
-                .clicked()
-            {
+    widgets::header(ui, state.focused == Pane::Right, |ui| {
+        widgets::title(ui, "Inspector");
+        widgets::right(ui, |ui| {
+            if widgets::icon_button(ui, Icon::Reload, "Read the composition from disk again").clicked() {
                 state.prefab.reload(&project_root);
             }
         });
     });
-    ui.separator();
-
-    if let Some(err) = &state.prefab.load_error {
-        ui.colored_label(theme::RED, err);
-        return;
-    }
-    let Some(raw) = state.prefab.raw.clone() else {
-        ui.weak("Loading...");
-        return;
-    };
-
-    let name = path.rsplit('/').next().unwrap_or(path);
-    ui.label(RichText::new(name).strong());
-    let meta = match &raw.base {
-        Some(b) => format!("Prefab - base: {b}"),
-        None => "Prefab".to_string(),
-    };
-    ui.label(RichText::new(meta).small().color(theme::TEXT_SECONDARY));
-    ui.add_space(6.0);
 
     let mut actions = Vec::new();
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            game_object_node(ui, state, &raw, 0, &[], &mut actions, &project_root);
-        });
+    widgets::body(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if let Some(err) = &state.prefab.load_error {
+            widgets::note(ui, err, theme::RED);
+            return;
+        }
+        let Some(root) = &state.prefab.raw else {
+            widgets::note(ui, "Loading", theme::TEXT_MUTED);
+            return;
+        };
+        // the root's facets show while nothing is selected
+        let selected = state.prefab.selected_path.clone().unwrap_or_default();
+
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                asset_tab::asset_facts(ui, state, path);
+                widgets::section(ui, None, "Objects", false, |ui| {
+                    if widgets::small_icon_button(ui, Icon::Plus, "Add a child to the selected object").clicked() {
+                        actions.push(PrefabAction::AddChild(selected.clone()));
+                    }
+                });
+                object_rows(ui, state, root, &[], &mut actions);
+                if let Some(node) = prefab_types::get_node_at_path(root, &selected) {
+                    ui.add_space(4.0);
+                    widgets::rule(ui);
+                    facets(ui, node, &selected, &mut actions, &project_root);
+                }
+            });
+    });
 
     for action in actions {
         state.prefab.apply(action, &project_root);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn game_object_node(ui: &mut Ui, state: &EditorState, node: &PrefabGameObjectRaw, depth: usize, path: &[usize], actions: &mut Vec<PrefabAction>, project_root: &str) {
-    let path_key = format!("{path:?}");
+fn object_rows(ui: &mut Ui, state: &EditorState, node: &PrefabGameObjectRaw, path: &[usize], actions: &mut Vec<PrefabAction>) {
     let is_selected = state.prefab.selected_path.as_deref() == Some(path);
-    // Default EXPANDED (not just the root) — a freshly-added child needs
-    // its own "+ Add Facet"/"+ Add Child" controls visible immediately, or
-    // it looks like there's no way to build nested structure at all.
-    // Tracked as "closed" (a prefix key) rather than "open", same
-    // default-open convention `component_block` already uses.
-    let closed_key = format!("closed:{path_key}");
+    // open unless closed by hand, so a new child is visible at once
+    let closed_key = format!("closed:{path:?}");
     let is_open = !state.prefab.expanded_nodes.contains(&closed_key);
+    let has_children = !node.children.is_empty();
 
-    egui::Frame::NONE
-        .fill(if is_selected { theme::BG_ACTIVE } else { egui::Color32::TRANSPARENT })
-        .inner_margin(egui::Margin::symmetric(0, 1))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(depth as f32 * 12.0);
-
-                if crate::icons::chevron(ui, is_open, theme::TEXT_SECONDARY).clicked() {
-                    actions.push(PrefabAction::ToggleExpand(closed_key.clone()));
-                }
-
-                let mut enabled = node.enabled;
-                if ui.checkbox(&mut enabled, "").changed() {
-                    actions.push(PrefabAction::SetEnabled(path.to_vec(), enabled));
-                }
-
-                let name_resp = ui.add(egui::Label::new(RichText::new(&node.name).color(if is_selected { theme::BLUE } else { theme::TEXT_PRIMARY })).sense(egui::Sense::click()));
-                if name_resp.clicked() {
-                    actions.push(PrefabAction::Select(if is_selected { None } else { Some(path.to_vec()) }));
-                }
-
-                if !path.is_empty() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("x").on_hover_text("Delete").clicked() {
-                            actions.push(PrefabAction::RemoveChild(path.to_vec()));
-                        }
-                        if ui.small_button("Dup").on_hover_text("Duplicate").clicked() {
-                            actions.push(PrefabAction::DuplicateChild(path.to_vec()));
-                        }
-                    });
-                }
-            });
-        });
-
-    if !is_open {
-        return;
+    let (row, toggled) = widgets::tree_row(ui, ("prefab_object", path), path.len(), is_selected, has_children.then_some(is_open), |ui| {
+        let mut enabled = node.enabled;
+        if ui
+            .checkbox(&mut enabled, "")
+            .on_hover_text("Enabled")
+            .changed()
+        {
+            actions.push(PrefabAction::SetEnabled(path.to_vec(), enabled));
+        }
+        widgets::row_label(ui, &node.name, if is_selected { theme::ACCENT } else { theme::TEXT_PRIMARY });
+    });
+    if toggled {
+        actions.push(PrefabAction::ToggleExpand(closed_key));
+    } else if row.clicked() {
+        actions.push(PrefabAction::Select(if is_selected { None } else { Some(path.to_vec()) }));
     }
-
-    ui.indent(("gobj_body", path.len(), path.last().copied().unwrap_or(0)), |ui| {
-        // base — dropdown of .comp assets
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("base").small().color(theme::TEXT_SECONDARY));
-            if let Some(new_val) = asset_dropdown(ui, ("prefab_base", path.to_vec()), node.base.as_deref(), &[".comp"], "-- no base --", project_root) {
-                actions.push(PrefabAction::SetBase(path.to_vec(), new_val));
+    if !path.is_empty() && row.contains_pointer() {
+        widgets::row_actions(ui, row.rect, is_selected, 2, |ui| {
+            if widgets::small_icon_button(ui, Icon::Bin, "Delete").clicked() {
+                actions.push(PrefabAction::RemoveChild(path.to_vec()));
+            }
+            if widgets::small_icon_button(ui, Icon::Copy, "Duplicate").clicked() {
+                actions.push(PrefabAction::DuplicateChild(path.to_vec()));
             }
         });
+    }
 
-        for (i, comp) in node.components.iter().enumerate() {
-            component_block(ui, state, comp, i, path, actions, project_root);
-        }
-
-        add_component_button(ui, path, &node.components, actions, project_root);
-
-        if !node.children.is_empty() {
-            ui.label(
-                RichText::new(format!("Children ({})", node.children.len()))
-                    .small()
-                    .color(theme::TEXT_MUTED),
-            );
-        }
+    if is_open {
         for (i, child) in node.children.iter().enumerate() {
             let mut child_path = path.to_vec();
             child_path.push(i);
-            game_object_node(ui, state, child, depth + 1, &child_path, actions, project_root);
-        }
-
-        if ui.small_button("+ Add Child").clicked() {
-            actions.push(PrefabAction::AddChild(path.to_vec()));
-        }
-    });
-}
-
-// ── Component block ─────────────────────────────────────────────────────────
-
-fn component_block(ui: &mut Ui, state: &EditorState, comp: &PrefabComponentRaw, index: usize, path: &[usize], actions: &mut Vec<PrefabAction>, project_root: &str) {
-    // Components default OPEN; we track *closed* state (prefixed key) so
-    // "never toggled" reads as open without needing a separate default-set
-    // pass over every component on load.
-    let closed_key = format!("closed:{path:?}#{index}");
-    let is_open = !state.prefab.open_components.contains(&closed_key);
-
-    egui::Frame::NONE
-        .fill(theme::BG_TERTIARY)
-        .inner_margin(4)
-        .corner_radius(3)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if crate::icons::chevron(ui, is_open, theme::TEXT_SECONDARY).clicked() {
-                    actions.push(PrefabAction::ToggleComponentOpen(closed_key.clone()));
-                }
-                ui.label(RichText::new(&comp.kind).color(theme::GREEN));
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("x").clicked() {
-                        actions.push(PrefabAction::RemoveComponent(path.to_vec(), index));
-                    }
-                    if ui.small_button("v").on_hover_text("Move down").clicked() {
-                        actions.push(PrefabAction::MoveComponent(path.to_vec(), index, index + 1));
-                    }
-                    if index > 0 && ui.small_button("^").on_hover_text("Move up").clicked() {
-                        actions.push(PrefabAction::MoveComponent(path.to_vec(), index, index - 1));
-                    }
-                });
-            });
-
-            if !is_open {
-                return;
-            }
-
-            let known_fields = crate::prefab_facets::component_fields(project_root, &comp.kind);
-            let known_keys: Vec<&str> = known_fields.iter().map(|f| f.name.as_str()).collect();
-            let extra_fields: Vec<FieldDescriptor> = comp
-                .fields
-                .iter()
-                .map(|f| prefab_types::split_field(f).0)
-                .filter(|k| !known_keys.contains(&k.as_str()))
-                .map(|k| FieldDescriptor { name: k, kind: EntryType::Float })
-                .collect();
-
-            for field in known_fields.iter().chain(extra_fields.iter()) {
-                field_row(ui, comp, field, index, path, actions, project_root);
-            }
-        });
-}
-
-#[allow(clippy::too_many_arguments)]
-fn field_row(ui: &mut Ui, comp: &PrefabComponentRaw, field: &FieldDescriptor, comp_index: usize, path: &[usize], actions: &mut Vec<PrefabAction>, project_root: &str) {
-    let value = comp.fields.iter().find_map(|f| {
-        let (k, v) = prefab_types::split_field(f);
-        (k == field.name).then_some(v)
-    });
-    let is_set = value.is_some();
-
-    match &field.kind {
-        EntryType::Vector2 | EntryType::Vector3 | EntryType::Vector4 => {
-            let axes: &[&str] = match &field.kind {
-                EntryType::Vector2 => &["x", "y"],
-                EntryType::Vector3 => &["x", "y", "z"],
-                _ => &["x", "y", "z", "w"],
-            };
-
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(&field.name)
-                        .small()
-                        .color(if is_set { theme::TEXT_SECONDARY } else { theme::TEXT_MUTED }),
-                );
-                if is_set {
-                    let mut nums = prefab_types::parse_tuple(value.as_deref().unwrap_or(""));
-                    nums.resize(axes.len(), 0.0);
-                    let mut changed = false;
-                    for (i, axis) in axes.iter().enumerate() {
-                        ui.label(
-                            RichText::new(axis.to_uppercase())
-                                .small()
-                                .color(theme::TEXT_MUTED),
-                        );
-                        let mut n = nums[i];
-                        if ui.add(egui::DragValue::new(&mut n).speed(0.05)).changed() {
-                            nums[i] = n;
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        actions.push(PrefabAction::SetComponentField(path.to_vec(), comp_index, prefab_types::join_field(&field.name, &prefab_types::format_tuple(&nums))));
-                    }
-                    if ui.small_button("x").clicked() {
-                        actions.push(PrefabAction::RemoveComponentField(path.to_vec(), comp_index, field.name.clone()));
-                    }
-                } else {
-                    ui.weak("--");
-                    if ui.small_button("set").clicked() {
-                        actions.push(PrefabAction::SetComponentField(path.to_vec(), comp_index, prefab_types::join_field(&field.name, &prefab_types::format_tuple(&vec![0.0; axes.len()]))));
-                    }
-                }
-            });
-        }
-
-        EntryType::Asset(suffix) => {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(&field.name)
-                        .small()
-                        .color(if is_set { theme::TEXT_SECONDARY } else { theme::TEXT_MUTED }),
-                );
-                let id_source = ("prefab_field", path.to_vec(), comp_index, field.name.clone());
-                if let Some(new_val) = asset_dropdown(ui, id_source, value.as_deref().filter(|v| !v.trim().is_empty()), &[suffix.as_str()], "-- select asset --", project_root) {
-                    match new_val {
-                        Some(id) => actions.push(PrefabAction::SetComponentField(path.to_vec(), comp_index, prefab_types::join_field(&field.name, &id))),
-                        None => actions.push(PrefabAction::RemoveComponentField(path.to_vec(), comp_index, field.name.clone())),
-                    }
-                }
-            });
-        }
-
-        EntryType::Bool => {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(&field.name)
-                        .small()
-                        .color(if is_set { theme::TEXT_SECONDARY } else { theme::TEXT_MUTED }),
-                );
-                if is_set {
-                    let mut checked = value.as_deref() == Some("true");
-                    if ui.checkbox(&mut checked, "").changed() {
-                        actions.push(PrefabAction::SetComponentField(path.to_vec(), comp_index, prefab_types::join_field(&field.name, if checked { "true" } else { "false" })));
-                    }
-                    if ui.small_button("x").clicked() {
-                        actions.push(PrefabAction::RemoveComponentField(path.to_vec(), comp_index, field.name.clone()));
-                    }
-                } else {
-                    ui.weak("--");
-                    if ui.small_button("set").clicked() {
-                        actions.push(PrefabAction::SetComponentField(path.to_vec(), comp_index, prefab_types::join_field(&field.name, "false")));
-                    }
-                }
-            });
-        }
-
-        EntryType::Float | EntryType::Int => {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(&field.name)
-                        .small()
-                        .color(if is_set { theme::TEXT_SECONDARY } else { theme::TEXT_MUTED }),
-                );
-                if is_set {
-                    let mut draft = value.clone().unwrap_or_default();
-                    let resp = ui.text_edit_singleline(&mut draft);
-                    if resp.lost_focus() && !draft.trim().is_empty() {
-                        actions.push(PrefabAction::SetComponentField(path.to_vec(), comp_index, prefab_types::join_field(&field.name, &draft)));
-                    }
-                    if ui.small_button("x").clicked() {
-                        actions.push(PrefabAction::RemoveComponentField(path.to_vec(), comp_index, field.name.clone()));
-                    }
-                } else {
-                    ui.weak("--");
-                    if ui.small_button("set").clicked() {
-                        actions.push(PrefabAction::SetComponentField(path.to_vec(), comp_index, prefab_types::join_field(&field.name, "0")));
-                    }
-                }
-            });
+            object_rows(ui, state, child, &child_path, actions);
         }
     }
 }
 
-fn add_component_button(ui: &mut Ui, path: &[usize], existing: &[PrefabComponentRaw], actions: &mut Vec<PrefabAction>, project_root: &str) {
-    let existing_kinds: Vec<&str> = existing.iter().map(|c| c.kind.as_str()).collect();
-    let all_types = crate::prefab_facets::all_component_types(project_root);
+/// The base and facets of the selected object.
+fn facets(ui: &mut Ui, node: &PrefabGameObjectRaw, path: &[usize], actions: &mut Vec<PrefabAction>, project_root: &str) {
+    widgets::field(ui, "base", theme::TEXT_SECONDARY, |ui| {
+        if let Some(base) = asset_dropdown(ui, ("prefab_base", path), node.base.as_deref(), &[".comp"], "none", project_root) {
+            actions.push(PrefabAction::SetBase(path.to_vec(), base));
+        }
+    });
+    for (i, facet) in node.components.iter().enumerate() {
+        facet_block(ui, facet, i, node.components.len(), path, actions, project_root);
+    }
+    ui.add_space(4.0);
+    widgets::row(ui, |ui| add_facet_button(ui, path, &node.components, actions, project_root));
+}
 
-    ui.menu_button("+ Add Facet", |ui| {
+fn facet_block(ui: &mut Ui, facet: &PrefabComponentRaw, index: usize, count: usize, path: &[usize], actions: &mut Vec<PrefabAction>, project_root: &str) {
+    widgets::section(ui, Some(Icon::for_component(&facet.kind)), &facet.kind, false, |ui| {
+        ui.visuals_mut().override_text_color = Some(theme::TEXT_MUTED);
+        if widgets::small_icon_button(ui, Icon::Bin, "Remove").clicked() {
+            actions.push(PrefabAction::RemoveComponent(path.to_vec(), index));
+        }
+        if index + 1 < count && widgets::small_icon_button(ui, Icon::ArrowDown, "Move down").clicked() {
+            actions.push(PrefabAction::MoveComponent(path.to_vec(), index, index + 1));
+        }
+        if index > 0 && widgets::small_icon_button(ui, Icon::ArrowUp, "Move up").clicked() {
+            actions.push(PrefabAction::MoveComponent(path.to_vec(), index, index - 1));
+        }
+    });
+
+    let known_fields = crate::prefab_facets::component_fields(project_root, &facet.kind);
+    let extra_fields: Vec<FieldDescriptor> = facet
+        .fields
+        .iter()
+        .map(|f| prefab_types::split_field(f).0)
+        .filter(|name| !known_fields.iter().any(|known| known.name == *name))
+        .map(|name| FieldDescriptor { name, kind: EntryType::Float })
+        .collect();
+    for field in known_fields.iter().chain(extra_fields.iter()) {
+        field_row(ui, facet, field, index, path, actions, project_root);
+    }
+}
+
+fn field_row(ui: &mut Ui, facet: &PrefabComponentRaw, field: &FieldDescriptor, facet_index: usize, path: &[usize], actions: &mut Vec<PrefabAction>, project_root: &str) {
+    let value = facet.fields.iter().find_map(|f| {
+        let (name, value) = prefab_types::split_field(f);
+        (name == field.name).then_some(value)
+    });
+    let set = |value: &str| PrefabAction::SetComponentField(path.to_vec(), facet_index, prefab_types::join_field(&field.name, value));
+    let clear = || PrefabAction::RemoveComponentField(path.to_vec(), facet_index, field.name.clone());
+    let axes = match &field.kind {
+        EntryType::Vector2 => 2,
+        EntryType::Vector3 => 3,
+        EntryType::Vector4 => 4,
+        _ => 1,
+    };
+
+    let color = if value.is_some() { theme::TEXT_SECONDARY } else { theme::TEXT_MUTED };
+    widgets::field(ui, &field.name, color, |ui| {
+        if let EntryType::Asset(suffix) = &field.kind {
+            let id_source = ("prefab_field", path, facet_index, &field.name);
+            if let Some(picked) = asset_dropdown(ui, id_source, value.as_deref().filter(|v| !v.trim().is_empty()), &[suffix.as_str()], "none", project_root) {
+                actions.push(picked.map_or_else(clear, |id| set(&id)));
+            }
+            return;
+        }
+
+        let Some(value) = &value else {
+            if ui
+                .small_button("set")
+                .on_hover_text("Give this field a value here")
+                .clicked()
+            {
+                actions.push(match &field.kind {
+                    EntryType::Bool => set("false"),
+                    _ if axes > 1 => set(&prefab_types::format_tuple(&vec![0.0; axes])),
+                    _ => set("0"),
+                });
+            }
+            return;
+        };
+
+        ui.scope(|ui| {
+            ui.visuals_mut().override_text_color = Some(theme::TEXT_MUTED);
+            if widgets::small_icon_button(ui, Icon::Cross, "Clear this field").clicked() {
+                actions.push(clear());
+            }
+        });
+        match &field.kind {
+            EntryType::Bool => {
+                let mut checked = value == "true";
+                if ui.checkbox(&mut checked, "").changed() {
+                    actions.push(set(if checked { "true" } else { "false" }));
+                }
+            }
+            EntryType::Float | EntryType::Int => {
+                // fields the facet list does not know are taken for numbers, but may hold text
+                let Ok(mut number) = value.trim().parse::<f64>() else {
+                    let id = egui::Id::new(("prefab_text", path, facet_index, &field.name));
+                    if let Some(text) = widgets::text_field(ui, id, value).filter(|t| !t.trim().is_empty()) {
+                        actions.push(set(&text));
+                    }
+                    return;
+                };
+                let whole = matches!(field.kind, EntryType::Int);
+                let mut drag = egui::DragValue::new(&mut number)
+                    .speed(if whole { 0.2 } else { 0.05 })
+                    .update_while_editing(false);
+                if whole {
+                    drag = drag.fixed_decimals(0);
+                }
+                let width = ui.available_width();
+                if ui
+                    .add_sized(egui::vec2(width, widgets::FIELD_HEIGHT), drag)
+                    .changed()
+                {
+                    let number = if whole { number.round() } else { number };
+                    actions.push(set(&number.to_string()));
+                }
+            }
+            _ => {
+                let mut numbers = prefab_types::parse_tuple(value);
+                numbers.resize(axes, 0.0);
+                let gaps = ui.spacing().item_spacing.x * (axes - 1) as f32;
+                let size = egui::vec2((ui.available_width() - gaps) / axes as f32, widgets::FIELD_HEIGHT);
+                ui.spacing_mut().button_padding.x = 2.0;
+                ui.spacing_mut().interact_size.x = 0.0;
+                let mut changed = false;
+                for (number, axis) in numbers.iter_mut().zip(["X", "Y", "Z", "W"]).rev() {
+                    let drag = egui::DragValue::new(number)
+                        .speed(0.05)
+                        .max_decimals(2)
+                        .update_while_editing(false);
+                    changed |= ui.add_sized(size, drag).on_hover_text(axis).changed();
+                }
+                if changed {
+                    actions.push(set(&prefab_types::format_tuple(&numbers)));
+                }
+            }
+        }
+    });
+}
+
+fn add_facet_button(ui: &mut Ui, path: &[usize], existing: &[PrefabComponentRaw], actions: &mut Vec<PrefabAction>, project_root: &str) {
+    ui.menu_button("+ Facet", |ui| {
         let mut any = false;
-        for kind in &all_types {
-            if existing_kinds.contains(&kind.as_str()) {
+        for kind in crate::prefab_facets::all_component_types(project_root) {
+            if existing.iter().any(|c| c.kind == kind) {
                 continue;
             }
             any = true;
-            if ui.button(kind).clicked() {
-                actions.push(PrefabAction::AddComponent(path.to_vec(), kind.clone()));
+            if ui.button(&kind).clicked() {
+                actions.push(PrefabAction::AddComponent(path.to_vec(), kind));
                 ui.close_menu();
             }
         }
@@ -697,6 +608,9 @@ fn asset_dropdown(ui: &mut Ui, id_source: impl std::hash::Hash, value: Option<&s
     let mut result = None;
     egui::ComboBox::from_id_salt(id_source)
         .selected_text(display)
+        .width(ui.available_width())
+        .truncate()
+        .icon(left_panel::chevron)
         .show_ui(ui, |ui| {
             if current_entry.is_some()
                 && ui
