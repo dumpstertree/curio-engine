@@ -3,6 +3,7 @@ use crate::design::{AssetLink, DesignSource, ImportReport};
 use crate::meta_file::{MetaFile, get_or_create_meta, read_meta, write_meta};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const IMAGE: &str = "image:";
 
@@ -162,10 +163,13 @@ pub(super) fn metas(folder: &str) -> Vec<(String, MetaFile)> {
 
 /// Only for this user, as designs may be private.
 fn temp_folder() -> Result<PathBuf, String> {
+    // the clock alone gives two fetches that start together the same name
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |x| x.as_nanos());
-    let folder = std::env::temp_dir().join(format!("curio-designs-{}-{nanos}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("curio-designs-{}-{nanos}-{count}", std::process::id()));
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
