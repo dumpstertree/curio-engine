@@ -13,6 +13,10 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+pub use crate::asset_files::{file_ext, resolve_conflict};
+pub use crate::entry_type::EntryType;
+pub use crate::meta_file::{get_or_create_meta, read_meta, MetaFile};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────────────────────────────────────
@@ -22,12 +26,6 @@ pub struct DirEntry {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MetaFile {
-    pub id: i16,
-    pub included: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,17 +41,6 @@ pub struct ManifestEntry {
 pub struct AssetManifest {
     #[serde(default)]
     pub manifest: Vec<ManifestEntry>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub enum EntryType {
-    Asset(String),
-    Float,
-    Int,
-    Bool,
-    Vector2,
-    Vector3,
-    Vector4,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -80,13 +67,6 @@ pub fn assets_root(project_root: &str) -> String {
 
 fn is_meta(name: &str) -> bool {
     name.ends_with(".meta")
-}
-
-pub fn file_ext(name: &str) -> String {
-    match name.rfind('.') {
-        Some(i) => name[i..].to_lowercase(),
-        None => String::new(),
-    }
 }
 
 pub const SUPPORTED_EXTS: &[&str] = &[".png", ".glb", ".anim", ".comp", ".yaml", ".yml", ".particles", ".audiogroup"];
@@ -185,75 +165,6 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Tries `dir/name`, then `dir/name_1`, `dir/name_2`, ... until a path that
-/// doesn't exist (as file or dir) is found. Port of `resolveConflict` from
-/// `AssetFileTree.tsx`.
-pub fn resolve_conflict(dir: &str, name: &str) -> String {
-    let ext = file_ext(name);
-    let base = if ext.is_empty() { name.to_string() } else { name[..name.len() - ext.len()].to_string() };
-    let mut i = 1;
-    let mut candidate = format!("{dir}/{name}");
-    while Path::new(&candidate).exists() {
-        candidate = format!("{dir}/{base}_{i}{ext}");
-        i += 1;
-    }
-    candidate
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Meta files — YAML sidecar per asset (`foo.png.meta`)
-// ─────────────────────────────────────────────────────────────────────────────
-
-pub fn read_meta(asset_path: &str) -> Option<MetaFile> {
-    let text = std::fs::read_to_string(format!("{asset_path}.meta")).ok()?;
-    serde_yaml::from_str(&text).ok()
-}
-
-pub fn write_meta(asset_path: &str, meta: &MetaFile) -> Result<(), String> {
-    let yaml = serde_yaml::to_string(meta).map_err(|e| e.to_string())?;
-    std::fs::write(format!("{asset_path}.meta"), yaml).map_err(|e| e.to_string())
-}
-
-/// Port of `getOrCreateMeta` — reads the sidecar if present, otherwise mints
-/// a random id (1..=32767, matching the original's `Math.floor(Math.random()
-/// * 32767) + 1`) and writes a fresh one.
-pub fn get_or_create_meta(asset_path: &str) -> MetaFile {
-    if let Some(existing) = read_meta(asset_path) {
-        return existing;
-    }
-    let id = (std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(1)
-        % 32767
-        + 1) as i16;
-    let meta = MetaFile { id, included: true };
-    let _ = write_meta(asset_path, &meta);
-    meta
-}
-
-/// Rewrites a downloaded image as an RGBA8 PNG stretched to power-of-two sides, the only form
-/// `TextureAsset` loads, then gives it a meta. Returns the final path (a `.png`) and its asset uid.
-pub fn import_texture(path: &str) -> Result<(String, i16), String> {
-    let decoded = image::open(path).map_err(|e| format!("not a decodable image: {e}"))?;
-    let width = decoded.width().max(1).next_power_of_two();
-    let height = decoded.height().max(1).next_power_of_two();
-    let rgba = image::imageops::resize(&decoded.to_rgba8(), width, height, image::imageops::FilterType::Triangle);
-    let target = if file_ext(path).eq_ignore_ascii_case(".png") {
-        path.to_string()
-    } else {
-        let (dir, name) = path.rsplit_once('/').unwrap_or((".", path));
-        let stem = name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(name);
-        resolve_conflict(dir, &format!("{stem}.png"))
-    };
-    rgba.save_with_format(&target, image::ImageFormat::Png)
-        .map_err(|e| format!("could not write {target}: {e}"))?;
-    if target != path {
-        let _ = std::fs::remove_file(path);
-    }
-    Ok((target.clone(), get_or_create_meta(&target).id))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

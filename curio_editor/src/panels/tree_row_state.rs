@@ -63,6 +63,9 @@ impl TreeRowState<'_> {
                 self.rename_field(ui, &entry.path, actions);
             } else {
                 widgets::row_label(ui, &entry.name, color);
+                if let Some(link) = node.meta.as_ref().and_then(|meta| meta.link.as_ref()) {
+                    widgets::link_mark(ui, link.gone);
+                }
                 if self.unsaved.contains(&entry.path) {
                     widgets::unsaved_dot(ui);
                 }

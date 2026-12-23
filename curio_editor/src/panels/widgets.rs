@@ -56,6 +56,14 @@ pub fn icon(ui: &mut Ui, icon: Icon, color: Color32) {
     icons::paint(ui.painter(), rect, icon, color);
 }
 
+/// Marks what a linked design keeps up to date, or did until it was `gone` from there.
+pub fn link_mark(ui: &mut Ui, gone: bool) {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(12.0), Sense::hover());
+    let (color, text) = if gone { (theme::RED, "From a linked design, but no longer in it") } else { (theme::CREAM, "From a linked design, which updates it") };
+    icons::paint(ui.painter(), rect, Icon::Link, color);
+    response.on_hover_text(text);
+}
+
 /// Marks a name whose file has unsaved changes.
 pub fn unsaved_dot(ui: &mut Ui) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(8.0, ICON), Sense::hover());

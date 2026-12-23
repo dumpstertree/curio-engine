@@ -5,8 +5,10 @@
 //! are the same thing.
 
 use crate::build::{BuildMessage, BuildProgress, CargoReader};
+use crate::design::DesignState;
 use crate::dock_tab::DockTab;
 use crate::frame_stats::FrameStats;
+use crate::fs_ops;
 use crate::git::GitState;
 use crate::leave::Leave;
 use crate::log_level::LogLevel;
@@ -166,6 +168,7 @@ pub struct EditorState {
     pub game_texture_handle: Option<eframe::egui::TextureHandle>,
 
     pub asset: crate::asset_state::AssetState,
+    pub design: DesignState,
     /// The YAML files the Asset tab has open.
     pub yaml: YamlFiles,
     pub yaml_view: YamlView,
@@ -201,6 +204,8 @@ impl EditorState {
         let project_path = project.project_path.clone();
         let input = crate::input_state::InputState::new(&project_path);
         let git = GitState::new(&project_path);
+        let keys = curio_core::File::join_path(&curio_core::File::get_editor_path(), "design_keys.yaml");
+        let design = DesignState::new(&project_path, Path::new(&keys));
         Self {
             active_tab: TopTab::Play,
             mode: EditorMode::Stopped,
@@ -237,6 +242,7 @@ impl EditorState {
             runner_started: AtomicBool::new(false),
             game_texture_handle: None,
             asset: crate::asset_state::AssetState::new(),
+            design,
             yaml: YamlFiles::default(),
             yaml_view: YamlView::default(),
             leave: None,
@@ -318,7 +324,7 @@ impl EditorState {
 
     /// Whether git may replace the project's files: not while a game runs or is being built from them.
     pub fn can_change_files(&self) -> bool {
-        self.mode == EditorMode::Stopped && self.compile_status != CompileStatus::Compiling
+        self.mode == EditorMode::Stopped && self.compile_status != CompileStatus::Compiling && !self.design.is_fetching()
     }
 
     pub fn tick_git(&mut self, ctx: &eframe::egui::Context) {
@@ -336,6 +342,7 @@ impl EditorState {
     fn reload_project(&mut self) {
         let git = std::mem::take(&mut self.git);
         let yaml = std::mem::take(&mut self.yaml);
+        let window_open = self.design.window_open;
         let selected = self
             .asset
             .selected_path
@@ -346,9 +353,53 @@ impl EditorState {
         self.open_path(Path::new(&folder));
         self.git = git;
         self.yaml = yaml;
+        self.design.window_open = window_open;
         self.asset.selected_path = selected;
         self.active_tab = tab;
         self.dock = dock;
+    }
+
+    // ── Designs ──────────────────────────────────────────────────────────────
+
+    /// Fetches one linked design by its key, or all of them.
+    pub fn fetch_designs(&mut self, only: Option<&str>) {
+        let busy = if self.compile_status == CompileStatus::Compiling {
+            "Designs cannot be fetched while the game is being built"
+        } else if self.git.is_changing_files() {
+            "Designs cannot be fetched while git changes the files"
+        } else {
+            self.design.fetch(only);
+            return;
+        };
+        self.notice = Some((busy.to_string(), theme::CREAM, Instant::now()));
+    }
+
+    pub fn tick_designs(&mut self, ctx: &eframe::egui::Context) {
+        self.design.sync();
+        if self.design.is_fetching() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        let Some((text, failed)) = self.design.poll() else { return };
+        self.notice = Some((text, if failed { theme::RED } else { theme::ACCENT }, Instant::now()));
+        self.show_changed_assets();
+    }
+
+    /// Unlinks a design. Its compositions stay, and can be edited from then on.
+    pub fn unlink_design(&mut self, key: &str) {
+        self.design.remove(key);
+        self.show_changed_assets();
+    }
+
+    /// Takes in assets that something other than the asset tree wrote.
+    fn show_changed_assets(&mut self) {
+        let project = self.project_path.clone();
+        if let Err(e) = fs_ops::rebuild_manifest(&project) {
+            self.notice = Some((format!("asset.manifest could not be written: {e}"), theme::RED, Instant::now()));
+        }
+        self.asset.refresh_all(&project);
+        self.png_preview = None;
+        self.prefab.reload(&project);
+        self.prefab_picker.clear_cache();
     }
 
     // ── Screenshots ──────────────────────────────────────────────────────────

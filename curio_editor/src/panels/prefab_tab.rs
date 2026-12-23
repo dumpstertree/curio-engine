@@ -1,6 +1,7 @@
 //! The composition editor: a viewport the preview engine draws (`crate::preview`), with the move/rotate/scale
 //! gizmo (`prefab_gizmo.rs`), grid and selection drawn over it, and the tree + component/field inspector.
 
+use crate::design::AssetLink;
 use crate::fs_ops;
 use crate::icons::Icon;
 use crate::pane::Pane;
@@ -152,18 +153,31 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     let mut gizmo_actions: Vec<PrefabAction> = Vec::new();
     let mut reload_assets = false;
     let focused = state.focused == Pane::Center;
+    let link = state.prefab.link.clone();
     let preview = &mut state.preview;
     let picker = &state.prefab_picker;
 
     ui.vertical(|ui| {
         widgets::header(ui, focused, |ui| {
-            for (mode, icon, tooltip) in [(GizmoMode::Translate, Icon::Move, "Move (W)"), (GizmoMode::Rotate, Icon::Rotate, "Rotate (E)"), (GizmoMode::Scale, Icon::Scale, "Scale (R)")] {
+            if let Some(link) = &link {
+                ui.add_space(4.0);
+                widgets::link_mark(ui, link.gone);
+                let name = path.rsplit('/').next().unwrap_or(path);
+                widgets::title(ui, &format!("{name} (read only)"));
+            }
+            for (mode, icon, tooltip) in [(GizmoMode::Translate, Icon::Move, "Move (W)"), (GizmoMode::Rotate, Icon::Rotate, "Rotate (E)"), (GizmoMode::Scale, Icon::Scale, "Scale (R)")]
+                .into_iter()
+                .filter(|_| link.is_none())
+            {
                 if widgets::icon_toggle(ui, icon, tooltip, gizmo_mode == mode).clicked() {
                     gizmo_mode = mode;
                 }
             }
             ui.add_space(4.0);
-            for (space, label) in [(GizmoSpace::Global, "Global"), (GizmoSpace::Local, "Local")] {
+            for (space, label) in [(GizmoSpace::Global, "Global"), (GizmoSpace::Local, "Local")]
+                .into_iter()
+                .filter(|_| link.is_none())
+            {
                 if widgets::tab(ui, label, gizmo_space == space).clicked() {
                     gizmo_space = space;
                 }
@@ -201,7 +215,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
         // continuing one already in progress) — it reports back via the
         // `Some(..)` return whether it owns this frame's input.
         let mut gizmo_owns_input = false;
-        if let (false, Some((gpath, world_matrix, parent_world_matrix, effective, has_local_transform, next_comp_index))) = (selected_is_ui, &gizmo_target_info) {
+        if let (false, Some((gpath, world_matrix, parent_world_matrix, effective, has_local_transform, next_comp_index))) = (selected_is_ui || link.is_some(), &gizmo_target_info) {
             let target = GizmoTarget {
                 path: gpath,
                 world_matrix: *world_matrix,
@@ -370,8 +384,12 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState, path: &str) {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 asset_tab::asset_facts(ui, state, path);
+                let read_only = state.prefab.link.is_some();
+                if let Some(link) = &state.prefab.link {
+                    link_facts(ui, state, link);
+                }
                 widgets::section(ui, None, "Objects", false, |ui| {
-                    if widgets::small_icon_button(ui, Icon::Plus, "Add a child to the selected object").clicked() {
+                    if !read_only && widgets::small_icon_button(ui, Icon::Plus, "Add a child to the selected object").clicked() {
                         actions.push(PrefabAction::AddChild(selected.clone()));
                     }
                 });
@@ -379,7 +397,11 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState, path: &str) {
                 if let Some(node) = prefab_types::get_node_at_path(root, &selected) {
                     ui.add_space(4.0);
                     widgets::rule(ui);
-                    facets(ui, node, &selected, &mut actions, &project_root);
+                    if read_only {
+                        facts(ui, node, &project_root);
+                    } else {
+                        facets(ui, node, &selected, &mut actions, &project_root);
+                    }
                 }
             });
     });
@@ -399,7 +421,7 @@ fn object_rows(ui: &mut Ui, state: &EditorState, node: &PrefabGameObjectRaw, pat
     let (row, toggled) = widgets::tree_row(ui, ("prefab_object", path), path.len(), is_selected, has_children.then_some(is_open), |ui| {
         let mut enabled = node.enabled;
         if ui
-            .checkbox(&mut enabled, "")
+            .add_enabled(state.prefab.link.is_none(), egui::Checkbox::without_text(&mut enabled))
             .on_hover_text("Enabled")
             .changed()
         {
@@ -412,7 +434,7 @@ fn object_rows(ui: &mut Ui, state: &EditorState, node: &PrefabGameObjectRaw, pat
     } else if row.clicked() {
         actions.push(PrefabAction::Select(if is_selected { None } else { Some(path.to_vec()) }));
     }
-    if !path.is_empty() && row.contains_pointer() {
+    if !path.is_empty() && state.prefab.link.is_none() && row.contains_pointer() {
         widgets::row_actions(ui, row.rect, is_selected, 2, |ui| {
             if widgets::small_icon_button(ui, Icon::Bin, "Delete").clicked() {
                 actions.push(PrefabAction::RemoveChild(path.to_vec()));
@@ -428,6 +450,44 @@ fn object_rows(ui: &mut Ui, state: &EditorState, node: &PrefabGameObjectRaw, pat
             let mut child_path = path.to_vec();
             child_path.push(i);
             object_rows(ui, state, child, &child_path, actions);
+        }
+    }
+}
+
+/// Where a linked composition comes from.
+fn link_facts(ui: &mut Ui, state: &EditorState, link: &AssetLink) {
+    let source = state
+        .design
+        .sources
+        .designs
+        .iter()
+        .find(|x| x.key() == link.design);
+    widgets::values(ui, 0, "design", &[source.map_or("not linked any more".to_string(), |x| x.title().to_string())]);
+    if link.gone {
+        widgets::note(ui, "Its board is no longer in the design. Fetching leaves this file as it is.", theme::RED);
+    }
+    widgets::note(ui, "Edit it in the design and fetch again. To build on it here, make it the base of another composition.", theme::TEXT_MUTED);
+}
+
+/// The base and facets of the selected object, without a way to change them.
+fn facts(ui: &mut Ui, node: &PrefabGameObjectRaw, project_root: &str) {
+    if let Some(base) = &node.base {
+        let name = fs_ops::read_manifest(project_root)
+            .into_iter()
+            .find(|entry| entry.id.to_string() == *base)
+            .map_or(base.clone(), |entry| entry.name);
+        widgets::values(ui, 0, "base", &[name]);
+    }
+    for facet in &node.components {
+        widgets::section(ui, Some(Icon::for_component(&facet.kind)), &facet.kind, false, |_| {});
+        for field in &facet.fields {
+            let (name, value) = prefab_types::split_field(field);
+            let value = value.trim();
+            let parts = match value.strip_prefix('(').and_then(|x| x.strip_suffix(')')) {
+                Some(inner) => inner.split(',').map(|x| x.trim().to_string()).collect(),
+                None => vec![value.to_string()],
+            };
+            widgets::values(ui, 0, &name, &parts);
         }
     }
 }

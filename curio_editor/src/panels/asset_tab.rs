@@ -18,6 +18,10 @@ pub fn show_tree(ui: &mut Ui, state: &mut EditorState) {
             widgets::icon_menu(ui, Icon::Plus, "Import or create", |ui| {
                 asset_tree::root_creation_menu(ui, &mut state.asset, &project_path);
             });
+            if widgets::icon_button(ui, Icon::Link, "Linked Figma and Penpot designs").clicked() {
+                state.design.window_open = !state.design.window_open;
+            }
+            fetch_button(ui, state);
         });
     });
     widgets::header(ui, false, |ui| {
@@ -41,6 +45,21 @@ pub fn show_tree(ui: &mut Ui, state: &mut EditorState) {
             state.yaml.moved(&from, to.as_deref());
         }
     });
+}
+
+/// Brings every linked design up to date. Only there once something is linked.
+fn fetch_button(ui: &mut Ui, state: &mut EditorState) {
+    if state.design.sources.designs.is_empty() {
+        return;
+    }
+    if state.design.is_fetching() {
+        ui.add(egui::Spinner::new().size(14.0))
+            .on_hover_text(&state.design.progress);
+        return;
+    }
+    if widgets::icon_button(ui, Icon::Pull, "Fetch the linked designs").clicked() {
+        state.fetch_designs(None);
+    }
 }
 
 fn filter_field(ui: &mut Ui, filter: &mut String) {

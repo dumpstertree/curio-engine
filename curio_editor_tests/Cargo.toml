@@ -16,6 +16,7 @@ time = { workspace = true }
 camera = { workspace = true }
 lighting = { workspace = true }
 rendering_static = { workspace = true }
+ui_overlay = { workspace = true }
 curio_entry = { path = "../system_component_default/gameplay_macros/curio_entry" }
 habit = { workspace = true }
 impulse = { workspace = true }
@@ -23,6 +24,7 @@ ctor = "0.8.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_yaml = "0.9"
 serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [build-dependencies]
 serde = { version = "1.0", features = ["derive"] }

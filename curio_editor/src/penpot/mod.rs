@@ -1,76 +1,42 @@
 //! Penpot RPC API -> Curio composition import, beside the Figma one (`crate::figma`).
 //! Shapes are parsed into the same `FigmaNode` tree, so `figma::convert` writes the comps and
-//! both importers produce the same ui_overlay output. Runs on a job thread like the Figma import.
+//! both importers produce the same ui_overlay output. Run by `crate::design::fetch`.
 
 pub mod http;
 pub mod outline;
 pub mod parent_box;
 pub mod parse;
 pub mod parse_ctx;
-pub mod penpot_state;
 
-pub use penpot_state::PenpotState;
-
-use crate::figma::{convert, slugify, FigmaEvent};
-use crate::fs_ops::{get_or_create_meta, import_texture, read_file_bytes, resolve_conflict, write_file_text};
+use crate::design::{DesignSource, ImportTarget};
+use crate::figma::{slugify, write_compositions};
 use crate::penpot::parse::{field, parse_page, str_of};
 use crate::penpot::parse_ctx::ParseCtx;
-use crate::prefab_resolver::dump_raw;
 
 use serde_json::Value;
 
 use std::collections::HashMap;
-use std::sync::mpsc::Sender;
 
 const DEFAULT_HOST: &str = "https://design.penpot.app";
 
-pub fn run_import(tx: Sender<FigmaEvent>, token: String, url: String, dir: String) {
-    let Some(file_id) = extract_file_id(&url) else {
-        let _ = tx.send(FigmaEvent::Error("Paste a Penpot workspace URL (it contains file-id=...) or a file id".to_string()));
-        return;
-    };
-    let host = extract_host(&url);
-    let page_id = query_param(&url, "page-id");
-
+/// Reads the design and writes its boards as compositions. Called by `design::fetch`.
+pub fn import(source: &DesignSource, key: &str, target: &mut ImportTarget, progress: &dyn Fn(String)) -> Result<(), String> {
+    let file_id = source
+        .file_id()
+        .ok_or("this is not the address of a Penpot file")?;
+    let host = source.host();
+    progress("Reading the design".to_string());
     // Without the `fdata/*` client features the backend inlines pointer and objects maps itself.
-    let file_url = format!("{host}/api/rpc/command/get-file?id={file_id}");
-    let doc_path = format!("{dir}/.penpot_file.json");
-    if let Err(msg) = http::get(&file_url, &token, "application/json", &doc_path) {
-        let _ = tx.send(FigmaEvent::Error(msg));
-        return;
-    }
-    let doc = read_json_file(&doc_path);
-    let _ = std::fs::remove_file(&doc_path);
-    let doc = match doc {
-        Ok(doc) => doc,
-        Err(e) => {
-            let _ = tx.send(FigmaEvent::Error(format!("could not read file JSON: {e}")));
-            return;
-        }
-    };
-    run_import_with_file(tx, token, host, file_id, page_id, dir, &doc);
-}
+    let path = target.temp_file("file.json");
+    http::get(&format!("{host}/api/rpc/command/get-file?id={file_id}"), key, "application/json", &path)?;
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let doc: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Penpot's answer could not be read: {e}"))?;
 
-fn read_json_file(path: &str) -> Result<Value, String> {
-    let bytes = read_file_bytes(path)?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
-}
+    target.report.name = str_of(&doc, "name").unwrap_or_default();
+    let data = field(&doc, "data").ok_or("Penpot's answer has no design in it")?;
+    let index = field(data, "pages-index").ok_or("Penpot's answer has no pages in it")?;
 
-fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, file_id: String, page_id: Option<String>, dir: String, doc: &Value) {
-    let Some(data) = field(doc, "data") else {
-        let keys: Vec<String> = doc
-            .as_object()
-            .map(|m| m.keys().cloned().collect())
-            .unwrap_or_default();
-        let _ = tx.send(FigmaEvent::Error(format!("Penpot response has no 'data' (top-level keys: {})", keys.join(", "))));
-        return;
-    };
-    let Some(index) = field(data, "pages-index") else {
-        let _ = tx.send(FigmaEvent::Error("Penpot file data has no pages index".to_string()));
-        return;
-    };
-
-    // Page order comes from `pages`; a page-id in the URL narrows the import to that page.
+    // Page order comes from `pages`; the link may narrow it to one page.
     let mut page_ids: Vec<String> = match field(data, "pages") {
         Some(Value::Array(ids)) => ids
             .iter()
@@ -81,10 +47,9 @@ fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, fil
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default(),
     };
-    if let Some(pinned) = page_id {
+    if let Some(pinned) = source.part().filter(|_| source.part_only) {
         if index.get(&pinned).is_none() {
-            let _ = tx.send(FigmaEvent::Error("page-id from the URL is not in this file (drop it to import every page)".to_string()));
-            return;
+            return Err("The page in the address is not in the design any more".to_string());
         }
         page_ids = vec![pinned];
     }
@@ -106,45 +71,25 @@ fn run_import_with_file(tx: Sender<FigmaEvent>, token: String, host: String, fil
         roots.extend(parse_page(&mut ctx));
     }
     if roots.is_empty() {
-        let _ = tx.send(FigmaEvent::Error("no top-level shapes to import on the selected page(s)".to_string()));
-        return;
+        return Err("The design has no boards to take".to_string());
     }
-    let file_name = str_of(doc, "name").unwrap_or_default();
-    let _ = tx.send(FigmaEvent::Progress(format!("fetched '{file_name}': {} top-level shape(s) on {} page(s)", roots.len(), page_ids.len())));
-
-    let textures = write_images(&tx, &token, &host, &dir, &ctx.images);
-    let written_images = textures.len();
-
-    let mut warnings = ctx.warnings;
-    if !ctx.vector_boxes.is_empty() {
-        warnings.push(format!("{} vector shape(s) imported as their bounding boxes, not their outlines: {}", ctx.vector_boxes.len(), name_list(&ctx.vector_boxes)));
+    // a composition starts at its own corner, wherever its board lies on the page
+    for root in &mut roots {
+        (root.tx, root.ty) = (0.0, 0.0);
     }
-    if !ctx.stroked.is_empty() {
-        warnings.push(format!("{} vector shape(s) have strokes, which are not imported (only fills): {}", ctx.stroked.len(), name_list(&ctx.stroked)));
+    let ParseCtx { images, warnings, vector_boxes, stroked, .. } = ctx;
+    warnings.into_iter().for_each(|x| target.warn(x));
+    if !vector_boxes.is_empty() {
+        target.warn(format!("{} vector shape(s) imported as their bounding boxes, not their outlines: {}", vector_boxes.len(), name_list(&vector_boxes)));
     }
-    let mut written_comps = 0;
-    for (order, root) in roots.into_iter().enumerate() {
-        let file = format!("{}.comp", slugify(&root.name));
-        let comp = convert(root, order as i32, &textures, &mut warnings);
-        match dump_raw(&comp) {
-            Err(e) => warnings.push(format!("yaml serialize failed for '{}': {e}", comp.name)),
-            Ok(yaml) => {
-                let path = resolve_conflict(&dir, &file);
-                if let Err(e) = write_file_text(&path, &yaml) {
-                    warnings.push(format!("could not write {path}: {e}"));
-                    continue;
-                }
-                get_or_create_meta(&path);
-                written_comps += 1;
-            }
-        }
+    if !stroked.is_empty() {
+        target.warn(format!("{} vector shape(s) have strokes, which are not imported (only fills): {}", stroked.len(), name_list(&stroked)));
     }
 
-    let warn_count = warnings.len();
-    for warning in warnings {
-        let _ = tx.send(FigmaEvent::Progress(format!("warning: {warning}")));
-    }
-    let _ = tx.send(FigmaEvent::Done(format!("Imported {written_comps} comp(s), {written_images} image(s) into {dir}; {warn_count} warning(s)")));
+    let textures = write_images(key, &host, target, &images, progress);
+    progress("Writing compositions".to_string());
+    write_compositions(roots, &textures, target);
+    Ok(())
 }
 
 // up to 8 distinct names, sorted, for a summary warning
@@ -159,50 +104,34 @@ fn name_list(names: &[String]) -> String {
 
 /// Downloads each referenced media object once as a texture, named after the first shape using it.
 /// These are the uploaded source images, not renders of the shapes. Returns shape id -> texture uid.
-fn write_images(tx: &Sender<FigmaEvent>, token: &str, host: &str, dir: &str, images: &[(String, String, String, String)]) -> HashMap<String, i16> {
+fn write_images(key: &str, host: &str, target: &mut ImportTarget, images: &[(String, String, String, String)], progress: &dyn Fn(String)) -> HashMap<String, i16> {
     // media id -> its uid, None once it failed, so a shared image is fetched and reported once
-    let mut media: HashMap<String, Option<i16>> = HashMap::new();
-    let mut textures = HashMap::new();
-    for (shape_id, name, media_id, mtype) in images {
-        if let Some(done) = media.get(media_id) {
-            if let Some(uid) = done {
-                textures.insert(shape_id.clone(), *uid);
-            }
+    let mut media: HashMap<&str, Option<i16>> = HashMap::new();
+    for (i, (_, name, id, _)) in images.iter().enumerate() {
+        if media.contains_key(id.as_str()) {
             continue;
         }
-        media.insert(media_id.clone(), None);
-        let path = resolve_conflict(dir, &format!("{}.{}", slugify(name), extension(mtype)));
-        let url = format!("{host}/assets/by-file-media-id/{media_id}");
-        if let Err(e) = http::get(&url, token, "*/*", &path) {
-            let _ = tx.send(FigmaEvent::Progress(format!("warning: image for '{name}': {e}")));
-            continue;
-        }
-        match import_texture(&path) {
-            Ok((_, uid)) => {
-                media.insert(media_id.clone(), Some(uid));
-                textures.insert(shape_id.clone(), uid);
+        progress(format!("Image {} of {}", i + 1, images.len()));
+        // a media object never changes: a new picture is a new one
+        let texture = target.known_texture(id).map(Ok).unwrap_or_else(|| {
+            // it becomes part of an address the key is sent to
+            if !is_uuid(id) {
+                return Err("its id is not one Penpot gives".to_string());
             }
-            Err(e) => {
-                let _ = tx.send(FigmaEvent::Progress(format!("warning: image for '{name}': {e}")));
-            }
+            let path = target.temp_file("image");
+            http::get(&format!("{host}/assets/by-file-media-id/{id}"), key, "*/*", &path)?;
+            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            target.texture(id, &slugify(name), &bytes)
+        });
+        if let Err(e) = &texture {
+            target.warn(format!("image '{name}': {e}"));
         }
+        media.insert(id, texture.ok());
     }
-    textures
-}
-
-fn extension(mtype: &str) -> String {
-    match mtype {
-        "image/jpeg" => "jpg".to_string(),
-        "image/svg+xml" => "svg".to_string(),
-        "" => "png".to_string(),
-        other => other
-            .rsplit('/')
-            .next()
-            .unwrap_or("png")
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .collect(),
-    }
+    images
+        .iter()
+        .filter_map(|(shape, _, id, _)| Some((shape.clone(), (*media.get(id.as_str())?)?)))
+        .collect()
 }
 
 /// `https://host/#/workspace?...` -> `https://host`; no scheme means the hosted design.penpot.app.

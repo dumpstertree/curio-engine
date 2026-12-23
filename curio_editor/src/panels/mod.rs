@@ -1,15 +1,14 @@
 pub mod asset_tab;
 pub mod asset_tree;
 pub mod center_panel;
+pub mod design_window;
 pub mod dock;
-pub mod figma_tab;
 pub mod git_menu;
 pub mod input_tab;
 pub mod inspector;
 pub mod keyboard;
 pub mod left_panel;
 pub mod object_tree;
-pub mod penpot_tab;
 pub mod placeholder;
 pub mod prefab_tab;
 pub mod profiler;
