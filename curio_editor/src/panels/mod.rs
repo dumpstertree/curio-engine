@@ -3,6 +3,7 @@ pub mod asset_tree;
 pub mod center_panel;
 pub mod dock;
 pub mod figma_tab;
+pub mod git_menu;
 pub mod input_tab;
 pub mod inspector;
 pub mod keyboard;

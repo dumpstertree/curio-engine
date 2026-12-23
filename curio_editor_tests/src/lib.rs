@@ -7,4 +7,8 @@ pub mod starter_game;
 #[path = "../../curio_editor/src/new_project.rs"]
 pub mod new_project;
 
+#[path = "../../curio_editor/src/git/mod.rs"]
+pub mod git;
+
+mod git_repo_tests;
 mod new_project_tests;

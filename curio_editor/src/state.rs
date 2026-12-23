@@ -6,14 +6,17 @@
 
 use crate::dock_tab::DockTab;
 use crate::frame_stats::FrameStats;
+use crate::git::GitState;
 use crate::pane::Pane;
 use crate::png_viewer::PngPreview;
 use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
 use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PREVIEW_REQUEST};
-use crate::runner::capture::{CAPTURE_HEIGHT, CAPTURE_WIDTH};
+use crate::runner::capture::{Frame, CAPTURE_HEIGHT, CAPTURE_WIDTH};
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
+use crate::screenshot;
 use crate::start_state::StartState;
+use crate::theme;
 
 use curio_core::{FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
 
@@ -27,6 +30,7 @@ use std::{
         mpsc, Arc,
     },
     thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 use parking_lot::Mutex;
@@ -166,6 +170,13 @@ pub struct EditorState {
     pub asset: crate::asset_state::AssetState,
     pub input: crate::input_state::InputState,
     pub start: StartState,
+    pub git: GitState,
+    /// The game's newest frame, for a screenshot.
+    pub last_frame: Option<Frame>,
+    pub screenshot_at: Option<Instant>,
+    saving: Option<mpsc::Receiver<Result<String, String>>>,
+    // shown in the status bar for a few seconds
+    notice: Option<(String, eframe::egui::Color32, Instant)>,
     /// The modifier keys the running game was last told about.
     pub sent_modifiers: eframe::egui::Modifiers,
 
@@ -186,6 +197,7 @@ impl EditorState {
     pub fn new(project: Project) -> Self {
         let project_path = project.project_path.clone();
         let input = crate::input_state::InputState::new(&project_path);
+        let git = GitState::new(&project_path);
         Self {
             active_tab: TopTab::Play,
             mode: EditorMode::Stopped,
@@ -221,6 +233,11 @@ impl EditorState {
             asset: crate::asset_state::AssetState::new(),
             input,
             start: StartState::new(),
+            git,
+            last_frame: None,
+            screenshot_at: None,
+            saving: None,
+            notice: None,
             sent_modifiers: eframe::egui::Modifiers::NONE,
             png_preview: None,
             png_preview_error: None,
@@ -275,6 +292,68 @@ impl EditorState {
         fresh.set_resolution(self.resolution);
         *self = fresh;
         PREVIEW_REQUEST.lock().reload_assets();
+    }
+
+    /// Whether git may replace the project's files: not while a game runs or is being built from them.
+    pub fn can_change_files(&self) -> bool {
+        self.mode == EditorMode::Stopped && self.compile_status != CompileStatus::Compiling
+    }
+
+    pub fn tick_git(&mut self, ctx: &eframe::egui::Context) {
+        let focused = ctx.input(|i| i.focused);
+        if self.git.tick(focused) {
+            self.reload_project();
+        }
+        if let Some(wait) = self.git.next_tick() {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
+    /// Reads everything again after git changed the files. What was loaded before must not be saved over them.
+    fn reload_project(&mut self) {
+        let git = std::mem::take(&mut self.git);
+        let (tab, dock) = (self.active_tab, self.dock);
+        let folder = self.project_path.clone();
+        self.open_path(Path::new(&folder));
+        self.git = git;
+        self.active_tab = tab;
+        self.dock = dock;
+    }
+
+    // ── Screenshots ──────────────────────────────────────────────────────────
+
+    /// Saves the game's last frame into the project and puts it on the clipboard.
+    pub fn take_screenshot(&mut self, ctx: &eframe::egui::Context) {
+        let Some(frame) = &mut self.last_frame else { return };
+        screenshot::make_opaque(frame);
+        ctx.copy_image(eframe::egui::ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &frame.rgba));
+        let frame = Frame {
+            width: frame.width,
+            height: frame.height,
+            rgba: frame.rgba.clone(),
+        };
+        self.screenshot_at = Some(Instant::now());
+        let project = self.project_path.clone();
+        let (tx, rx) = mpsc::channel();
+        self.saving = Some(rx);
+        std::thread::spawn(move || tx.send(screenshot::save(&project, frame)).ok());
+    }
+
+    fn poll_screenshot(&mut self) {
+        let Some(saved) = self.saving.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.saving = None;
+        self.notice = Some(match saved {
+            Ok(file) => (format!("Saved {file}"), theme::ACCENT, Instant::now()),
+            Err(e) => (format!("Screenshot not saved: {e}"), theme::RED, Instant::now()),
+        });
+    }
+
+    pub fn current_notice(&self) -> Option<(&str, eframe::egui::Color32)> {
+        const SHOWN: Duration = Duration::from_secs(5);
+        self.notice
+            .as_ref()
+            .filter(|(_, _, at)| at.elapsed() < SHOWN)
+            .map(|(text, color, _)| (text.as_str(), *color))
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -340,6 +419,9 @@ impl EditorState {
     /// Mirrors the old store's `play()` — polling is now just "check this
     /// each frame" instead of a `setInterval`.
     pub fn play(&mut self) {
+        if self.git.is_changing_files() {
+            return;
+        }
         self.compile_status = CompileStatus::Compiling;
         self.clear_logs();
         self.log_polling = true;
@@ -356,6 +438,7 @@ impl EditorState {
         self.compile_status = CompileStatus::Idle;
         self.clear_logs();
         self.game_texture_handle = None;
+        self.last_frame = None;
         // Left panel (object tree), inspector, and the status bar's object/
         // instance counts all key off `tab_group_state` — clearing it (and
         // the selection state that pointed into it) is what makes them go
@@ -406,6 +489,7 @@ impl EditorState {
 
     pub fn tick(&mut self) {
         self.poll_compile();
+        self.poll_screenshot();
         let build_lines = std::mem::take(&mut *self.compile.output.lock());
         for line in build_lines {
             self.push_log(line);

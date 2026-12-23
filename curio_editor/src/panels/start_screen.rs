@@ -37,7 +37,7 @@ pub fn show(ctx: &egui::Context, state: &mut EditorState) {
         .frame(egui::Frame::NONE.fill(theme::BG_PRIMARY))
         .show(ctx, |ui| {
             let screen = ui.max_rect();
-            center_panel::glow(ui, state, screen);
+            center_panel::backdrop(ui, state, screen);
             let height = if state.start.new_project.is_some() { NEW_HEIGHT } else { HEIGHT };
             let size = egui::vec2(WIDTH, height).min(screen.size() - egui::vec2(24.0, 24.0));
             let rect = egui::Rect::from_center_size(screen.center(), size);

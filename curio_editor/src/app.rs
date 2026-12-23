@@ -30,6 +30,7 @@ impl eframe::App for CurioEditorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let state = &mut self.state;
         state.tick();
+        state.tick_git(ctx);
 
         // egui only repaints on input, so keep it going while something moves by itself
         let live = state.mode != EditorMode::Stopped || state.compile_status == CompileStatus::Compiling;

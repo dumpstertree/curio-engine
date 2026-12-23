@@ -31,6 +31,13 @@ pub fn show(ui: &mut Ui, state: &EditorState) {
     };
     mode_block(ui, icon, text, fill);
 
+    if let Some((text, color)) = state.current_notice() {
+        widgets::row_label(ui, text, color);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
+        project_name(ui, state);
+        return;
+    }
     match state.active_tab {
         TopTab::Asset => {
             if let Some(path) = &state.asset.selected_path {
@@ -49,6 +56,10 @@ pub fn show(ui: &mut Ui, state: &EditorState) {
         }
         TopTab::Play => play_facts(ui, state),
     }
+    project_name(ui, state);
+}
+
+fn project_name(ui: &mut Ui, state: &EditorState) {
     widgets::right(ui, |ui| {
         ui.add_space(4.0);
         widgets::row_label(ui, &state.project.lock().name, theme::TEXT_MUTED);

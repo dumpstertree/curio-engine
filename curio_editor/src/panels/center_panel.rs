@@ -1,4 +1,5 @@
 use crate::icons::{self, Icon};
+use crate::magpie;
 use crate::pane::Pane;
 use crate::panels::{left_panel, widgets};
 use crate::state::{CompileStatus, EditorMode, EditorState};
@@ -24,7 +25,7 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
 fn controls(ui: &mut Ui, state: &mut EditorState) {
     let stopped = state.mode == EditorMode::Stopped;
     let building = state.compile_status == CompileStatus::Compiling;
-    ui.add_enabled_ui(stopped && !building, |ui| {
+    ui.add_enabled_ui(stopped && !building && !state.git.is_changing_files(), |ui| {
         if widgets::icon_button(ui, Icon::Play, "Build and play").clicked() {
             state.play();
         }
@@ -59,12 +60,17 @@ fn controls(ui: &mut Ui, state: &mut EditorState) {
             })
             .response
             .on_hover_text("The size the game renders at");
+        ui.add_enabled_ui(state.last_frame.is_some(), |ui| {
+            if widgets::icon_button(ui, Icon::Camera, "Save a screenshot and copy it").clicked() {
+                state.take_screenshot(ui.ctx());
+            }
+        });
     });
 }
 
-/// What the viewport shows while no game runs: a play button over a dithered glow.
+/// What the viewport shows while no game runs: a play button over the magpie.
 fn idle(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
-    glow(ui, state, rect);
+    backdrop(ui, state, rect);
 
     let building = state.compile_status == CompileStatus::Compiling;
     let text = if building { "Building..." } else { "Press Play to launch" };
@@ -85,34 +91,19 @@ fn idle(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
     }
 }
 
-/// Fills `rect` with the dithered glow.
-pub fn glow(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
+/// Fills `rect` with the picture shown while no game runs.
+pub fn backdrop(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
     let size = [(rect.width() / 2.0).max(1.0) as usize, (rect.height() / 2.0).max(1.0) as usize];
     if state.idle_texture.as_ref().map(|t| t.size()) != Some(size) {
         state.idle_texture = Some(
             ui.ctx()
-                .load_texture("idle_viewport", dithered_glow(size), egui::TextureOptions::NEAREST),
+                .load_texture("idle_viewport", magpie::image(size), egui::TextureOptions::NEAREST),
         );
     }
     if let Some(texture) = &state.idle_texture {
         ui.painter()
             .image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
     }
-}
-
-/// Light from the bottom right corner through a 4x4 ordered dither.
-fn dithered_glow([width, height]: [usize; 2]) -> egui::ColorImage {
-    const BAYER: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0];
-    let mut image = egui::ColorImage::new([width, height], theme::BG_PRIMARY);
-    for y in 0..height {
-        for x in 0..width {
-            let distance = egui::vec2((width - x) as f32, (height - y) as f32).length() / height as f32;
-            if 0.62 - distance * 0.95 > (BAYER[y % 4 * 4 + x % 4] + 0.5) / 16.0 {
-                image[(x, y)] = theme::CREAM;
-            }
-        }
-    }
-    image
 }
 
 /// Displays the live game frame. **Uses CPU-readback frames, not the
@@ -140,6 +131,7 @@ fn game_texture(ui: &mut Ui, state: &mut EditorState) {
                 )
             }
         }
+        state.last_frame = Some(frame);
     }
 
     let Some(handle) = state.game_texture_handle.clone() else {
@@ -163,7 +155,23 @@ fn game_texture(ui: &mut Ui, state: &mut EditorState) {
         ui.painter()
             .image(handle.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         forward_input(ui, state, &response, rect, tex_size);
+        flash(ui, state, rect);
     });
+}
+
+/// A short fade over the game that says a screenshot was taken. Only on screen: the picture is saved from the frame itself.
+fn flash(ui: &mut Ui, state: &EditorState, rect: egui::Rect) {
+    const SECONDS: f32 = 0.35;
+    let Some(age) = state
+        .screenshot_at
+        .map(|at| at.elapsed().as_secs_f32())
+        .filter(|age| *age < SECONDS)
+    else {
+        return;
+    };
+    ui.painter()
+        .rect_filled(rect, 0.0, theme::CREAM.gamma_multiply(0.8 * (1.0 - age / SECONDS)));
+    ui.ctx().request_repaint();
 }
 
 /// Forwards pointer/keyboard events from the viewport widget to the running

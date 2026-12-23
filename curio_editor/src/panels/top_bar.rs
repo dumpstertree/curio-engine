@@ -1,5 +1,5 @@
 use crate::icons::Icon;
-use crate::panels::{start_screen, widgets};
+use crate::panels::{git_menu, start_screen, widgets};
 use crate::state::{EditorState, TopTab};
 use crate::theme;
 use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, Ui, UiBuilder};
@@ -31,6 +31,10 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
     strip(ui, |ui| {
         file_menu(ui, state);
         tabs(ui, state);
+        widgets::right(ui, |ui| {
+            ui.add_space(6.0);
+            git_menu::show(ui, state);
+        });
     });
 }
 
