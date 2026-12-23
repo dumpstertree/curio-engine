@@ -3,6 +3,7 @@
 
 mod app;
 mod asset_state;
+mod crystal_ball;
 mod dock_tab;
 mod figma;
 mod frame_stats;
@@ -12,7 +13,6 @@ mod icons;
 mod input_codes;
 mod input_schemes;
 mod input_state;
-mod magpie;
 mod new_project;
 mod pane;
 mod panels;

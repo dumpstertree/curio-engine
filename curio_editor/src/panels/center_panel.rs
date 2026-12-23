@@ -1,5 +1,5 @@
+use crate::crystal_ball;
 use crate::icons::{self, Icon};
-use crate::magpie;
 use crate::pane::Pane;
 use crate::panels::{left_panel, widgets};
 use crate::state::{CompileStatus, EditorMode, EditorState};
@@ -68,7 +68,7 @@ fn controls(ui: &mut Ui, state: &mut EditorState) {
     });
 }
 
-/// What the viewport shows while no game runs: a play button over the magpie.
+/// What the viewport shows while no game runs: a play button over the crystal ball.
 fn idle(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
     backdrop(ui, state, rect);
 
@@ -97,7 +97,7 @@ pub fn backdrop(ui: &mut Ui, state: &mut EditorState, rect: egui::Rect) {
     if state.idle_texture.as_ref().map(|t| t.size()) != Some(size) {
         state.idle_texture = Some(
             ui.ctx()
-                .load_texture("idle_viewport", magpie::image(size), egui::TextureOptions::NEAREST),
+                .load_texture("idle_viewport", crystal_ball::image(size), egui::TextureOptions::NEAREST),
         );
     }
     if let Some(texture) = &state.idle_texture {
