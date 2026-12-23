@@ -4,7 +4,7 @@ use crate::{
     static_fns::{register_built_in_facets::register_built_in_component, register_built_in_habits::register_built_in_ecs},
     traits::ui_events::IUIEvent,
 };
-use curio_core::{AxisCode, ButtonCode, ButtonPressed, Formation, ImpulseCommon, Ledger, Nerve, PluginCommon, PluginState, ProfileSample, Vector3};
+use curio_core::{AxisCode, ButtonCode, ButtonPressed, EditTarget, EditableField, FieldEdit, Formation, ImpulseCommon, Ledger, Nerve, PluginCommon, PluginState, ProfileSample, Vector3};
 use std::vec;
 
 pub struct SystemComponentDefaultGameplay<T, U>
@@ -87,12 +87,26 @@ where
         let reg = COMPONENT_REGISTRY.read().expect("Registry poisoned");
         reg.get_def_state.iter().map(|x| x.1.clone()).collect()
     }
+    fn editable_fields(&self, ledger: &Vec<Ledger>, target: &EditTarget) -> Vec<EditableField> {
+        self.game_instance
+            .iter()
+            .zip(ledger)
+            .find(|(_, ledger)| ledger.instance_name() == target.instance)
+            .map(|(instance, _)| instance.editable_fields(&target.object))
+            .unwrap_or_default()
+    }
+    fn edit_field(&mut self, ledger: &mut Vec<Ledger>, edit: &FieldEdit) -> bool {
+        self.game_instance
+            .iter_mut()
+            .zip(ledger)
+            .find(|(_, ledger)| ledger.instance_name() == edit.target.instance)
+            .is_some_and(|(instance, _)| instance.edit_field(&edit.target.object, &edit.component, &edit.field, &edit.value))
+    }
     fn serializable(&self, ledger: &Vec<Ledger>) -> Vec<(String, PluginState)> {
         let mut result = Vec::new();
         for i in 0..self.game_instance.len() {
-            let name = format!("{}-{}", ledger[i].network.me().mode, ledger[i].network.me().guid.to_string());
             let state = self.game_instance[i].get_state();
-            result.push((name, state));
+            result.push((ledger[i].instance_name(), state));
         }
         result
     }

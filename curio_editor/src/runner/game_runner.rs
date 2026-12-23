@@ -27,7 +27,7 @@
 //! `Adapter::request_device` takes a second `Option<&Path>` trace-path
 //! argument (`None` here).
 
-use crate::preview::PreviewRunner;
+use crate::preview::{PreviewRunner, PREVIEW_LOG};
 use crate::runner::{
     capture::{lock_process_memory, record_readback, ReadbackBuffers, CAPTURE_HEIGHT, CAPTURE_WIDTH},
     plugin_loader::{self, load_library},
@@ -37,7 +37,7 @@ use curio_core::AssetDatabase;
 use curio_core::AssetPipeline;
 use curio_core::{AssetCache, Severity};
 use curio_core::{AxisCode, ButtonCode, ButtonPressed, Vector3};
-use curio_core::{ComponentState, Curio, CurioCommon, FrameProfile, Gpu, Logger, PluginGroupState, Project, Services};
+use curio_core::{ComponentState, Curio, CurioCommon, EditTarget, EditableField, FieldEdit, FrameProfile, Gpu, Logger, PluginGroupState, Project, Services};
 
 use egui_wgpu::wgpu::{Adapter, CommandEncoderDescriptor, Device, DeviceDescriptor, Extent3d, Features, Instance, Limits, PowerPreference, Queue, RequestAdapterOptions, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor};
 
@@ -78,6 +78,8 @@ pub struct SharedGameData {
     pub frame_intervals: VecDeque<f64>,
     // why the last Start did not start, until the ui takes it
     pub load_error: Option<String>,
+    // the answer to the last Inspect, until the ui takes it
+    pub editable: Option<(EditTarget, Vec<EditableField>)>,
 }
 
 pub static SHARED_DATA: Lazy<Mutex<SharedGameData>> = Lazy::new(|| Mutex::new(SharedGameData::default()));
@@ -121,6 +123,9 @@ pub enum GameMessage {
     Resume,
     Resize(u32, u32),
     Input(InputEvent),
+    /// Find out which fields of an object take edits
+    Inspect(EditTarget),
+    Edit(FieldEdit),
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -416,6 +421,7 @@ impl GameRunner {
                     shared_data.profile = FrameProfile::default();
                     shared_data.profile_history.clear();
                     shared_data.frame_intervals.clear();
+                    shared_data.editable = None;
                     drop(shared_data);
                     if let Some(rb) = self.readback.as_mut() {
                         rb.reset();
@@ -424,6 +430,26 @@ impl GameRunner {
                 }
 
                 GameMessage::Resize(w, h) => self.resize_capture(w, h),
+
+                GameMessage::Inspect(target) => {
+                    if let Some(app) = self.loaded_app.as_ref() {
+                        let curio = &app.app_instance.curio;
+                        let fields = guarded("looking for fields to edit", || curio.editable_fields(&target)).unwrap_or_default();
+                        SHARED_DATA.lock().editable = Some((target, fields));
+                    }
+                }
+
+                GameMessage::Edit(edit) => {
+                    if let Some(app) = self.loaded_app.as_mut() {
+                        let curio = &mut app.app_instance.curio;
+                        guarded("changing a field", || curio.edit_field(&edit));
+                        // a paused game draws no frames to report from
+                        if matches!(self.state, RunnerState::Paused) {
+                            let state = curio.serializable().plugin_group_state;
+                            SHARED_DATA.lock().plugin = state;
+                        }
+                    }
+                }
 
                 GameMessage::Input(event) => {
                     if let Some(app) = self.loaded_app.as_mut() {
@@ -489,6 +515,17 @@ pub fn peek_curio(folder: &Path) -> Box<Vec<ComponentState>> {
         return curio;
     }
     panic!("No curio plugin found");
+}
+
+/// Runs a game's own setters, which may panic on a value they did not expect. That ends the edit and not the runner thread.
+fn guarded<T>(what: &str, run: impl FnOnce() -> T) -> Option<T> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+    if result.is_err() {
+        PREVIEW_LOG
+            .lock()
+            .push(format!("[ERROR]: the game panicked while {what}"));
+    }
+    result.ok()
 }
 
 /// Runs the `curio_init` of the game in `library`.

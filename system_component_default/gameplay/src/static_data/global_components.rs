@@ -4,7 +4,7 @@ use std::{
     sync::{LazyLock, RwLock},
 };
 
-use curio_core::{ComponentState, Curio, Severity};
+use curio_core::{ComponentState, Curio, EditableField, Severity};
 
 use crate::{
     form::Form,
@@ -14,11 +14,16 @@ use crate::{
 /// Function that creates a boxed untyped value (what register stores)
 type AddComponentFn = fn(&mut Form, &Vec<String>) -> bool;
 type GetStateFn = fn(&Form) -> Option<ComponentState>;
+type EditableFieldsFn = fn(&Form) -> Vec<EditableField>;
+/// False when the Form does not have the facet
+type SetFieldFn = fn(&Form, &str, &str) -> bool;
 
 pub struct ReceiverRegistry {
     pub add_component: HashMap<String, AddComponentFn>,
     pub get_state: HashMap<String, GetStateFn>,
     pub get_def_state: HashMap<String, ComponentState>,
+    pub editable_fields: HashMap<String, EditableFieldsFn>,
+    pub set_field: HashMap<String, SetFieldFn>,
 }
 
 pub static COMPONENT_REGISTRY: LazyLock<RwLock<ReceiverRegistry>> = LazyLock::new(|| {
@@ -26,6 +31,8 @@ pub static COMPONENT_REGISTRY: LazyLock<RwLock<ReceiverRegistry>> = LazyLock::ne
         add_component: HashMap::new(),
         get_state: HashMap::new(),
         get_def_state: HashMap::new(),
+        editable_fields: HashMap::new(),
+        set_field: HashMap::new(),
     })
 });
 
@@ -59,6 +66,31 @@ where
             return Some(ComponentState { component_name: key, fields: f.get_state() });
         }
         return None;
+    });
+    reg.editable_fields.insert(key.clone(), |x: &Form| {
+        let Some(facet) = x.get_facet::<T>() else { return vec![] };
+        let name = type_name::<T>()
+            .split("::")
+            .last()
+            .unwrap_or_default()
+            .to_lowercase();
+        EditableField::find(
+            &name,
+            &facet.get_state(),
+            |field| facet.options(field),
+            |field, value| {
+                let mut copy = facet.clone();
+                copy.apply(field, value);
+                copy.get_state()
+            },
+        )
+    });
+    reg.set_field.insert(key.clone(), |x, field, value| {
+        let has_facet = x.has_facet::<T>();
+        if has_facet {
+            x.edit_facet::<T>(|facet| facet.apply(field, value));
+        }
+        has_facet
     });
     reg.add_component.insert(key, |x, y| {
         if x.has_facet::<T>() {

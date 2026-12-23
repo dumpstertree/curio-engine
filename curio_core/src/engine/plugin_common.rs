@@ -1,5 +1,5 @@
 use crate::input::axis_code::AxisCode;
-use crate::{ButtonCode, ButtonPressed, ComponentState, GpuProfile, Nerve, PassCounts, PluginState, ProfileSample};
+use crate::{ButtonCode, ButtonPressed, ComponentState, EditTarget, EditableField, FieldEdit, GpuProfile, Nerve, PassCounts, PluginState, ProfileSample};
 use crate::{Commands, Ledger};
 use crate::{Formation, Vector3};
 use egui_wgpu::wgpu::{CommandEncoder, Texture, TextureView};
@@ -21,6 +21,16 @@ pub trait PluginCommon {
     /// Create a serializable version of the Plugin state for display or dumping. Optional.
     fn serializable(&self, _ledger: &Vec<Ledger>) -> Vec<(String, PluginState)> {
         vec![]
+    }
+
+    /// The fields of one of the objects from `serializable` that take new values. Optional.
+    fn editable_fields(&self, _ledger: &Vec<Ledger>, _target: &EditTarget) -> Vec<EditableField> {
+        vec![]
+    }
+
+    /// Change a field of one of the objects from `serializable`; false when it is not this Plugin's. Optional.
+    fn edit_field(&mut self, _ledger: &mut Vec<Ledger>, _edit: &FieldEdit) -> bool {
+        false
     }
 
     /// Create a serializable version of options that are available in the Plugin for display or dumping. Optional.

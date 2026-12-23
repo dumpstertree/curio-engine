@@ -16,7 +16,11 @@ pub enum SkyboxTypes {
     CubeMap(Arc<TextureAsset>),
 }
 impl RecordOverride for SysRecordSkybox {
-    fn set_state(&mut self, _: &str, _: &str) {}
+    fn set_state(&mut self, field: &str, value: &str) {
+        if let (SkyboxTypes::Color(color), "color") = (&mut self.skybox, field) {
+            *color = value.parse().unwrap_or(*color);
+        }
+    }
     fn get_state(&self) -> Vec<FieldState> {
         match &self.skybox {
             SkyboxTypes::Defualt => vec![FieldState::new("type", "default")],

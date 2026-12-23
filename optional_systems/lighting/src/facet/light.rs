@@ -31,6 +31,12 @@ impl Light {
     }
 }
 impl FieldOverride for Light {
+    fn options(&self, field: &str) -> &'static [&'static str] {
+        match field {
+            "type" => &["point", "directional"],
+            _ => &[],
+        }
+    }
     fn apply(&mut self, field: &str, value: &str) {
         let value = value.trim();
         match field {

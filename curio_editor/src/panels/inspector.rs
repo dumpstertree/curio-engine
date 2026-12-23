@@ -1,367 +1,250 @@
+use crate::field_value::FieldValue;
 use crate::icons::Icon;
 use crate::pane::Pane;
-use crate::panels::widgets;
-use crate::state::EditorState;
+use crate::panels::{left_panel, widgets};
+use crate::state::{EditorMode, EditorState};
 use crate::theme;
-use curio_core::ComponentState;
-use eframe::egui::{self, Ui};
-use std::iter::Peekable;
-use std::str::Chars;
+use curio_core::{ComponentState, EditableField};
+use eframe::egui::{self, Color32, RichText, Ui};
+use std::time::{Duration, Instant};
 
-/// The fields of the object selected in the ledger or context tree, as text: nothing here can be edited.
-pub fn show(ui: &mut Ui, state: &EditorState) {
+/// The fields of the object selected in the ledger or context tree. The ones the game takes edits for can be changed in place.
+pub fn show(ui: &mut Ui, state: &mut EditorState) {
     widgets::header(ui, state.focused == Pane::Right, |ui| widgets::title(ui, "Inspector"));
     widgets::body(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let Some(obj) = state.selected_object() else {
-            widgets::note(ui, "Select an object", theme::TEXT_MUTED);
+        // a copy, so an edit can be sent while the fields are drawn
+        let Some(mut object) = state.selected_object().cloned() else {
+            let gone = state.selected_object.is_some() && state.mode != EditorMode::Stopped;
+            widgets::note(ui, if gone { "The selected object is gone" } else { "Select an object" }, theme::TEXT_MUTED);
             return;
         };
+        // the game lists them in no particular order: where something is comes first, the rest by name
+        object
+            .components
+            .sort_by_key(|c| (!c.component_name.starts_with("transform"), c.component_name.clone()));
+        let editable = state.editable_fields().to_vec();
+        let mut edits = vec![];
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                widgets::row(ui, |ui| widgets::row_label(ui, &obj.object_name, theme::TEXT_PRIMARY));
-                if obj.components.is_empty() {
+                widgets::row(ui, |ui| widgets::row_label(ui, &object.object_name, theme::TEXT_PRIMARY));
+                if !editable.is_empty() {
+                    let paused = state.mode == EditorMode::Paused;
+                    let note = if paused { "Changes show in the game once it resumes, and last until it stops." } else { "Changes last until the game stops." };
+                    widgets::note(ui, note, theme::TEXT_MUTED);
+                }
+                if object.components.is_empty() {
                     widgets::note(ui, "No components", theme::TEXT_MUTED);
                 }
-                for (i, component) in obj.components.iter().enumerate() {
-                    component_block(ui, component, i);
+                for (i, component) in object.components.iter().enumerate() {
+                    ui.push_id((&object.id, &component.component_name), |ui| component_block(ui, component, &editable, i == 0, &mut edits));
                 }
             });
+        for (component, field, value) in edits {
+            state.edit_field(&object.id, component, field, value);
+        }
     });
 }
 
-fn component_block(ui: &mut Ui, component: &ComponentState, index: usize) {
-    widgets::section(ui, Some(Icon::for_component(&component.component_name)), &component.component_name, index == 0, |_| {});
+type Edit = (String, String, String);
+
+fn component_block(ui: &mut Ui, component: &ComponentState, editable: &[EditableField], first: bool, edits: &mut Vec<Edit>) {
+    let name = &component.component_name;
+    widgets::section(ui, Some(Icon::for_component(name)), name, first, |_| {});
     if component.fields.is_empty() {
         widgets::note(ui, "No fields", theme::TEXT_MUTED);
     }
     for field in &component.fields {
-        value_rows(ui, 0, &field.field_name, &parse_debug_value(&format!("{:?}", field.data)));
+        let value = FieldValue::from_json(&field.data);
+        let takes_edits = editable
+            .iter()
+            .find(|x| x.component == *name && x.field == field.field_name);
+        // values with no widget of their own, such as lists, are shown as text like the ones that take no edits
+        let edited = takes_edits.filter(|_| value.to_text().is_some());
+        let Some(edited) = edited else {
+            value_rows(ui, 0, &field.field_name, &value.unpacked());
+            continue;
+        };
+        if let Some(text) = field_editor(ui, &field.field_name, value, &edited.options) {
+            edits.push((name.clone(), field.field_name.clone(), text));
+        }
     }
 }
 
+// ── Editing ─────────────────────────────────────────────────────────────────
+
+/// One field with a widget for its kind. Returns the new value as text when it was changed.
+fn field_editor(ui: &mut Ui, name: &str, live: FieldValue, options: &[String]) -> Option<String> {
+    // the game answers a frame or two later: until then the value just set is shown, or it would jump back for a moment
+    let id = ui.id().with(name);
+    let draft = ui.data(|d| d.get_temp::<(FieldValue, Instant)>(id));
+    let held = ui.input(|i| i.pointer.any_down());
+    let mut value = match draft {
+        Some((draft, at)) if held || at.elapsed() < Duration::from_millis(300) => draft,
+        Some(_) => {
+            ui.data_mut(|d| d.remove::<(FieldValue, Instant)>(id));
+            live
+        }
+        None => live,
+    };
+
+    // the game keeps a quaternion, which reads back as other angles for the same turn (0, 100, 0 as 180, 80, 180)
+    let typed = id.with("typed");
+    if let Some(angles) = ui.data(|d| d.get_temp::<FieldValue>(typed)) {
+        if angles.is_same_rotation(&value) {
+            value = angles;
+        }
+    }
+
+    let mut changed = false;
+    widgets::field(ui, name, theme::TEXT_SECONDARY, |ui| {
+        changed = match &mut value {
+            FieldValue::Text(text) if !options.is_empty() => choice(ui, id, text, options),
+            FieldValue::Text(text) => match widgets::text_field(ui, id.with("text"), text) {
+                Some(new) => {
+                    *text = new;
+                    true
+                }
+                None => false,
+            },
+            FieldValue::Bool(on) => ui.checkbox(on, "").changed(),
+            FieldValue::Int(n) => {
+                let width = ui.available_width();
+                let drag = egui::DragValue::new(n)
+                    .speed(0.1)
+                    .update_while_editing(false);
+                ui.add_sized(egui::vec2(width, widgets::FIELD_HEIGHT), drag)
+                    .changed()
+            }
+            FieldValue::Float(n) => numbers(ui, std::slice::from_mut(n), scaled),
+            FieldValue::Vector(parts) => numbers(ui, parts, scaled),
+            FieldValue::Rotation(degrees) => numbers(ui, degrees, |_| 0.5),
+            FieldValue::Color { rgba, .. } => color(ui, rgba),
+            FieldValue::None | FieldValue::List(_) | FieldValue::Map(_) => false,
+        };
+    });
+    if !changed {
+        return None;
+    }
+    let text = value.to_text();
+    if matches!(value, FieldValue::Rotation(_)) {
+        ui.data_mut(|d| d.insert_temp(typed, value.clone()));
+    }
+    ui.data_mut(|d| d.insert_temp(id, (value, Instant::now())));
+    text
+}
+
+/// Drag speed for a plain number: larger ones move faster.
+fn scaled(number: f64) -> f64 {
+    0.01 * number.abs().max(1.0)
+}
+
+/// Numbers to drag or type, sharing the width. `speed` gives the change per pixel for a value.
+fn numbers(ui: &mut Ui, numbers: &mut [f64], speed: fn(f64) -> f64) -> bool {
+    let gaps = 3.0 * (numbers.len() - 1) as f32;
+    let size = egui::vec2((ui.available_width() - gaps) / numbers.len() as f32, widgets::FIELD_HEIGHT);
+    ui.spacing_mut().item_spacing.x = 3.0;
+    ui.spacing_mut().interact_size.x = 0.0;
+    let several = numbers.len() > 1;
+    let mut changed = false;
+    // laid out from the right
+    for (number, axis) in numbers.iter_mut().zip(["x", "y", "z", "w"]).rev() {
+        let speed = speed(*number);
+        let drag = egui::DragValue::new(number)
+            .speed(speed)
+            .max_decimals(3)
+            .custom_formatter(|n, _| widgets::number(n))
+            .update_while_editing(false);
+        let response = ui.add_sized(size, drag);
+        changed |= response.changed();
+        if several {
+            response.on_hover_text(axis);
+        }
+    }
+    changed
+}
+
+fn color(ui: &mut Ui, rgba: &mut [f32; 4]) -> bool {
+    // brighter than white, which the picker cannot show
+    if rgba.iter().any(|n| *n > 1.0) {
+        let mut parts = rgba.map(f64::from);
+        let changed = numbers(ui, &mut parts, scaled);
+        *rgba = parts.map(|n| n as f32);
+        return changed;
+    }
+    let bytes = rgba.map(|n| (n.max(0.0) * 255.0).round() as u8);
+    let mut picked = bytes;
+    ui.spacing_mut().interact_size = egui::vec2(38.0, widgets::FIELD_HEIGHT - 2.0);
+    ui.color_edit_button_srgba_unmultiplied(&mut picked);
+    let [r, g, b, a] = picked;
+    let hex = if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") };
+    widgets::row_label(ui, &hex, theme::TEXT_PRIMARY);
+    if picked != bytes {
+        *rgba = picked.map(|n| n as f32 / 255.0);
+    }
+    picked != bytes
+}
+
+fn choice(ui: &mut Ui, id: egui::Id, text: &mut String, options: &[String]) -> bool {
+    let mut changed = false;
+    let is_open = egui::ComboBox::is_open(ui.ctx(), ui.make_persistent_id(egui::Id::new(id)));
+    let color = if is_open { theme::BG_PRIMARY } else { theme::TEXT_PRIMARY };
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(RichText::new(text.as_str()).color(color))
+        .width(ui.available_width())
+        .icon(left_panel::chevron)
+        .show_ui(ui, |ui| {
+            for option in options {
+                let current = option.eq_ignore_ascii_case(text);
+                if ui.selectable_label(current, option).clicked() && !current {
+                    *text = option.clone();
+                    changed = true;
+                }
+            }
+        });
+    changed
+}
+
+// ── Reading ─────────────────────────────────────────────────────────────────
+
 /// One row for a plain value; a list or struct gets a row for its name and one for each entry below it.
-fn value_rows(ui: &mut Ui, depth: usize, name: &str, value: &Value) {
+fn value_rows(ui: &mut Ui, depth: usize, name: &str, value: &FieldValue) {
     let one = |ui: &mut Ui, text: String| widgets::values(ui, depth, name, &[text]);
     match value {
-        Value::Null => one(ui, "none".to_string()),
-        Value::Bool(b) => one(ui, b.to_string()),
-        Value::Number(n) => one(ui, widgets::number(*n)),
-        Value::Str(s) if s.contains('\n') || s.chars().count() > 60 => {
+        FieldValue::None => one(ui, "none".to_string()),
+        FieldValue::Bool(on) => one(ui, on.to_string()),
+        FieldValue::Int(n) => one(ui, n.to_string()),
+        FieldValue::Float(n) => one(ui, widgets::number(*n)),
+        FieldValue::Text(text) if text.contains('\n') || text.chars().count() > 60 => {
             widgets::values(ui, depth, name, &[]);
-            widgets::note(ui, s, theme::TEXT_PRIMARY);
+            widgets::note(ui, text, theme::TEXT_PRIMARY);
         }
-        Value::Str(s) | Value::Raw(s) => one(ui, s.clone()),
-        Value::Vector(numbers) => {
+        FieldValue::Text(text) => one(ui, text.clone()),
+        FieldValue::Vector(numbers) | FieldValue::Rotation(numbers) => {
             let texts: Vec<String> = numbers.iter().map(|n| widgets::number(*n)).collect();
             widgets::values(ui, depth, name, &texts);
         }
-        Value::List(items) => {
+        FieldValue::Color { rgba, .. } => {
+            let [r, g, b, a] = rgba.map(|n| (n.clamp(0.0, 1.0) * 255.0).round() as u8);
+            let top = ui.cursor().min;
+            one(ui, format!("#{r:02x}{g:02x}{b:02x}{a:02x}   "));
+            let right = ui.max_rect().right() - 9.0;
+            let swatch = egui::Rect::from_min_size(egui::pos2(right - 12.0, top.y + 5.0), egui::vec2(12.0, 10.0));
+            ui.painter()
+                .rect_filled(swatch, 1.0, Color32::from_rgb(r, g, b));
+        }
+        FieldValue::List(items) => {
             widgets::values(ui, depth, name, &[items.len().to_string()]);
             for (i, item) in items.iter().enumerate() {
                 value_rows(ui, depth + 1, &i.to_string(), item);
             }
         }
-        Value::Map(fields) => {
+        FieldValue::Map(fields) => {
             widgets::values(ui, depth, name, &[]);
             for (key, value) in fields {
                 value_rows(ui, depth + 1, key, value);
             }
-        }
-    }
-}
-
-// ── Debug-text value parser ─────────────────────────────────────────────────
-//
-// `field.data`'s Rust type is unknown (see README), so this parses the
-// *text* of its compact `{:?}` output into a small tree — good enough to
-// recognize numbers, bools, strings, 2-4 element numeric vectors, lists,
-// and nested structs generically, whatever the real type is. Struct/enum
-// *names* (`Vector3 { .. }`, `Foo(1, 2)`, `Some(x)`, ...) are deliberately
-// dropped wherever they wrap a value we can already render meaningfully —
-// the field name already labels it, so keeping "Vector3" or "Some" around
-// would just be noise.
-
-enum Value {
-    Null,
-    Bool(bool),
-    Number(f64),
-    Str(String),
-    Vector(Vec<f64>),
-    List(Vec<Value>),
-    Map(Vec<(String, Value)>),
-    Raw(String),
-}
-
-fn parse_debug_value(s: &str) -> Value {
-    let mut p = Parser { chars: s.chars().peekable() };
-    p.parse_value()
-}
-
-struct Parser<'a> {
-    chars: Peekable<Chars<'a>>,
-}
-
-impl<'a> Parser<'a> {
-    fn skip_ws(&mut self) {
-        while matches!(self.chars.peek(), Some(c) if c.is_whitespace()) {
-            self.chars.next();
-        }
-    }
-
-    fn parse_value(&mut self) -> Value {
-        self.skip_ws();
-        match self.chars.peek().copied() {
-            Some('"') => refine_str(&self.parse_quoted_string()),
-            Some('[') => self.parse_bracketed(),
-            Some('{') => self.parse_braced(),
-            Some('(') => self.parse_paren(),
-            Some(c) if c.is_ascii_digit() || c == '-' || c == '+' => self.parse_number(),
-            Some(c) if c.is_alphabetic() || c == '_' => self.parse_ident_led(),
-            _ => Value::Raw(self.consume_raw()),
-        }
-    }
-
-    fn parse_ident(&mut self) -> String {
-        let mut out = String::new();
-        while matches!(self.chars.peek(), Some(c) if c.is_alphanumeric() || *c == '_') {
-            out.push(self.chars.next().unwrap());
-        }
-        out
-    }
-
-    /// An identifier was just read; its own text is discarded once we know
-    /// what follows it — see the module doc comment for why.
-    fn parse_ident_led(&mut self) -> Value {
-        let ident = self.parse_ident();
-        self.skip_ws();
-        match self.chars.peek().copied() {
-            Some('(') => self.parse_paren(),
-            Some('{') => self.parse_braced(),
-            Some('[') => self.parse_bracketed(),
-            _ => match ident.as_str() {
-                "true" => Value::Bool(true),
-                "false" => Value::Bool(false),
-                "None" => Value::Null,
-                _ => ident
-                    .parse::<f64>()
-                    .map(Value::Number)
-                    .unwrap_or(Value::Raw(ident)),
-            },
-        }
-    }
-
-    fn parse_number(&mut self) -> Value {
-        let mut out = String::new();
-        while matches!(self.chars.peek(), Some(c) if c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E')) {
-            out.push(self.chars.next().unwrap());
-        }
-        out.parse::<f64>()
-            .map(Value::Number)
-            .unwrap_or(Value::Raw(out))
-    }
-
-    fn parse_quoted_string(&mut self) -> String {
-        self.chars.next(); // opening quote
-        let mut out = String::new();
-        while let Some(c) = self.chars.next() {
-            match c {
-                '"' => break,
-                '\\' => match self.chars.next() {
-                    Some('n') => out.push('\n'),
-                    Some('r') => out.push('\r'),
-                    Some('t') => out.push('\t'),
-                    Some(other) => out.push(other), // covers \" and \\
-                    None => {}
-                },
-                other => out.push(other),
-            }
-        }
-        out
-    }
-
-    /// Consumes a comma-separated list of values up to (and including) `close`.
-    fn parse_items(&mut self, close: char) -> Vec<Value> {
-        let mut items = Vec::new();
-        loop {
-            self.skip_ws();
-            if self.chars.peek() == Some(&close) {
-                self.chars.next();
-                break;
-            }
-            if self.chars.peek().is_none() {
-                break;
-            }
-            items.push(self.parse_value());
-            self.skip_ws();
-            match self.chars.peek() {
-                Some(',') => {
-                    self.chars.next();
-                }
-                Some(c) if *c == close => {
-                    self.chars.next();
-                    break;
-                }
-                _ => break,
-            }
-        }
-        items
-    }
-
-    fn parse_paren(&mut self) -> Value {
-        self.chars.next(); // '('
-        finish_sequence(self.parse_items(')'))
-    }
-
-    fn parse_bracketed(&mut self) -> Value {
-        self.chars.next(); // '['
-        finish_sequence(self.parse_items(']'))
-    }
-
-    /// Parses `{ key: value, ... }` — either named-struct fields or a bare
-    /// map (e.g. a `HashMap`'s `Debug` output, which has no leading name).
-    fn parse_braced(&mut self) -> Value {
-        self.chars.next(); // '{'
-        let mut fields = Vec::new();
-        loop {
-            self.skip_ws();
-            if self.chars.peek() == Some(&'}') {
-                self.chars.next();
-                break;
-            }
-            if self.chars.peek().is_none() {
-                break;
-            }
-            let key = if self.chars.peek() == Some(&'"') { self.parse_quoted_string() } else { self.parse_ident() };
-            self.skip_ws();
-            if self.chars.peek() == Some(&':') {
-                self.chars.next();
-            }
-            let value = self.parse_value();
-            fields.push((key, value));
-            self.skip_ws();
-            match self.chars.peek() {
-                Some(',') => {
-                    self.chars.next();
-                }
-                Some('}') => {
-                    self.chars.next();
-                    break;
-                }
-                _ => break,
-            }
-        }
-        vector_from_fields(&fields)
-            .map(Value::Vector)
-            .unwrap_or(Value::Map(fields))
-    }
-
-    /// Fallback for anything that didn't match a recognized shape — just
-    /// grabs whatever's left up to the next natural boundary.
-    fn consume_raw(&mut self) -> String {
-        let mut out = String::new();
-        while let Some(c) = self.chars.peek() {
-            if matches!(c, ',' | ')' | '}' | ']') {
-                break;
-            }
-            out.push(*c);
-            self.chars.next();
-        }
-        out.trim().to_string()
-    }
-}
-
-/// A `Some(x)`/`Ok(x)`/tuple-struct-with-one-field wrapper is more useful
-/// shown as its inner value directly; a multi-item tuple/array that isn't
-/// a 2-4 element numeric vector just becomes a plain list.
-fn finish_sequence(items: Vec<Value>) -> Value {
-    if let Some(nums) = vector_from_items(&items) {
-        return Value::Vector(nums);
-    }
-    if items.len() == 1 {
-        return items.into_iter().next().unwrap();
-    }
-    Value::List(items)
-}
-
-fn vector_from_items(items: &[Value]) -> Option<Vec<f64>> {
-    if !(2..=4).contains(&items.len()) {
-        return None;
-    }
-    items
-        .iter()
-        .map(|v| if let Value::Number(n) = v { Some(*n) } else { None })
-        .collect()
-}
-
-fn vector_from_fields(fields: &[(String, Value)]) -> Option<Vec<f64>> {
-    let keys: Vec<String> = fields.iter().map(|(k, _)| k.to_lowercase()).collect();
-    let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-    let is_axis = matches!(key_refs.as_slice(), ["x", "y"] | ["x", "y", "z"] | ["x", "y", "z", "w"]);
-    let is_color = matches!(key_refs.as_slice(), ["r", "g", "b"] | ["r", "g", "b", "a"]);
-    if !is_axis && !is_color {
-        return None;
-    }
-    fields
-        .iter()
-        .map(|(_, v)| if let Value::Number(n) = v { Some(*n) } else { None })
-        .collect()
-}
-
-/// A `Value::Str` might itself be this engine's own encoded-value
-/// convention: JSON, or the `"(x,y,z)"` tuple format `prefab_types.rs`
-/// uses for on-disk prefab fields. Recognize those and turn them into the
-/// same structured `Value`s instead of leaving them as opaque text.
-fn refine_str(s: &str) -> Value {
-    if let Some(nums) = parse_tuple_string(s) {
-        return Value::Vector(nums);
-    }
-    if let Ok(json) = serde_json::from_str::<serde_json::Value>(s) {
-        if json.is_object() || json.is_array() {
-            return json_to_value(&json);
-        }
-    }
-    Value::Str(s.to_string())
-}
-
-fn parse_tuple_string(s: &str) -> Option<Vec<f64>> {
-    let inner = s.trim().strip_prefix('(')?.strip_suffix(')')?;
-    if inner.trim().is_empty() {
-        return None;
-    }
-    let nums: Vec<f64> = inner
-        .split(',')
-        .map(|p| p.trim().parse::<f64>())
-        .collect::<Result<_, _>>()
-        .ok()?;
-    if (2..=4).contains(&nums.len()) {
-        Some(nums)
-    } else {
-        None
-    }
-}
-
-fn json_to_value(json: &serde_json::Value) -> Value {
-    match json {
-        serde_json::Value::Null => Value::Null,
-        serde_json::Value::Bool(b) => Value::Bool(*b),
-        serde_json::Value::Number(n) => Value::Number(n.as_f64().unwrap_or(0.0)),
-        serde_json::Value::String(s) => refine_str(s),
-        serde_json::Value::Array(items) => {
-            let values: Vec<Value> = items.iter().map(json_to_value).collect();
-            vector_from_items(&values)
-                .map(Value::Vector)
-                .unwrap_or(Value::List(values))
-        }
-        serde_json::Value::Object(map) => {
-            let fields: Vec<(String, Value)> = map
-                .iter()
-                .map(|(k, v)| (k.clone(), json_to_value(v)))
-                .collect();
-            vector_from_fields(&fields)
-                .map(Value::Vector)
-                .unwrap_or(Value::Map(fields))
         }
     }
 }

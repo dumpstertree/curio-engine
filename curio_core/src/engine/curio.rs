@@ -5,7 +5,7 @@ use crate::{engine::metadata::identity::Identity, ButtonCode, ButtonPressed, Com
 use crate::{
     engine::{curio_common::CurioCommon, serialization::plugin_group_state::CurioState},
     input::axis_code::AxisCode,
-    Formation, FrameProfile, GpuProfile, Ledger, PassCounts, PluginCommon, Portal, ProfileSample, Severity, Vector3, Version,
+    EditTarget, EditableField, FieldEdit, Formation, FrameProfile, GpuProfile, Ledger, PassCounts, PluginCommon, Portal, ProfileSample, Severity, Vector3, Version,
 };
 use egui_wgpu::wgpu::{Texture, TextureView};
 use std::{collections::HashMap, time::Instant};
@@ -105,6 +105,36 @@ impl Curio {
             plugins: Vec::new(),
             gamemode: Formation::custom(Vec::new()),
         }
+    }
+}
+// impl - Editing a running game
+impl Curio {
+    /// The fields of an object from `serializable` that take new values.
+    pub fn editable_fields(&self, target: &EditTarget) -> Vec<EditableField> {
+        let ledger = self
+            .ledgers
+            .iter()
+            .find(|x| x.instance_name() == target.instance);
+        if let Some(fields) = ledger.and_then(|x| x.editable_fields(&target.object)) {
+            return fields;
+        }
+        self.plugins
+            .iter()
+            .flat_map(|x| x.editable_fields(&self.ledgers, target))
+            .collect()
+    }
+
+    /// Change a field of an object from `serializable`; false when there is no such object any more.
+    pub fn edit_field(&mut self, edit: &FieldEdit) -> bool {
+        let ledger = self
+            .ledgers
+            .iter_mut()
+            .find(|x| x.instance_name() == edit.target.instance);
+        if ledger.is_some_and(|x| x.edit_field(&edit.target.object, &edit.field, &edit.value)) {
+            return true;
+        }
+        let ledgers = &mut self.ledgers;
+        self.plugins.iter_mut().any(|x| x.edit_field(ledgers, edit))
     }
 }
 // impl -Private fns

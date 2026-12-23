@@ -20,6 +20,8 @@ pub struct PluginState {
 
 #[derive(Default, Clone, Serialize)]
 pub struct ObjectState {
+    // the same object keeps the same id, whatever is added or removed around it
+    pub id: String,
     // name of object
     pub object_name: String,
     // objects can be recusive but dont have to be

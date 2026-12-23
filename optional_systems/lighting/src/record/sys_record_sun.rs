@@ -25,7 +25,22 @@ impl SysRecordSun {
     }
 }
 impl RecordOverride for SysRecordSun {
-    fn set_state(&mut self, _: &str, _: &str) {}
+    fn set_state(&mut self, field: &str, value: &str) {
+        match field {
+            "cast_shadows" => self.cast_shadows = value.parse().unwrap_or(self.cast_shadows),
+            // no direction at all gives the shadow pass nothing to look along
+            "direction" => {
+                self.direction = value
+                    .parse()
+                    .ok()
+                    .filter(|x| *x != Vector3::zero())
+                    .unwrap_or(self.direction)
+            }
+            "color" => self.color = value.parse().unwrap_or(self.color),
+            "shadow_distance" => self.shadow_distance = value.parse().unwrap_or(self.shadow_distance),
+            _ => {}
+        }
+    }
     fn get_state(&self) -> Vec<FieldState> {
         vec![
             FieldState::new("cast_shadows", self.cast_shadows), //

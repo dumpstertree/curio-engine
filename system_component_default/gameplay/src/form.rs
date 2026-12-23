@@ -28,6 +28,17 @@ unsafe impl Sync for Form {}
 
 // Public Methods
 impl Form {
+    /// `ObjectState::id` of this Form.
+    fn edit_id(&self) -> String {
+        format!("form:{}", self.instance_id())
+    }
+    /// This Form or the one below it with this `ObjectState::id`.
+    pub(crate) fn find_by_edit_id(&self, id: &str) -> Option<Form> {
+        if self.edit_id() == id {
+            return Some(self.clone());
+        }
+        self.children().iter().find_map(|x| x.find_by_edit_id(id))
+    }
     /// Get the serialized state
     pub fn get_state(&self) -> ObjectState {
         let x = COMPONENT_REGISTRY.read().expect("msg");
@@ -41,6 +52,7 @@ impl Form {
         }
 
         ObjectState {
+            id: self.edit_id(),
             object_name: self.name(),
             children: self.children().iter().map(|x| x.get_state()).collect(),
             components: data,

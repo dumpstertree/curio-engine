@@ -74,7 +74,7 @@ impl eframe::App for CurioEditorApp {
         match tab {
             TopTab::Play => {
                 side_pane(ctx, state, Pane::Left, left_panel::show);
-                side_pane(ctx, state, Pane::Right, |ui, state| inspector::show(ui, state));
+                side_pane(ctx, state, Pane::Right, inspector::show);
                 dock_pane(ctx, state);
                 center_pane(ctx, state, center_panel::show);
             }

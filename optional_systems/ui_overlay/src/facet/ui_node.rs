@@ -70,6 +70,12 @@ pub struct UiNode {
 }
 
 impl FieldOverride for UiNode {
+    fn options(&self, field: &str) -> &'static [&'static str] {
+        match field {
+            "kind" => &["panel", "block", "image", "button", "text", "spine", "vector"],
+            _ => &[],
+        }
+    }
     fn apply(&mut self, field: &str, value: &str) {
         let value = value.trim();
         match field {

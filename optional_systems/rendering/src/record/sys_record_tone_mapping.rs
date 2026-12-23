@@ -9,6 +9,12 @@ pub struct SysRecordToneMapping {
     pub settings: ToneMappingSettings,
 }
 impl RecordOverride for SysRecordToneMapping {
+    fn options(&self, field: &str) -> &'static [&'static str] {
+        match field {
+            "operator" => &["None", "Reinhard", "Aces"],
+            _ => &[],
+        }
+    }
     fn set_state(&mut self, field: &str, value: &str) {
         let settings = &mut self.settings;
         match field {

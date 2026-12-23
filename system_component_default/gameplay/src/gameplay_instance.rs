@@ -1,4 +1,4 @@
-use curio_core::{ImpulseCommon, Ledger, Nerve, PluginState, ProfileSample};
+use curio_core::{EditableField, ImpulseCommon, Ledger, Nerve, PluginState, ProfileSample};
 use hecs::World;
 use std::{cell::RefCell, collections::HashMap, marker::PhantomData, rc::Rc, time::Instant, vec};
 
@@ -6,6 +6,8 @@ use crate::{
     built_in::{facet::transform::transform3d::Transform3D, impulse::ui_events::UIEvents},
     context_2d::Context2D,
     context_3d::Context3D,
+    form::Form,
+    static_data::global_components::COMPONENT_REGISTRY,
     static_data::{global_ecs::get_global_ecs_instances, global_event_recievers::get_global_event_receivers},
     traits::{facet_common::FacetCommon, habit::Habit, impulse::Impulse, ui_events::IUIEvent, ui_panel::UIPanel},
     traits_internal::world_context_common::ContextCommon,
@@ -36,14 +38,39 @@ where
     pub fn get_state(&self) -> PluginState {
         PluginState {
             tab_name: String::from("Context"),
-            objects: self
-                .context_32
-                .get::<Transform3D>()
-                .iter()
-                .filter(|x| x.form().parent().is_none())
-                .map(|x| x.form().get_state())
-                .collect(),
+            objects: self.roots().iter().map(|x| x.get_state()).collect(),
         }
+    }
+    fn roots(&self) -> Vec<Form> {
+        self.context_32
+            .get::<Transform3D>()
+            .iter()
+            .map(|x| x.form())
+            .filter(|x| x.parent().is_none())
+            .collect()
+    }
+    fn find(&self, object: &str) -> Option<Form> {
+        self.roots().iter().find_map(|x| x.find_by_edit_id(object))
+    }
+    /// The fields that take edits of the Form with this `ObjectState::id`.
+    pub fn editable_fields(&self, object: &str) -> Vec<EditableField> {
+        let Some(form) = self.find(object) else { return vec![] };
+        let registry = COMPONENT_REGISTRY.read().expect("Registry poisoned");
+        registry
+            .editable_fields
+            .values()
+            .flat_map(|fields| fields(&form))
+            .collect()
+    }
+    /// Set a field of a facet on the Form with this `ObjectState::id`; false when either is gone.
+    pub fn edit_field(&mut self, object: &str, component: &str, field: &str, value: &str) -> bool {
+        let Some(form) = self.find(object) else { return false };
+        // copied out, so the setter runs without the registry locked
+        let set_field = {
+            let registry = COMPONENT_REGISTRY.read().expect("Registry poisoned");
+            registry.set_field.get(component).copied()
+        };
+        set_field.is_some_and(|set_field| set_field(&form, field, value))
     }
     pub fn new() -> GameplayInstance<T, U> {
         // create the base world for our contexts
