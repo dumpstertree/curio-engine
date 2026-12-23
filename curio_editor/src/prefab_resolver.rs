@@ -49,9 +49,7 @@ pub fn load_raw(bytes: &[u8]) -> Result<PrefabGameObjectRaw, String> {
     serde_yaml::from_slice(bytes).map_err(|e| format!("Failed to parse .comp YAML: {e}"))
 }
 
-pub fn dump_raw(node: &PrefabGameObjectRaw) -> Result<String, String> {
-    serde_yaml::to_string(node).map_err(|e| e.to_string())
-}
+pub use crate::prefab_types::dump_raw;
 
 /// `id_or_path` is either a numeric manifest ID (new format) or a path
 /// relative to the project root (legacy format) — mirrors `loadRaw` in the

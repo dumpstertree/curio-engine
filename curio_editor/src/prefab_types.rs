@@ -170,11 +170,11 @@ pub fn quat_to_euler_deg(q: Quat) -> Vec3 {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Component type registry — populated from facet.manifest via
-// `prefab_facets.rs`. Reuses `fs_ops::EntryType` rather than duplicating
+// `prefab_facets.rs`. Reuses `EntryType` rather than duplicating
 // the same enum a second time here.
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub use crate::fs_ops::EntryType;
+pub use crate::entry_type::EntryType;
 
 #[derive(Debug, Clone)]
 pub struct FieldDescriptor {
@@ -345,4 +345,8 @@ pub fn set_component_field(comp: &PrefabComponentRaw, key: &str, value: &str) ->
         .collect();
     fields.push(join_field(key, value));
     PrefabComponentRaw { kind: comp.kind.clone(), fields }
+}
+
+pub fn dump_raw(node: &PrefabGameObjectRaw) -> Result<String, String> {
+    serde_yaml::to_string(node).map_err(|e| e.to_string())
 }

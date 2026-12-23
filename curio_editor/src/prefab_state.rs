@@ -10,6 +10,7 @@
 //! rename field, edits commit on blur/Enter/dropdown-select rather than
 //! per-keystroke, so there's no need to throttle saves at all.
 
+use crate::design::AssetLink;
 use crate::fs_ops;
 use crate::prefab_resolver::{self, ResolvedGameObject};
 use crate::prefab_types::{self, PrefabComponentRaw, PrefabGameObjectRaw};
@@ -20,6 +21,8 @@ pub struct PrefabState {
     pub raw: Option<PrefabGameObjectRaw>,
     pub resolved: Option<ResolvedGameObject>,
     pub load_error: Option<String>,
+    /// The design the file comes from. The next fetch writes it again, so it cannot be edited here.
+    pub link: Option<AssetLink>,
 
     pub selected_path: Option<Vec<usize>>,
     pub expanded_nodes: HashSet<String>,
@@ -43,6 +46,7 @@ impl PrefabState {
             raw: None,
             resolved: None,
             load_error: None,
+            link: None,
             selected_path: None,
             expanded_nodes: HashSet::new(),
             camera_reset_requested: false,
@@ -61,6 +65,7 @@ impl PrefabState {
         self.file_path = Some(path.to_string());
         self.selected_path = None;
         self.load_error = None;
+        self.link = fs_ops::read_meta(path).and_then(|meta| meta.link);
 
         match fs_ops::read_file_bytes(path) {
             Ok(bytes) => match prefab_resolver::load_raw(&bytes) {
@@ -111,6 +116,9 @@ impl PrefabState {
             _ => {}
         }
 
+        if self.link.is_some() {
+            return;
+        }
         let Some(raw) = &self.raw else { return };
         let mut new_raw = raw.clone();
 

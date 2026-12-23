@@ -2,10 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod asset_files;
 mod asset_state;
 mod build;
 mod crystal_ball;
+mod design;
 mod dock_tab;
+mod entry_type;
 mod field_value;
 mod figma;
 mod frame_stats;
@@ -18,6 +21,7 @@ mod input_state;
 mod leave;
 mod log_level;
 mod log_line;
+mod meta_file;
 mod new_project;
 mod pane;
 mod panels;
