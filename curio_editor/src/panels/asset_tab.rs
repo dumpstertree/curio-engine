@@ -4,7 +4,7 @@
 use crate::fs_ops;
 use crate::icons::Icon;
 use crate::pane::Pane;
-use crate::panels::{asset_tree, left_panel, placeholder, prefab_tab, widgets};
+use crate::panels::{asset_tree, left_panel, placeholder, prefab_tab, widgets, yaml_tab};
 use crate::preview::{PreviewScene, PREVIEW_REPORT};
 use crate::state::EditorState;
 use crate::theme;
@@ -35,7 +35,11 @@ pub fn show_tree(ui: &mut Ui, state: &mut EditorState) {
     });
     widgets::body(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        asset_tree::show(ui, &mut state.asset, &project_path);
+        let unsaved = state.yaml.unsaved();
+        asset_tree::show(ui, &mut state.asset, &project_path, &unsaved);
+        for (from, to) in state.asset.moved.drain(..) {
+            state.yaml.moved(&from, to.as_deref());
+        }
     });
 }
 
@@ -65,6 +69,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState) {
         ".glb" => glb_viewport(ui, state, &path),
         ".anim" => anim_viewport(ui, state, &path),
         ".comp" => prefab_tab::show_viewport(ui, state, &path),
+        _ if fs_ops::is_yaml(&name) => yaml_tab::show(ui, state, &path),
         _ => {
             file_header(ui, state, &name, false);
             placeholder::message(ui, &format!("No preview for {name}"), theme::TEXT_MUTED);
@@ -195,6 +200,9 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
         };
         asset_facts(ui, state, &path);
 
+        if fs_ops::is_yaml(file_name(&path)) {
+            widgets::note(ui, "Saved changes reach the game the next time it is built.", theme::TEXT_MUTED);
+        }
         let (title, rows) = match fs_ops::file_ext(file_name(&path)).as_str() {
             ".png" => {
                 let Some(preview) = state.png_preview.as_ref().filter(|p| p.path == path) else { return };

@@ -8,9 +8,11 @@ use crate::build::{BuildMessage, BuildProgress, CargoReader};
 use crate::dock_tab::DockTab;
 use crate::frame_stats::FrameStats;
 use crate::git::GitState;
+use crate::leave::Leave;
 use crate::log_level::LogLevel;
 use crate::log_line::LogLine;
 use crate::pane::Pane;
+use crate::panels::yaml_view::YamlView;
 use crate::png_viewer::PngPreview;
 use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
@@ -20,6 +22,7 @@ use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
 use crate::screenshot;
 use crate::start_state::StartState;
 use crate::theme;
+use crate::yaml::YamlFiles;
 
 use curio_core::{EditTarget, EditableField, FieldEdit, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
 
@@ -163,6 +166,11 @@ pub struct EditorState {
     pub game_texture_handle: Option<eframe::egui::TextureHandle>,
 
     pub asset: crate::asset_state::AssetState,
+    /// The YAML files the Asset tab has open.
+    pub yaml: YamlFiles,
+    pub yaml_view: YamlView,
+    /// Waits for an answer about unsaved changes.
+    pub leave: Option<Leave>,
     pub input: crate::input_state::InputState,
     pub start: StartState,
     pub git: GitState,
@@ -229,6 +237,9 @@ impl EditorState {
             runner_started: AtomicBool::new(false),
             game_texture_handle: None,
             asset: crate::asset_state::AssetState::new(),
+            yaml: YamlFiles::default(),
+            yaml_view: YamlView::default(),
+            leave: None,
             input,
             start: StartState::new(),
             git,
@@ -274,6 +285,19 @@ impl EditorState {
         }
     }
 
+    /// Does what would lose unsaved changes, or asks about them first.
+    pub fn leave(&mut self, ctx: &eframe::egui::Context, leave: Leave) {
+        if !self.yaml.unsaved().is_empty() {
+            self.leave = Some(leave);
+            return;
+        }
+        match leave {
+            Leave::Open(path) => self.open_path(&path),
+            Leave::Close => self.close_project(),
+            Leave::Quit => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close),
+        }
+    }
+
     pub fn close_project(&mut self) {
         self.replace_project(Project::default());
     }
@@ -307,13 +331,22 @@ impl EditorState {
         }
     }
 
-    /// Reads everything again after git changed the files. What was loaded before must not be saved over them.
+    /// Reads everything again after git changed the files. What was loaded before must not be saved over them,
+    /// except unsaved YAML, which notices by itself that its file changed.
     fn reload_project(&mut self) {
         let git = std::mem::take(&mut self.git);
+        let yaml = std::mem::take(&mut self.yaml);
+        let selected = self
+            .asset
+            .selected_path
+            .take()
+            .filter(|path| Path::new(path).exists());
         let (tab, dock) = (self.active_tab, self.dock);
         let folder = self.project_path.clone();
         self.open_path(Path::new(&folder));
         self.git = git;
+        self.yaml = yaml;
+        self.asset.selected_path = selected;
         self.active_tab = tab;
         self.dock = dock;
     }
@@ -419,6 +452,11 @@ impl EditorState {
     pub fn play(&mut self) {
         if self.git.is_changing_files() {
             return;
+        }
+        let unsaved = self.yaml.unsaved().len();
+        if unsaved > 0 {
+            let files = if unsaved == 1 { "1 file is".to_string() } else { format!("{unsaved} files are") };
+            self.notice = Some((format!("{files} not saved, so the game gets the last saved version"), theme::CREAM, Instant::now()));
         }
         self.compile_status = CompileStatus::Compiling;
         self.clear_logs();

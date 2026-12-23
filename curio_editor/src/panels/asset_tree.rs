@@ -22,7 +22,8 @@ use eframe::egui::{self, Ui};
 /// methods use `Response::contains_pointer()` instead, which — per its own
 /// doc comment — stays accurate for other widgets specifically so it can be
 /// used for drag-and-drop targets.
-pub fn show(ui: &mut Ui, asset: &mut AssetState, project_root: &str) {
+/// Files in `unsaved` are marked with a dot.
+pub fn show(ui: &mut Ui, asset: &mut AssetState, project_root: &str, unsaved: &[String]) {
     asset.ensure_roots(project_root);
     asset.poll_import(project_root);
     asset.poll_figma(project_root);
@@ -79,6 +80,7 @@ pub fn show(ui: &mut Ui, asset: &mut AssetState, project_root: &str) {
                 renaming_path: &renaming_path,
                 rename_draft: &asset.rename_draft,
                 confirming_delete_path: &confirming_delete_path,
+                unsaved,
             };
             for node in &asset.roots {
                 if filter.is_empty() {

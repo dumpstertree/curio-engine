@@ -17,4 +17,7 @@ pub mod start_screen;
 pub mod status_bar;
 pub mod top_bar;
 pub mod tree_row_state;
+pub mod unsaved_dialog;
 pub mod widgets;
+pub mod yaml_tab;
+pub mod yaml_view;
