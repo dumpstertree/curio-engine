@@ -131,6 +131,16 @@ mod tests {
     }
 
     #[test]
+    fn the_window_opens_with_its_details_closed() {
+        let dir = tempdir().unwrap();
+        let project = project(dir.path(), PROJ);
+        let mut state = ExportState::default();
+        state.details_open = true;
+        state.open(&project);
+        assert!(state.window_open && !state.details_open);
+    }
+
+    #[test]
     fn leave_out_is_typed_as_a_list() {
         let mut state = ExportState::default();
         state.leave_out = "raw/, assets/mesh/old ,,".to_string();

@@ -9,6 +9,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct ExportState {
     pub window_open: bool,
+    /// Whether the window shows all there is to say about the last export.
+    pub details_open: bool,
     pub settings: ExportSettings,
     /// The id of the platform picked in the window; empty for this computer's own.
     pub picked: String,
@@ -28,6 +30,7 @@ pub struct ExportState {
 impl ExportState {
     pub fn open(&mut self, project: &Project) {
         self.window_open = true;
+        self.details_open = false;
         if self.is_running() {
             return;
         }

@@ -81,6 +81,9 @@ fn contents(ui: &mut Ui, state: &mut EditorState) {
         Some(problem) => widgets::note(ui, problem, theme::CREAM),
         None => widgets::note(ui, &format!("{} that plays without the editor, in {}/{}/", platform.makes(), Job::FOLDER, platform.id()), theme::TEXT_MUTED),
     }
+    if let Some(error) = &state.export.error {
+        widgets::note(ui, error, theme::RED);
+    }
     ui.add_space(4.0);
     widgets::row(ui, |ui| {
         let button = egui::Button::new(RichText::new(format!("Export for {}", platform.name())).color(theme::ACCENT));
@@ -90,14 +93,38 @@ fn contents(ui: &mut Ui, state: &mut EditorState) {
         {
             state.start_export();
         }
+        if let Some(Ok(exported)) = &state.export.result {
+            if ui.button("Show in folder").clicked() {
+                show_in_folder(&exported.file);
+            }
+        }
     });
-    if let Some(error) = &state.export.error {
-        widgets::note(ui, error, theme::RED);
+    ui.add_space(4.0);
+    outcome(ui, state);
+}
+
+/// How the last export went in one row, which opens to show the rest.
+fn outcome(ui: &mut Ui, state: &mut EditorState) {
+    let export = &mut state.export;
+    let Some(result) = &export.result else { return };
+    let (text, color) = match result {
+        Ok(exported) => match exported.warnings.len() {
+            0 => ("Exported".to_string(), theme::GREEN),
+            1 => ("Exported, with 1 warning".to_string(), theme::GREEN),
+            n => (format!("Exported, with {n} warnings"), theme::GREEN),
+        },
+        Err(_) => ("Not exported".to_string(), theme::RED),
+    };
+    let (row, arrow) = widgets::tree_row(ui, "outcome", 0, false, Some(export.details_open), |ui| widgets::row_label(ui, &text, color));
+    if arrow || row.clicked() {
+        export.details_open = !export.details_open;
     }
-    match &state.export.result {
-        Some(Ok(exported)) => done(ui, exported),
-        Some(Err(e)) => widgets::note(ui, e, theme::RED),
-        None => {}
+    if !export.details_open {
+        return;
+    }
+    match result {
+        Ok(exported) => details(ui, exported),
+        Err(e) => widgets::note(ui, e, theme::RED),
     }
 }
 
@@ -154,31 +181,28 @@ fn progress(ui: &mut Ui, state: &EditorState) {
     widgets::row(ui, |ui| widgets::row_label(ui, &export.progress.detail, theme::TEXT_MUTED));
 }
 
-fn done(ui: &mut Ui, exported: &Exported) {
+fn details(ui: &mut Ui, exported: &Exported) {
     let name = exported
         .file
         .file_name()
         .unwrap_or_default()
         .to_string_lossy();
-    widgets::note(ui, &format!("{name}, {:.0} MB", exported.bytes as f64 / 1_000_000.0), theme::GREEN);
+    widgets::note(ui, &format!("{name}, {:.0} MB", exported.bytes as f64 / 1_000_000.0), theme::TEXT_PRIMARY);
     for note in &exported.notes {
         widgets::note(ui, note, theme::TEXT_MUTED);
     }
     for warning in &exported.warnings {
         widgets::note(ui, warning, theme::CREAM);
     }
-    widgets::row(ui, |ui| {
-        if ui.button("Show in folder").clicked() {
-            if let Some(folder) = exported.file.parent() {
-                let opener = match std::env::consts::OS {
-                    "windows" => "explorer",
-                    "macos" => "open",
-                    _ => "xdg-open",
-                };
-                // reaped on a thread, so it does not stay behind as a zombie
-                let folder = folder.to_path_buf();
-                std::thread::spawn(move || std::process::Command::new(opener).arg(folder).status().ok());
-            }
-        }
-    });
+}
+
+fn show_in_folder(file: &Path) {
+    let Some(folder) = file.parent().map(Path::to_path_buf) else { return };
+    let opener = match std::env::consts::OS {
+        "windows" => "explorer",
+        "macos" => "open",
+        _ => "xdg-open",
+    };
+    // reaped on a thread, so it does not stay behind as a zombie
+    std::thread::spawn(move || std::process::Command::new(opener).arg(folder).status().ok());
 }
