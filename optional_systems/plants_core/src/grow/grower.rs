@@ -336,25 +336,25 @@ impl<'a> Grower<'a> {
                     stop |= o.contains(next, r);
                 }
             }
-            if let Some((lo, hi)) = self.bounds {
-                if !inside(next, lo, hi, r) {
-                    for a in 0..3 {
-                        if next[a] < lo[a] + r || next[a] > hi[a] - r {
-                            dir[a] = 0.0;
-                        }
+            if let Some((lo, hi)) = self.bounds
+                && !inside(next, lo, hi, r)
+            {
+                for a in 0..3 {
+                    if next[a] < lo[a] + r || next[a] > hi[a] - r {
+                        dir[a] = 0.0;
                     }
-                    dir = norm_or(dir, mul(sub(pos, next), 1.0));
-                    next = add(pos, mul(dir, step));
-                    stop |= !inside(next, lo, hi, r);
                 }
+                dir = norm_or(dir, mul(sub(pos, next), 1.0));
+                next = add(pos, mul(dir, step));
+                stop |= !inside(next, lo, hi, r);
             }
-            if let (Some(clear), true) = (self.clear_below, depth > 0 && kind != LayerType::Root) {
-                if next[1] < clear {
-                    dir[1] = dir[1].max(0.3);
-                    dir = norm(dir);
-                    next = add(pos, mul(dir, step));
-                    stop |= next[1] < clear;
-                }
+            if let (Some(clear), true) = (self.clear_below, depth > 0 && kind != LayerType::Root)
+                && next[1] < clear
+            {
+                dir[1] = dir[1].max(0.3);
+                dir = norm(dir);
+                next = add(pos, mul(dir, step));
+                stop |= next[1] < clear;
             }
             if stop {
                 break;
@@ -456,10 +456,11 @@ impl<'a> Grower<'a> {
             if tip {
                 around = point.direction;
             }
-            if let Some(clear) = self.clear_below {
-                if point.position[1] < clear && layer.kind != LayerType::Root {
-                    continue;
-                }
+            if let Some(clear) = self.clear_below
+                && point.position[1] < clear
+                && layer.kind != LayerType::Root
+            {
+                continue;
             }
             if self.crown.is_on() && stem.depth == 0 && layer.kind == LayerType::Branch && point.position[1] < self.crown.base * self.crown.strength {
                 continue;

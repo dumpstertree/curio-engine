@@ -11,7 +11,6 @@ mod plugin_list;
 mod plugin_services;
 mod plugin_settings;
 mod plugin_state;
-mod plugin_views;
 mod trusted_projects;
 
 pub use build::build;
@@ -25,5 +24,4 @@ pub use plugin_list::PluginList;
 pub use plugin_services::PluginServices;
 pub use plugin_settings::PluginSettings;
 pub use plugin_state::PluginState;
-pub use plugin_views::PluginViews;
 pub use trusted_projects::TrustedProjects;

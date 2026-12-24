@@ -5,7 +5,7 @@ pub mod format {
 }
 pub mod grow {
     pub mod climb;
-    pub mod grow;
+    pub mod plant_growth;
 }
 pub mod build {
     pub mod builder;

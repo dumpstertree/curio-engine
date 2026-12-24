@@ -21,7 +21,7 @@ impl GrownMesh {
     /// The triangles each layer made, by layer.
     pub fn by_layer(&self) -> Vec<(u16, GrownMesh)> {
         let mut out: Vec<(u16, GrownMesh)> = vec![];
-        for tri in self.indices.chunks_exact(3) {
+        for tri in self.indices.as_chunks::<3>().0 {
             let layer = self.vertices[tri[0] as usize].layer;
             let at = match out.iter().position(|(x, _)| *x == layer) {
                 Some(i) => i,

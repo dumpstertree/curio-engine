@@ -41,7 +41,9 @@ impl MeshBuilder {
         }
         let shift = count as u32;
         let back: Vec<u32> = self.mesh.indices[first_index..]
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|t| [t[0] + shift, t[2] + shift, t[1] + shift])
             .collect();
         self.mesh.indices.extend(back);

@@ -102,14 +102,14 @@ fn walk(g: &mut Grower, li: usize, (mut s, mut a, mut b): (usize, f32, f32), dir
         let climbing = climb.0.at(climb.1, false, t);
         d = norm2(turn2([d[0] + up[0] * climbing * 0.35, d[1] + up[1] * climbing * 0.35], stray * 0.3));
         let free = |c: &Cover, d: [f32; 2]| !c.contains(&cell(s, a + d[0] * step, b + d[1] * step));
-        if !free(cover, d) && rng.chance(cover_share) {
-            if let Some(turned) = [35.0, -35.0, 70.0, -70.0]
+        if !free(cover, d)
+            && rng.chance(cover_share)
+            && let Some(turned) = [35.0, -35.0, 70.0, -70.0]
                 .iter()
                 .map(|x| turn2(d, *x))
                 .find(|x| free(cover, *x))
-            {
-                d = turned;
-            }
+        {
+            d = turned;
         }
         let (na, nb) = (a + d[0] * step, b + d[1] * step);
         let [su, sv] = surface.size();

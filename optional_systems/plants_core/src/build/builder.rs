@@ -32,6 +32,7 @@ pub struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(plant: &'a PlantFile, layers: &'a [&'a LayerFile], skeleton: &'a Skeleton, pictures: &'a [(String, Picture)], leaf_pairs: Vec<[Colour; 2]>, seed: u64, moss: f32, health: f32) -> Builder<'a> {
         let height = skeleton
             .stems
@@ -119,7 +120,7 @@ impl<'a> Builder<'a> {
         }
         let (bark, leaves) = (bark.finish(), leaves.finish());
         for mesh in [&bark, &leaves] {
-            for tri in mesh.indices.chunks_exact(3) {
+            for tri in mesh.indices.as_chunks::<3>().0 {
                 if let Some(x) = stats
                     .layer_triangles
                     .get_mut(mesh.vertices[tri[0] as usize].layer as usize)
@@ -286,7 +287,7 @@ impl<'a> Builder<'a> {
         for j in 0..sides {
             let (a, na) = ring(last, j);
             let (b, nb) = ring(last, j + 1);
-            let jag = |q: V3, k: usize| if rough > 0.0 && k % 2 == 0 { add(q, mul(p.direction, p.radius * rough * Rng::new(&[stem.key, k as u64]).unit())) } else { q };
+            let jag = |q: V3, k: usize| if rough > 0.0 && k.is_multiple_of(2) { add(q, mul(p.direction, p.radius * rough * Rng::new(&[stem.key, k as u64]).unit())) } else { q };
             let ia = out.vertex(jag(a, j), lerp(na, p.direction, 0.5), self.atlas.uv(cell, 0.0, 0.0), wind, li);
             let ib = out.vertex(jag(b, j + 1), lerp(nb, p.direction, 0.5), self.atlas.uv(cell, 1.0, 0.0), wind, li);
             out.triangle(ia, ib, centre, add(add(na, nb), p.direction));
@@ -575,7 +576,7 @@ impl<'a> Builder<'a> {
         let deep = if axis == 0 { 2 } else { 0 };
         let light = norm([0.3, 0.8, 0.5]);
         for mesh in [&level.bark, &level.leaves] {
-            for tri in mesh.indices.chunks_exact(3) {
+            for tri in mesh.indices.as_chunks::<3>().0 {
                 let v = [tri[0], tri[1], tri[2]].map(|i| mesh.vertices[i as usize]);
                 let screen = v.map(|x| [(x.position[axis] - left) / wide * columns as f32, (1.0 - (x.position[1] - bottom) / height) * rows as f32, x.position[deep]]);
                 let (x0, x1) = (
