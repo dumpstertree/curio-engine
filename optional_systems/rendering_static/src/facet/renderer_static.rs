@@ -1,5 +1,6 @@
 use crate::ModelAsset;
-use curio_core::{Assets, Color, FieldState};
+use curio_core::{Assets, Color, FieldState, Matrix4x4};
+use ext_rendering::DrawCall;
 use facet::facet;
 use gameplay::traits::field_override::FieldOverride;
 use std::sync::Arc;
@@ -46,6 +47,13 @@ impl RendererStatic {
     }
     pub fn builder() -> RendererStaticBuilder {
         RendererStaticBuilder { asset: None, tint: Color::white(), cast_shadows: true }
+    }
+    /// What it looks like with its transform at `matrix`: a draw call per mesh. The game and the editor both draw this.
+    pub fn draw_calls(&self, matrix: &Matrix4x4) -> impl Iterator<Item = DrawCall> {
+        self.asset
+            .iter()
+            .flat_map(|asset| asset.parts())
+            .map(|(mesh, material)| DrawCall::draw_mesh_single(mesh.clone(), material.clone(), *matrix, self.tint, self.cast_shadows))
     }
 }
 

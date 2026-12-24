@@ -14,7 +14,7 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 pub use crate::asset_files::{file_ext, resolve_conflict};
-pub use crate::asset_manifest::read_manifest;
+pub use crate::asset_manifest::{assets_root, read_manifest};
 pub use crate::entry_type::EntryType;
 pub use crate::manifest_entry::ManifestEntry;
 pub use crate::meta_file::{get_or_create_meta, MetaFile};
@@ -46,10 +46,6 @@ pub struct FacetComponent {
 pub struct FacetManifest {
     #[serde(default)]
     pub manifest: Vec<FacetComponent>,
-}
-
-pub fn assets_root(project_root: &str) -> String {
-    format!("{project_root}/assets")
 }
 
 fn is_meta(name: &str) -> bool {

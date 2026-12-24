@@ -1,7 +1,11 @@
 [package]
 name = "curio_editor_test_plugin"
 version = "0.1.0"
+description = "Edits .shout files"
 edition = "2024"
+
+[package.metadata.curio]
+title = "Shouting"
 
 [lib]
 crate-type = ["cdylib"]
