@@ -143,12 +143,8 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
 
     let entries = prefab_transforms::collect_render_entries(&project_root, &preview_raw);
     let tree = prefab_preview::with_asset_paths(&project_root, &preview_raw);
-    let objects = composition_objects(&tree);
-    let facets: Vec<String> = objects.iter().map(|x| x.facet.clone()).collect();
-    let drawn = state.plugins.draw(objects, None);
-    let old_preview = facets
-        .iter()
-        .any(|x| prefab_preview::DRAWN_BY_PREVIEW.contains(&x.as_str()) && !drawn.facets.contains(x));
+    let drawn = state.plugins.draw(composition_objects(&tree), None);
+    let old_preview = prefab_preview::needs_preview(&tree, &drawn.facets);
     let plugins_ready = !state.plugins.is_building();
     if state.prefab.camera_reset_requested {
         state.preview.reset_camera();
