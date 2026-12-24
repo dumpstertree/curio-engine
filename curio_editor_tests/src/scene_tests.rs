@@ -2,7 +2,7 @@
 mod tests {
     use crate::prefab_types::PrefabGameObjectRaw;
     use crate::scene::{composition_objects, DrawnScene};
-    use curio_editor_api::{DrawnMesh, MeshData, SceneObject, Vertex};
+    use curio_editor_api::{Drawing, DrawnMesh, MeshData, SceneObject, Vertex};
     use glam::{Mat4, Vec3};
     use std::sync::Arc;
 
@@ -24,6 +24,10 @@ mod tests {
             texture: None,
             lit: true,
         }
+    }
+
+    fn drawing(meshes: Vec<DrawnMesh>) -> Drawing {
+        Drawing { meshes, moving: false }
     }
 
     #[test]
@@ -54,12 +58,12 @@ mod tests {
         let mut scene = DrawnScene::default();
         assert_eq!(scene.pick(Vec3::ZERO, Vec3::Z), None);
         // nearer in its own space, but farther in the world
-        scene.add(&own, vec![triangle(0, Mat4::from_translation(Vec3::Z * 9.0) * Mat4::from_scale(Vec3::splat(100.0)))]);
-        scene.add(&other, vec![triangle(0, Mat4::from_translation(Vec3::Z * 3.0) * Mat4::from_scale(Vec3::splat(0.001)))]);
+        scene.add(&own, drawing(vec![triangle(0, Mat4::from_translation(Vec3::Z * 9.0) * Mat4::from_scale(Vec3::splat(100.0)))]));
+        scene.add(&other, drawing(vec![triangle(0, Mat4::from_translation(Vec3::Z * 3.0) * Mat4::from_scale(Vec3::splat(0.001)))]));
         assert_eq!(scene.pick(Vec3::ZERO, Vec3::Z), Some(vec![4]));
         assert_eq!(scene.pick(Vec3::X * -1.0, Vec3::Z), Some(vec![]));
         assert_eq!(scene.pick(Vec3::ZERO, -Vec3::Z), None);
-        assert_eq!(scene.triangles(), 2);
+        assert_eq!(scene.meshes.len(), 2);
     }
 
     #[test]
@@ -70,7 +74,7 @@ mod tests {
         let mut astray = triangle(0, Mat4::IDENTITY);
         astray.mesh = Arc::new(MeshData { indices: vec![0, 1, 9], ..(*astray.mesh).clone() });
         let mut scene = DrawnScene::default();
-        scene.add(&own, vec![empty, triangle(1, Mat4::IDENTITY), astray, triangle(0, Mat4::from_scale(Vec3::ZERO))]);
+        scene.add(&own, drawing(vec![empty, triangle(1, Mat4::IDENTITY), astray, triangle(0, Mat4::from_scale(Vec3::ZERO))]));
         assert_eq!(scene.meshes.len(), 2);
         assert_eq!(scene.pick(-Vec3::Z, Vec3::Z), None);
     }

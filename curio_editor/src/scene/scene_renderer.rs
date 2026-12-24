@@ -11,9 +11,11 @@ const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 const MAX_SIDE: u32 = 4096;
+// in frames: long enough for a looping clip to come round without uploading its meshes again
+const KEPT_FOR: u64 = 300;
 
 /// A mesh on the GPU, kept together with the data its key is the address of.
-type Uploaded = (Arc<MeshData>, wgpu::Buffer, wgpu::Buffer, bool);
+type Uploaded = (Arc<MeshData>, wgpu::Buffer, wgpu::Buffer, u64);
 
 /// Draws a `DrawnScene` into a texture egui can show, on the device egui itself draws with.
 pub struct SceneRenderer {
@@ -25,7 +27,8 @@ pub struct SceneRenderer {
     sampler: wgpu::Sampler,
     white: wgpu::BindGroup,
     meshes: HashMap<*const MeshData, Uploaded>,
-    textures: HashMap<*const (), (GpuTexture, wgpu::BindGroup, bool)>,
+    textures: HashMap<*const (), (GpuTexture, wgpu::BindGroup, u64)>,
+    frame: u64,
     target: Option<(u32, u32, [wgpu::TextureView; 3], TextureId)>,
 }
 
@@ -149,6 +152,7 @@ impl SceneRenderer {
             white,
             meshes: HashMap::new(),
             textures: HashMap::new(),
+            frame: 0,
             target: None,
             gpu,
         }
@@ -163,8 +167,10 @@ impl SceneRenderer {
                 self.bind(texture);
             }
         }
-        self.meshes.retain(|_, x| std::mem::take(&mut x.3));
-        self.textures.retain(|_, x| std::mem::take(&mut x.2));
+        let now = self.frame;
+        self.meshes.retain(|_, x| x.3 + KEPT_FOR > now);
+        self.textures.retain(|_, x| x.2 + KEPT_FOR > now);
+        self.frame += 1;
 
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         queue.write_buffer(&self.camera, 0, &bytes(view_proj.to_cols_array()));
@@ -279,9 +285,9 @@ impl SceneRenderer {
                 .map(|&i| if i < last { i } else { 0 })
                 .flat_map(u32::to_ne_bytes)
                 .collect();
-            (mesh.clone(), buffer(&bytes(vertices), wgpu::BufferUsages::VERTEX), buffer(&indices, wgpu::BufferUsages::INDEX), true)
+            (mesh.clone(), buffer(&bytes(vertices), wgpu::BufferUsages::VERTEX), buffer(&indices, wgpu::BufferUsages::INDEX), 0)
         });
-        uploaded.3 = true;
+        uploaded.3 = self.frame;
     }
 
     fn bind(&mut self, texture: &GpuTexture) {
@@ -289,9 +295,9 @@ impl SceneRenderer {
         let bound = self.textures.entry(texture.view()).or_insert_with(|| {
             // the engine stamp is checked, not wgpu itself: both have to come from the one lock file, as a game does
             let view = unsafe { &*(texture.view() as *const wgpu::TextureView) };
-            (texture.clone(), bind_texture(device, layout, sampler, view), true)
+            (texture.clone(), bind_texture(device, layout, sampler, view), 0)
         });
-        bound.2 = true;
+        bound.2 = self.frame;
     }
 }
 

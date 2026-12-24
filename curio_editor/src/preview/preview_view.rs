@@ -31,9 +31,9 @@ impl PreviewView {
     }
 
     /// Shows `scene` in the rest of `ui`. `frame_key` names what is being looked at (a file path, say): when it changes
-    /// the camera frames the new scene, front-on when `front` is set. Returns the viewport rect and its response.
-    pub fn show(&mut self, ui: &mut Ui, project_root: &str, scene: PreviewScene, frame_key: &str, front: bool) -> (egui::Rect, egui::Response) {
-        self.look_at(frame_key, front);
+    /// the camera frames the new scene. Returns the viewport rect and its response.
+    pub fn show(&mut self, ui: &mut Ui, project_root: &str, scene: PreviewScene, frame_key: &str) -> (egui::Rect, egui::Response) {
+        self.look_at(frame_key, false);
         let (rect, response) = ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.0, 1.0)), egui::Sense::click_and_drag());
         let pixels_per_point = ui.ctx().pixels_per_point();
         let width = (rect.width() * pixels_per_point).round().max(1.0) as u32;
@@ -95,9 +95,9 @@ impl PreviewView {
         }
     }
 
-    /// `show` for what plugins drew. The camera waits for `ready` when there is nothing to frame yet.
-    pub fn show_drawn(&mut self, ui: &mut Ui, scene: &DrawnScene, frame_key: &str, ready: bool) -> (egui::Rect, egui::Response) {
-        self.look_at(frame_key, false);
+    /// `show` for what plugins drew, seen front-on first when `front` is set. The camera waits for `ready` when there is nothing to frame yet.
+    pub fn show_drawn(&mut self, ui: &mut Ui, scene: &DrawnScene, frame_key: &str, front: bool, ready: bool) -> (egui::Rect, egui::Response) {
+        self.look_at(frame_key, front);
         if self.frame_pending {
             let bounds = scene.bounds();
             if let Some((min, max)) = bounds {
@@ -113,9 +113,16 @@ impl PreviewView {
             let texture = scenes.draw(scene, view_proj, size.x.round() as u32, size.y.round() as u32, theme::BG_SCENE);
             painter.image(texture, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         }
+        if !ready {
+            painter.text(rect.left_bottom() + egui::vec2(10.0, -10.0), egui::Align2::LEFT_BOTTOM, "Loading the editor's plugins", egui::FontId::proportional(12.0), theme::CREAM);
+        }
         if !scene.errors.is_empty() {
             let text = painter.layout(scene.errors.join("\n"), egui::FontId::proportional(12.0), theme::RED, (rect.width() - 20.0).max(20.0));
             painter.galley(rect.left_top() + egui::vec2(10.0, 10.0), text, theme::RED);
+        }
+        if scene.moving {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
         }
         (rect, response)
     }

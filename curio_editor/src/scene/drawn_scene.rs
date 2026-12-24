@@ -1,4 +1,4 @@
-use curio_editor_api::{DrawnMesh, SceneObject};
+use curio_editor_api::{Drawing, DrawnMesh, SceneObject};
 use glam::{Mat4, Vec3};
 
 /// What the plugins made of a composition.
@@ -8,24 +8,23 @@ pub struct DrawnScene {
     /// The facets some plugin draws, whether or not they are in the scene.
     pub facets: Vec<String>,
     pub errors: Vec<String>,
+    /// Something in it moves by itself.
+    pub moving: bool,
     // the objects' places in the composition, by `DrawnMesh::object`
     paths: Vec<Vec<usize>>,
 }
 
 impl DrawnScene {
     /// Takes in what a plugin made of `objects`.
-    pub fn add(&mut self, objects: &[SceneObject], meshes: Vec<DrawnMesh>) {
+    pub fn add(&mut self, objects: &[SceneObject], drawing: Drawing) {
+        self.moving |= drawing.moving;
         let first = self.paths.len();
         self.paths.extend(objects.iter().map(|x| x.path.clone()));
         let shown = |x: &DrawnMesh| x.object < objects.len() && !x.mesh.vertices.is_empty() && !x.mesh.indices.is_empty();
-        for mut mesh in meshes.into_iter().filter(shown) {
+        for mut mesh in drawing.meshes.into_iter().filter(shown) {
             mesh.object += first;
             self.meshes.push(mesh);
         }
-    }
-
-    pub fn triangles(&self) -> usize {
-        self.meshes.iter().map(|x| x.mesh.indices.len() / 3).sum()
     }
 
     /// The box around everything in it, in world space.

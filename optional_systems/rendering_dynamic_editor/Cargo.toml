@@ -1,0 +1,19 @@
+[package]
+name = "rendering_dynamic_editor"
+version = "0.1.0"
+# the editor's plugin list shows this and the title below
+description = "Shows .anim files, and RendererDynamic facets in compositions"
+edition = "2024"
+
+[package.metadata.curio]
+title = "Spine animations"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+curio_core = { workspace = true }
+curio_editor_api = { workspace = true }
+editor_meshes = { workspace = true }
+gameplay = { workspace = true }
+rendering_dynamic = { workspace = true }

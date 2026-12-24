@@ -1,0 +1,9 @@
+[package]
+name = "editor_meshes"
+version = "0.1.0"
+description = "Turns the engine's draw calls into meshes the Curio editor draws, for the systems' editor plugins"
+edition = "2024"
+
+[dependencies]
+curio_editor_api = { workspace = true }
+ext_rendering = { workspace = true }

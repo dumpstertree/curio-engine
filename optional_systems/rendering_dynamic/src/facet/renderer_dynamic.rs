@@ -1,4 +1,5 @@
-use curio_core::{Assets, Color, FieldState};
+use curio_core::{Assets, Color, FieldState, Matrix4x4};
+use ext_rendering::DrawCall;
 use facet::facet;
 use gameplay::traits::field_override::FieldOverride;
 use rendering_static::ModelAsset;
@@ -78,6 +79,16 @@ impl FieldOverride for RendererDynamic {
     }
 }
 impl RendererDynamic {
+    /// The current mesh with its transform at `matrix`. The game and the editor both draw this.
+    pub fn draw_calls(&self, matrix: &Matrix4x4) -> impl Iterator<Item = DrawCall> {
+        self.mesh.iter().flat_map(|model| {
+            model
+                .mesh
+                .iter()
+                .map(|mesh| DrawCall::draw_mesh_single(mesh.clone(), model.materials[0].clone(), *matrix, self.tint, self.cast_shadows))
+        })
+    }
+
     /// Updates the mesh to match the current animation state. This should only be called ONCE per frame.
     pub fn update_mesh(&mut self, time: f64) {
         // guard - no asset

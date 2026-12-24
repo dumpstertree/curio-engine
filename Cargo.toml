@@ -39,6 +39,8 @@ members = [
     "optional_systems/spine",
     "optional_systems/spine_tests",
     "optional_systems/rendering_dynamic",
+    "optional_systems/rendering_dynamic_editor",
+    "optional_systems/editor_meshes",
     "optional_systems/rendering_image",
     "optional_systems/rendering_text",
     "optional_systems/rendering",
@@ -82,6 +84,7 @@ ext_rendering = { path = "optional_systems/rendering" }
 rendering_static = { path = "optional_systems/rendering_static" }
 spine = { path = "optional_systems/spine" }
 rendering_dynamic = { path = "optional_systems/rendering_dynamic" }
+editor_meshes = { path = "optional_systems/editor_meshes" }
 rendering_image = { path = "optional_systems/rendering_image" }
 rendering_text = { path = "optional_systems/rendering_text" }
 lighting = { path = "optional_systems/lighting" }

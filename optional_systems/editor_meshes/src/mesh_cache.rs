@@ -1,22 +1,26 @@
-use curio_editor_api::{DrawnMesh, GpuTexture, MeshData, Vertex};
+use curio_editor_api::{Drawing, DrawnMesh, GpuTexture, MeshData, Vertex};
 use ext_rendering::{DrawCall, MaterialShader, Mesh};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+// long enough for a looping clip to come round, so its frames are not copied again each time
+const KEPT_FOR: u64 = 300;
+
 /// Turns the engine's draw calls into the editor's, copying each mesh once.
 #[derive(Default)]
 pub struct MeshCache {
-    // by address, which stays taken for as long as the mesh is kept here
-    meshes: HashMap<*const Mesh, (Arc<Mesh>, Arc<MeshData>, bool)>,
+    // by address, which stays taken for as long as the mesh is kept here; with the drawing it was last in
+    meshes: HashMap<*const Mesh, (Arc<Mesh>, Arc<MeshData>, u64)>,
+    drawings: u64,
 }
 
 impl MeshCache {
-    pub fn add(&mut self, object: usize, call: &DrawCall, out: &mut Vec<DrawnMesh>) {
+    pub fn add(&mut self, object: usize, call: &DrawCall, out: &mut Drawing) {
         let (_, mesh, used) = self
             .meshes
             .entry(Arc::as_ptr(&call.mesh))
-            .or_insert_with(|| (call.mesh.clone(), Arc::new(copy(&call.mesh)), true));
-        *used = true;
+            .or_insert_with(|| (call.mesh.clone(), Arc::new(copy(&call.mesh)), 0));
+        *used = self.drawings;
         let material = &call.materials;
         let color = material.color("tint").map_or(call.tint, |x| x * call.tint);
         let texture = material.texture("diffuse").map(|texture| {
@@ -24,7 +28,7 @@ impl MeshCache {
             unsafe { GpuTexture::new((&texture.view as *const _) as *const (), texture.clone()) }
         });
         for matrix in &call.matrix {
-            out.push(DrawnMesh {
+            out.meshes.push(DrawnMesh {
                 object,
                 mesh: mesh.clone(),
                 matrix: matrix.model,
@@ -35,9 +39,11 @@ impl MeshCache {
         }
     }
 
-    /// Drops the meshes that were not added since the last call.
-    pub fn forget_unused(&mut self) {
-        self.meshes.retain(|_, (_, _, used)| std::mem::take(used));
+    /// Ends a drawing, and drops the meshes that were in none for a while.
+    pub fn finish(&mut self) {
+        let now = self.drawings;
+        self.meshes.retain(|_, (_, _, used)| *used + KEPT_FOR > now);
+        self.drawings += 1;
     }
 }
 

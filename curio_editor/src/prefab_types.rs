@@ -185,9 +185,6 @@ pub struct FieldDescriptor {
 pub fn is_transform(kind: &str) -> bool {
     kind == "Transform3D"
 }
-pub fn is_renderer(kind: &str) -> bool {
-    kind == "RendererStatic" || kind == "RendererDynamic"
-}
 
 /// Fallback field list for Transform/Renderer components not (yet) listed
 /// in facet.manifest — mirrors `BUILTIN_COMPONENT_FIELDS`.
@@ -263,13 +260,6 @@ pub fn write_transform_fields(comp: &PrefabComponentRaw, t: TransformFields) -> 
     set_or_append("scale", scale_str);
 
     PrefabComponentRaw { kind: comp.kind.clone(), fields }
-}
-
-pub fn read_renderer_asset(comp: &PrefabComponentRaw) -> Option<String> {
-    comp.fields.iter().find_map(|f| {
-        let (key, val) = split_field(f);
-        (key == "asset").then_some(val)
-    })
 }
 
 pub fn write_renderer_asset(comp: &PrefabComponentRaw, asset_path: &str) -> PrefabComponentRaw {

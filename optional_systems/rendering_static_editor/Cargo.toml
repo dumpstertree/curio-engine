@@ -14,6 +14,6 @@ crate-type = ["cdylib"]
 [dependencies]
 curio_core = { workspace = true }
 curio_editor_api = { workspace = true }
-ext_rendering = { workspace = true }
+editor_meshes = { workspace = true }
 gameplay = { workspace = true }
 rendering_static = { workspace = true }

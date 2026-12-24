@@ -1,6 +1,6 @@
 use crate::plugins::{build, engine_plugins, load, LoadedPlugin, PluginEntry, PluginEvent, PluginList, PluginSettings, PluginState, TrustedProjects};
 use crate::scene::DrawnScene;
-use curio_editor_api::{AssetPreview, Guarded, SceneObject};
+use curio_editor_api::{AssetPreview, Description, Guarded, SceneObject};
 use egui_wgpu::RenderState;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -235,15 +235,23 @@ impl PluginHost {
     }
 
     /// What the plugins make of `objects`. Each facet is drawn by the first plugin that knows it. `shown` is the file
-    /// being looked at, which may be too new for the manifest.
-    pub fn draw(&mut self, objects: Vec<SceneObject>, shown: Option<&str>) -> DrawnScene {
+    /// being looked at, which may be too new for the manifest, and `time` in seconds is what moving things go by.
+    pub fn draw(&mut self, objects: Vec<SceneObject>, time: f64, shown: Option<&str>) -> DrawnScene {
         let project = self.project.clone();
         let mut scene = DrawnScene::default();
         let mut left = objects;
         for loaded in self.loaded_mut() {
-            left = loaded.draw(left, &project, shown, &mut scene);
+            left = loaded.draw(left, time, &project, shown, &mut scene);
         }
         scene
+    }
+
+    /// What the plugin that draws `object` says about it.
+    pub fn describe(&mut self, object: &SceneObject, shown: Option<&str>) -> Description {
+        let project = self.project.clone();
+        self.loaded_mut()
+            .find_map(|loaded| loaded.describe(object, &project, shown))
+            .unwrap_or_default()
     }
 
     /// Reads every asset from disk again.

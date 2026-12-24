@@ -1,5 +1,4 @@
 //! What the Curio editor knows about `rendering_static`, as an editor plugin.
-mod mesh_cache;
 mod static_renderer;
 
 use curio_core::{Services, engine_stamp};

@@ -1354,6 +1354,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor_meshes"
+version = "0.1.0"
+dependencies = [
+ "curio_editor_api",
+ "ext_rendering",
+]
+
+[[package]]
 name = "eframe"
 version = "0.31.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4343,6 +4351,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rendering_dynamic_editor"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "editor_meshes",
+ "gameplay",
+ "rendering_dynamic",
+]
+
+[[package]]
 name = "rendering_image"
 version = "0.1.0"
 dependencies = [
@@ -4382,7 +4401,7 @@ version = "0.1.0"
 dependencies = [
  "curio_core",
  "curio_editor_api",
- "ext_rendering",
+ "editor_meshes",
  "gameplay",
  "rendering_static",
 ]

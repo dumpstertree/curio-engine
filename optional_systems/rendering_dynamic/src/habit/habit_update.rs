@@ -1,5 +1,5 @@
 use curio_core::{Ledger, Nerve, NetworkModes};
-use ext_rendering::{DrawCall, SysRecordRendering};
+use ext_rendering::SysRecordRendering;
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
@@ -51,20 +51,8 @@ impl Habit for Instance {
                         continue;
                     }
 
-                    // guard - no mesh
-                    if renderer.asset.is_some() {
-                        let Some(_asset) = &renderer.asset else {
-                            continue;
-                        };
-
-                        // add draw call
-                        for m in &renderer.mesh {
-                            for mesh in &m.mesh {
-                                x.draw_calls
-                                    .push(DrawCall::draw_mesh_single(mesh.clone(), m.materials[0].clone(), *transform.get_world_matrix(world), renderer.tint, renderer.cast_shadows));
-                            }
-                        }
-                    }
+                    x.draw_calls
+                        .extend(renderer.draw_calls(transform.get_world_matrix(world)));
                 }
             });
         });

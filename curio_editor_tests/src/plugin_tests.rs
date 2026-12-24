@@ -188,14 +188,16 @@ mod tests {
         wait(&mut host);
         let root: PrefabGameObjectRaw = serde_yaml::from_str(
             "name: Root\nchildren:\n\
-             - {name: Near, components: [{type: Transform3D, fields: ['position: (0,0,2)']}, {type: Card, fields: ['size: 1']}]}\n\
+             - {name: Near, components: [{type: Transform3D, fields: ['position: (0,0,2)']}, {type: Card, fields: ['size: 1', 'spin: true']}]}\n\
              - {name: Bad, components: [{type: Transform3D, fields: []}, {type: Card, fields: ['size: big']}]}\n\
              - {name: Far, components: [{type: Transform3D, fields: ['position: (0,0,5)']}, {type: Card, fields: ['size: 4']}, {type: Other, fields: []}]}\n",
         )
         .unwrap();
         for _ in 0..2 {
-            let scene = host.draw(composition_objects(&root), None);
+            let scene = host.draw(composition_objects(&root), 0.5, None);
             assert_eq!(scene.meshes.len(), 2);
+            assert_eq!(scene.meshes[0].tint, [0.5; 4], "the time it was asked for");
+            assert!(scene.moving);
             assert_eq!(scene.facets, ["Card"]);
             assert_eq!(scene.errors.len(), 1, "{:?}", scene.errors);
             assert!(scene.errors[0].starts_with("Shout could not draw Bad: "), "{:?}", scene.errors);
@@ -204,8 +206,19 @@ mod tests {
         }
 
         let preview = host.preview(".Card").unwrap();
-        let scene = host.draw(vec![asset_object(&preview, "assets/a.card")], None);
+        let card = asset_object(&preview, "assets/a.card");
+        let description = host.describe(&card, None);
+        assert_eq!((description.title.as_str(), description.facts.as_slice()), ("Card", &[("size".to_string(), "2".to_string())][..]));
+        assert_eq!(description.choices, [("suit".to_string(), vec!["hearts".to_string(), "spades".to_string()])]);
+        let mut broken = card.clone();
+        broken.fields = vec![("size".into(), "big".into())];
+        assert_eq!(host.describe(&broken, None), Default::default());
+        broken.facet = "Other".into();
+        assert_eq!(host.describe(&broken, None), Default::default());
+
+        let scene = host.draw(vec![asset_object(&preview, "assets/a.card")], 0.0, None);
         assert_eq!(scene.bounds(), Some((Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 0.0))));
+        assert!(!scene.moving);
     }
 
     #[test]

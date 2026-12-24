@@ -1,7 +1,7 @@
 use crate::plugins::PluginServices;
 use crate::scene::DrawnScene;
 use curio_core::engine_stamp;
-use curio_editor_api::{DrawnMesh, EditorPlugin, GuardedRenderer, SceneObject};
+use curio_editor_api::{Description, Drawing, EditorPlugin, GuardedRenderer, SceneObject};
 use egui_wgpu::RenderState;
 use std::path::Path;
 
@@ -31,12 +31,8 @@ impl LoadedPlugin {
     }
 
     /// Adds what it makes of the `objects` it knows to `scene`, and returns the others.
-    pub fn draw(&mut self, objects: Vec<SceneObject>, project: &Path, shown: Option<&str>, scene: &mut DrawnScene) -> Vec<SceneObject> {
-        if let Some(services) = &mut self.services {
-            if services.list(project, shown) {
-                self.broken.clear();
-            }
-        }
+    pub fn draw(&mut self, objects: Vec<SceneObject>, time: f64, project: &Path, shown: Option<&str>, scene: &mut DrawnScene) -> Vec<SceneObject> {
+        self.list_assets(project, shown);
         let mut left = objects;
         for renderer in &mut self.plugin.facet_renderers {
             let facets = match renderer.facets() {
@@ -48,8 +44,8 @@ impl LoadedPlugin {
             };
             let (mine, others): (Vec<_>, Vec<_>) = left.into_iter().partition(|x| facets.contains(&x.facet));
             left = others;
-            let (drawn, meshes) = draw_unbroken(renderer.as_mut(), &mine, &mut self.broken);
-            scene.add(&drawn, meshes);
+            let (drawn, drawing) = draw_unbroken(renderer.as_mut(), &mine, time, &mut self.broken);
+            scene.add(&drawn, drawing);
             for object in &mine {
                 if let Some((_, error)) = self.broken.iter().find(|(x, _)| is_same(x, object)) {
                     scene
@@ -62,6 +58,28 @@ impl LoadedPlugin {
         left
     }
 
+    /// What it says about `object`, if it knows its facet.
+    pub fn describe(&mut self, object: &SceneObject, project: &Path, shown: Option<&str>) -> Option<Description> {
+        self.list_assets(project, shown);
+        let known = |x: &&mut Box<dyn GuardedRenderer>| x.facets().is_ok_and(|x| x.contains(&object.facet));
+        let renderer = self.plugin.facet_renderers.iter_mut().find(known)?;
+        if self.broken.iter().any(|(x, _)| is_same(x, object)) {
+            return Some(Description::default());
+        }
+        Some(renderer.describe(object).unwrap_or_else(|error| {
+            self.broken.push((object.clone(), error));
+            Description::default()
+        }))
+    }
+
+    fn list_assets(&mut self, project: &Path, shown: Option<&str>) {
+        if let Some(services) = &mut self.services {
+            if services.list(project, shown) {
+                self.broken.clear();
+            }
+        }
+    }
+
     pub fn forget_assets(&mut self) {
         self.broken.clear();
         if let Some(services) = &mut self.services {
@@ -71,7 +89,7 @@ impl LoadedPlugin {
 }
 
 /// One object that cannot be drawn must not hide the rest, so when drawing them together fails each is tried alone.
-fn draw_unbroken(renderer: &mut dyn GuardedRenderer, objects: &[SceneObject], broken: &mut Vec<(SceneObject, String)>) -> (Vec<SceneObject>, Vec<DrawnMesh>) {
+fn draw_unbroken(renderer: &mut dyn GuardedRenderer, objects: &[SceneObject], time: f64, broken: &mut Vec<(SceneObject, String)>) -> (Vec<SceneObject>, Drawing) {
     let unbroken = |broken: &[(SceneObject, String)]| -> Vec<SceneObject> {
         objects
             .iter()
@@ -80,24 +98,24 @@ fn draw_unbroken(renderer: &mut dyn GuardedRenderer, objects: &[SceneObject], br
             .collect()
     };
     let good = unbroken(broken);
-    let error = match renderer.draw(&good) {
-        Ok(meshes) => return (good, meshes),
+    let error = match renderer.draw(&good, time) {
+        Ok(drawing) => return (good, drawing),
         Err(error) => error,
     };
     let known = broken.len();
     for object in &good {
-        if let Err(error) = renderer.draw(std::slice::from_ref(object)) {
+        if let Err(error) = renderer.draw(std::slice::from_ref(object), time) {
             broken.push((object.clone(), error));
         }
     }
     if broken.len() > known {
         let good = unbroken(broken);
-        if let Ok(meshes) = renderer.draw(&good) {
-            return (good, meshes);
+        if let Ok(drawing) = renderer.draw(&good, time) {
+            return (good, drawing);
         }
     }
     broken.extend(good.into_iter().map(|x| (x, error.clone())));
-    (vec![], vec![])
+    (vec![], Drawing::default())
 }
 
 /// Moving an object does not mend it.
