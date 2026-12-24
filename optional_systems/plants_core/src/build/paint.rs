@@ -112,12 +112,12 @@ pub fn cluster(p: &mut Picture, (x0, y0, w, h): (u32, u32, u32, u32), outline: &
         }
     }
     let mut r = Rng::new(&[seed, 61]);
-    let size = (w.min(h) as f32 * (0.22 + 1.2 / (leaves as f32).sqrt().max(1.0))).clamp(3.0, w as f32 * 0.6);
+    let size = (w.min(h) as f32 * (0.1 + 0.9 / (leaves as f32).sqrt().max(1.0))).clamp(3.0, w as f32 * 0.6);
     for k in 0..leaves.max(1) {
         // later leaves lie on top and are lit
         let light = 0.65 + 0.45 * k as f32 / leaves.max(1) as f32;
         let angle = r.unit() * std::f32::consts::TAU;
-        let distance = r.unit().sqrt() * 0.36;
+        let distance = r.unit().sqrt() * 0.4;
         let (cx, cy) = (0.5 + angle.cos() * distance, 0.5 + angle.sin() * distance);
         let turn = r.unit() * std::f32::consts::TAU;
         let pair = pairs[r

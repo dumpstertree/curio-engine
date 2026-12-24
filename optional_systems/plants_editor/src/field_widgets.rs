@@ -28,6 +28,9 @@ fn slider_range(field: &Field, value: f32) -> (f32, f32) {
     let hi = match field.unit {
         "m" if field.max > 20.0 => 20.0f32.max(value),
         "×" if field.max > 10.0 => 4.0f32.max(value),
+        // a count or a budget: a slider over all of it could not pick a small number
+        "" if field.max == 500.0 => 40.0f32.max(value),
+        "triangles" => 20_000.0f32.max(value),
         _ if field.max > 1000.0 => 1000.0f32.max(value),
         _ => field.max,
     };

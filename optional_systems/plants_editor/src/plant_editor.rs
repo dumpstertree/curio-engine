@@ -5,7 +5,7 @@ use crate::scenery::{self, SCENERY};
 use crate::{GrownView, Selection, ViewMode};
 use curio_core::AssetCommon;
 use curio_editor_api::egui::{self, Color32, RichText, Ui, Vec2};
-use curio_editor_api::{Asset, AssetEditor, Drawing, ViewOptions};
+use curio_editor_api::{Asset, AssetEditor, Drawing, DrawnMesh, ViewOptions};
 use plants::{PictureAsset, PlantAsset};
 use plants_core::{Crown, FIELDS, Fix, GrowOptions, LayerFile, LayerType, Level, PlantFile, PlantState, STARTING_POINTS, Setting, Surroundings, test_corner};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -45,6 +45,7 @@ pub struct PlantEditor {
     pictures: Vec<(String, plants_core::Picture)>,
     // the file's text the pictures were read for
     pictures_for: u64,
+    scenery: (u64, Vec<DrawnMesh>),
 }
 
 impl Default for PlantEditor {
@@ -77,6 +78,7 @@ impl Default for PlantEditor {
             drawing_crown: false,
             pictures: vec![],
             pictures_for: 0,
+            scenery: (0, vec![]),
         }
     }
 }
@@ -218,6 +220,27 @@ impl PlantEditor {
         key.finish()
     }
 
+    // what stands round the plant, kept between frames so the editor does not upload it again each time
+    fn scenery(&mut self, plant: &PlantFile, crown_radius: f32) -> Vec<DrawnMesh> {
+        let outline = self.selection == Selection::Plant("Crown");
+        let mut key = DefaultHasher::new();
+        (crown_radius.to_bits(), self.figure, self.walls, outline, text_hash(&plant.write())).hash(&mut key);
+        let key = key.finish();
+        if self.scenery.0 != key {
+            let mut meshes = vec![scenery::ground((crown_radius + 1.5).clamp(2.0, 30.0))];
+            if self.figure {
+                meshes.push(scenery::figure(crown_radius + 1.0));
+            }
+            let crown = Crown::new(plant, plant.value("crown.height").value, plant.value("crown.width").value, plant.value("crown.base").value);
+            if outline && crown.is_on() {
+                meshes.push(scenery::crown(&crown, plant.value("scale").value));
+            }
+            meshes.extend(scenery::corner(&self.options(plant, 1).surroundings.surfaces));
+            self.scenery = (key, meshes);
+        }
+        self.scenery.1.clone()
+    }
+
     fn toolbar(&mut self, ui: &mut Ui, plant: &mut PlantFile, levels: usize) -> bool {
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
@@ -337,7 +360,6 @@ impl PlantEditor {
                         .on_hover_text("Drag the outline's points over the view");
                 }
             }
-            let _ = &mut changed;
         });
         changed
     }
@@ -530,13 +552,30 @@ impl AssetEditor for PlantEditor {
         }
         let mut changed = self.toolbar(ui, &mut plant, view.levels());
         ui.separator();
-        let strip_height = 150.0;
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(230.0);
+        // the strip and readouts take their place first, so the view gets what is left and never pushes them out
+        egui::TopBottomPanel::bottom("plant_bottom")
+            .resizable(true)
+            .default_height(190.0)
+            .height_range(120.0..=400.0)
+            .show_inside(ui, |ui| {
+                egui::ScrollArea::both()
+                    .id_salt("plant_bottom")
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.horizontal_top(|ui| {
+                            changed |= self.strip(ui, asset, &mut plant, text, dragging);
+                            ui.separator();
+                            ui.vertical(|ui| self.readouts(ui, &plant, &view, &fixes));
+                        });
+                    });
+            });
+        egui::SidePanel::left("plant_layers")
+            .resizable(true)
+            .default_width(230.0)
+            .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("plant_layers")
-                    .max_height((ui.available_height() - strip_height).max(120.0))
+                    .auto_shrink(false)
                     .show(ui, |ui| {
                         let state = PanelState {
                             selection: &mut self.selection,
@@ -547,74 +586,65 @@ impl AssetEditor for PlantEditor {
                         changed |= layers_panel::show(ui, &mut plant, state);
                     });
             });
-            ui.separator();
-            ui.vertical(|ui| {
-                let size = Vec2::new(ui.available_width(), (ui.available_height() - strip_height).max(160.0));
-                let Some(viewer) = asset.view.as_deref_mut() else {
-                    ui.label("The 3D view needs the GPU, which the editor could not open");
-                    return;
-                };
-                let grown = &view.grown;
-                let chosen = match &self.selection {
-                    Selection::Layer(path) => plant
-                        .layer_at(path)
-                        .and_then(|x| grown.layers.iter().position(|id| *id == x.id))
-                        .map(|x| x as u16),
-                    _ => None,
-                };
-                let alone: Option<Vec<u16>> = self
-                    .alone
-                    .as_ref()
-                    .and_then(|path| plant.layer_at(path))
-                    .map(|layer| {
-                        layer
-                            .walk()
-                            .iter()
-                            .filter_map(|(x, _)| grown.layers.iter().position(|id| *id == x.id))
-                            .map(|x| x as u16)
-                            .collect()
-                    });
-                let level = match self.distance {
-                    Some(d) => grown.levels.iter().rposition(|x| d >= x.from).unwrap_or(0),
-                    None => self.level,
-                };
-                let level = if reduced { 0 } else { level.min(view.levels().saturating_sub(1)) };
-                let mut meshes = view.drawing(level, self.mode, chosen, alone.as_deref());
-                meshes.push(scenery::ground((grown.crown_radius + 1.5).clamp(2.0, 30.0)));
-                if self.figure {
-                    meshes.push(scenery::figure(grown.crown_radius + 1.0));
-                }
-                let crown = Crown::new(&plant, plant.value("crown.height").value, plant.value("crown.width").value, plant.value("crown.base").value);
-                if self.selection == Selection::Plant("Crown") && crown.is_on() {
-                    meshes.push(scenery::crown(&crown, plant.value("scale").value));
-                }
-                meshes.extend(scenery::corner(&self.options(&plant, 1).surroundings.surfaces));
-                let mut options = ViewOptions::new(&asset.path.to_string_lossy());
-                options.frame = std::mem::take(&mut self.frame_next);
-                options.turntable = self.turntable;
-                options.lines = self.game_look.then_some(self.lines);
-                options.distance = self.distance;
-                options.light = Some((self.sun, self.light_colour));
-                options.wireframe = self.mode == ViewMode::Wireframe;
-                let response = viewer.show(ui, size, &Drawing { meshes, moving: false }, &options);
-                if let Some(object) = response.picked.filter(|x| *x < SCENERY) {
-                    if let Some(path) = grown
-                        .layers
-                        .get(object)
-                        .and_then(|id| path_of(&plant.layers, id))
-                    {
-                        self.selection = Selection::Layer(path);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show_inside(ui, |ui| {
+                ui.vertical(|ui| {
+                    let size = ui.available_size().max(Vec2::splat(80.0));
+                    let Some(viewer) = asset.view.as_deref_mut() else {
+                        ui.label("The 3D view needs the GPU, which the editor could not open");
+                        return;
+                    };
+                    let grown = &view.grown;
+                    let chosen = match &self.selection {
+                        Selection::Layer(path) => plant
+                            .layer_at(path)
+                            .and_then(|x| grown.layers.iter().position(|id| *id == x.id))
+                            .map(|x| x as u16),
+                        _ => None,
+                    };
+                    let alone: Option<Vec<u16>> = self
+                        .alone
+                        .as_ref()
+                        .and_then(|path| plant.layer_at(path))
+                        .map(|layer| {
+                            layer
+                                .walk()
+                                .iter()
+                                .filter_map(|(x, _)| grown.layers.iter().position(|id| *id == x.id))
+                                .map(|x| x as u16)
+                                .collect()
+                        });
+                    let level = match self.distance {
+                        Some(d) => grown.levels.iter().rposition(|x| d >= x.from).unwrap_or(0),
+                        None => self.level,
+                    };
+                    let level = if reduced { 0 } else { level.min(view.levels().saturating_sub(1)) };
+                    let mut meshes = view.drawing(level, self.mode, chosen, alone.as_deref());
+                    meshes.extend(self.scenery(&plant, grown.crown_radius));
+                    let mut options = ViewOptions::new(&asset.path.to_string_lossy());
+                    options.frame = std::mem::take(&mut self.frame_next);
+                    options.turntable = self.turntable;
+                    options.lines = self.game_look.then_some(self.lines);
+                    options.distance = self.distance;
+                    options.light = Some((self.sun, self.light_colour));
+                    options.wireframe = self.mode == ViewMode::Wireframe;
+                    let response = viewer.show(ui, size, &Drawing { meshes, moving: false }, &options);
+                    if let Some(object) = response.picked.filter(|x| *x < SCENERY) {
+                        if let Some(path) = grown
+                            .layers
+                            .get(object)
+                            .and_then(|id| path_of(&plant.layers, id))
+                        {
+                            self.selection = Selection::Layer(path);
+                        }
                     }
-                }
-                if self.drawing_crown && self.selection == Selection::Plant("Crown") && plant.text("crown.outline") == "drawn" {
-                    let scale = plant.value("scale").value;
-                    changed |= self.draw_crown(ui, &mut plant, &*response.to_screen, scale);
-                }
+                    if self.drawing_crown && self.selection == Selection::Plant("Crown") && plant.text("crown.outline") == "drawn" {
+                        let scale = plant.value("scale").value;
+                        changed |= self.draw_crown(ui, &mut plant, &*response.to_screen, scale);
+                    }
+                });
             });
-        });
-        ui.separator();
-        changed |= self.strip(ui, asset, &mut plant, text, dragging);
-        self.readouts(ui, &plant, &view, &fixes);
         if changed {
             self.save(asset, &plant, now);
         }

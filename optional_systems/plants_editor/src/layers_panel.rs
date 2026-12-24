@@ -96,7 +96,10 @@ fn row(ui: &mut Ui, layer: &LayerFile, path: Vec<usize>, state: &PanelState, act
         if let Some((at, name)) = state.renaming.as_ref().filter(|(at, _)| *at == path) {
             let mut name = name.clone();
             let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(110.0));
-            edit.request_focus();
+            // asked for once: asking every frame would never let it go, and so never rename
+            if !edit.has_focus() && !edit.lost_focus() {
+                edit.request_focus();
+            }
             if edit.lost_focus() {
                 actions.push(LayerAction::Rename(at.clone(), name));
             } else if edit.changed() {

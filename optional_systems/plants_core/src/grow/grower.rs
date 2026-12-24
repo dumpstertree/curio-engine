@@ -117,6 +117,13 @@ impl<'a> Grower<'a> {
                 _ => {}
             }
         }
+        if let Some(clear) = self.clear_below {
+            // clusters and blooms are kept by their middle, leaves by their base
+            self.skeleton.sprites.retain(|s| match s.form {
+                SpriteForm::Leaf { .. } => s.origin[1] >= clear && s.origin[1] + s.along[1] * s.length >= clear,
+                _ => s.origin[1] - s.length * 0.5 >= clear,
+            });
+        }
         self.shade_sprites();
         (self.skeleton, self.fixes, self.scale, self.crown)
     }
@@ -181,7 +188,8 @@ impl<'a> Grower<'a> {
             .clamp(1.0, 12.0) as usize;
         let spread = layer.value("spread").varied(rng.signed(), false);
         let length = layer.value("length").varied(rng.signed(), false) * self.age_length() * self.growth(0);
-        let width = layer.value("width").varied(rng.signed(), false) * self.age_width();
+        // `width` is the thickness across, stems are kept by radius
+        let width = layer.value("width").varied(rng.signed(), false) * 0.5 * self.age_width();
         let forks = layer.number("fork_levels") as usize;
         for s in 0..stems {
             let key = Rng::new(&[self.seed, hash(&layer.id), reseed, s as u64, 1]).next();
@@ -485,7 +493,7 @@ impl<'a> Grower<'a> {
                     length *= stem.length;
                 }
                 length *= self.growth(depth) * self.age_length();
-                let width = (layer.value("width").at(r.signed(), false, t) * self.age_width()).min(point.radius * 0.9);
+                let width = (layer.value("width").at(r.signed(), false, t) * 0.5 * self.age_width()).min(point.radius * 0.9);
                 let mut dir = tilt(angle);
                 if layer.kind == LayerType::Root {
                     dir = norm_or(add(flatten(dir, UP), mul(DOWN, 0.15)), around);
@@ -516,6 +524,10 @@ impl<'a> Grower<'a> {
     #[allow(clippy::too_many_arguments)]
     fn attach_sprite(&mut self, li: usize, depth: usize, point: StemPoint, around: V3, t: f32, key: u64, r: &mut Rng, tilt: impl Fn(f32) -> V3) {
         if self.skeleton.sprites.len() >= MAX_SPRITES {
+            if !self.fixes.iter().any(|x| x.what.contains("leaves")) {
+                self.fixes
+                    .push(Fix::new("layers", format!("the plant reached {MAX_SPRITES} leaves; the rest were left out")));
+            }
             return;
         }
         let layer = self.layers[li];

@@ -168,6 +168,11 @@ mod tests {
         assert!(far < full, "{far} is not fewer than {full}");
         render_and_read(&mut graphics, &mut ledgers, device, queue).unwrap();
 
+        // and it stays that plant when it moves
+        let mut moving = Plant::new(oak.clone());
+        let first = moving.model(&at(0.0, 9.0)).unwrap();
+        assert!(Arc::ptr_eq(&first, &moving.model(&at(3.0, 9.0)).unwrap()));
+
         // seed 0 picks a plant from its place; a seed of its own does not change as it moves
         let seed_here = Plant::new(oak.clone()).seed_at(&at(0.0, 9.0));
         assert_ne!(seed_here, Plant::new(oak.clone()).seed_at(&at(5.0, 9.0)));

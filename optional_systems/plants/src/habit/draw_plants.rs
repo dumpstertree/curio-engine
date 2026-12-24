@@ -30,6 +30,11 @@ impl Habit for Instance {
                     continue;
                 }
                 let m = transform.ws_matrix;
+                // not placed yet: growing it here would be for nothing
+                let p = transform.position;
+                if m.model[3][..3] == [0.0; 3] && (p.x, p.y, p.z) != (0.0, 0.0, 0.0) {
+                    continue;
+                }
                 let distance = ((m.model[3][0] - eye.x).powi(2) + (m.model[3][1] - eye.y).powi(2) + (m.model[3][2] - eye.z).powi(2)).sqrt();
                 calls.extend(plant.draw_calls(&m, distance));
             }

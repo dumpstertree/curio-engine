@@ -92,7 +92,7 @@ impl<'a> Builder<'a> {
         };
         let skeleton = self.skeleton;
         for stem in &skeleton.stems {
-            if stem.depth > 0 && stem.base_radius() * scale < level.skip_under {
+            if stem.depth > 0 && stem.base_radius() * 2.0 * scale < level.skip_under {
                 continue;
             }
             self.tube(&mut bark, stem, level.sides);
@@ -276,7 +276,7 @@ impl<'a> Builder<'a> {
         let last = pts.len() - 1;
         let p = pts[last];
         let colours = self.bark_colours(p.position[1], p.radius).map(quantise);
-        let key = hash(&format!("bark {} {} {} {style} {contrast}", colours[0].hex(), colours[1].hex(), (self.moss * 3.0).round() / 3.0));
+        let key = hash(&format!("tip {} {}", colours[0].hex(), colours[1].hex()));
         let cell = self
             .atlas
             .cell(key, BARK, colours[0].rgb, 32, 32, |pic, x, y, w, h| paint::flat(pic, (x, y, w, h), colours));

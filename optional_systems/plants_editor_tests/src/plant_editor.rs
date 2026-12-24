@@ -12,11 +12,13 @@ mod tests {
     struct View {
         drawn: Vec<(Drawing, ViewOptions)>,
         click: Option<usize>,
+        lowest: f32,
     }
 
     impl AssetView for View {
         fn show(&mut self, ui: &mut Ui, size: Vec2, drawing: &Drawing, options: &ViewOptions) -> ViewResponse {
             let (_, response) = ui.allocate_exact_size(size, egui::Sense::click());
+            self.lowest = self.lowest.max(response.rect.bottom());
             self.drawn.push((drawing.clone(), options.clone()));
             let picked = if options.still { None } else { self.click.take() };
             ViewResponse { response, picked, to_screen: Box::new(|_| None) }
@@ -75,6 +77,7 @@ mod tests {
         let before = plant_triangles(&view);
         assert!(before > 500);
         assert!(view.drawn.iter().filter(|(_, o)| o.still).count() >= 6, "the seeds strip shows six plants");
+        assert!(view.lowest <= 900.0, "the seeds strip is below the window: {}", view.lowest);
         // as a slider would leave it mid-drag: only the text in memory changes
         text = text.replacen("count: 6", "count: 2", 1);
         frame(&mut editor, &mut text, &mut view);
@@ -152,5 +155,50 @@ mod tests {
         act(&mut editor, &mut text, LayerAction::Move(vec![0], Some(vec![0, 0])));
         act(&mut editor, &mut text, LayerAction::Add(Some(vec![0, 0, 0]), LayerType::Branch));
         assert_eq!(text, before);
+    }
+
+    #[test]
+    fn a_layer_is_renamed_by_typing_and_enter() {
+        if !gpu() {
+            return;
+        }
+        let ctx = egui::Context::default();
+        let mut editor = PlantEditor::default();
+        let mut text = STARTING_POINTS[0].1.to_string();
+        let mut view = View::default();
+        let mut run = |editor: &mut PlantEditor, text: &mut String, events: Vec<egui::Event>| {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0)));
+            let _ = ctx.run(egui::RawInput { screen_rect, events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut asset = Asset {
+                        path: Path::new("assets/oak.plant"),
+                        project: Path::new("."),
+                        text,
+                        view: Some(&mut view),
+                    };
+                    editor.show(ui, &mut asset);
+                });
+            });
+        };
+        run(&mut editor, &mut text, vec![]);
+        let mut asset = Asset {
+            path: Path::new("assets/oak.plant"),
+            project: Path::new("."),
+            text: &mut text,
+            view: None,
+        };
+        editor.act(&mut asset, LayerAction::StartRename(vec![0]));
+        run(&mut editor, &mut text, vec![]);
+        run(&mut editor, &mut text, vec![egui::Event::Text(" old".to_string())]);
+        let key = |pressed| egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        run(&mut editor, &mut text, vec![key(true)]);
+        run(&mut editor, &mut text, vec![key(false)]);
+        assert!(PlantFile::read(&text).0.layers[0].name.contains("old"), "the name was not kept");
     }
 }

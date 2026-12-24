@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[facet]
 pub struct Plant {
     pub plant: Option<Arc<PlantAsset>>,
-    /// Which plant; 0 picks one from its place in the world.
+    /// Which plant; 0 picks one from where it first stands in the world, and keeps it when it moves.
     pub seed: u64,
     /// Seeds count through the ones the designer approved.
     pub approved_only: bool,
@@ -28,6 +28,7 @@ pub struct Plant {
     pub cast_shadows: bool,
     model: Option<Arc<PlantModel>>,
     grown_for: u64,
+    seed_from_place: Option<u64>,
 }
 
 impl Plant {
@@ -45,6 +46,7 @@ impl Plant {
             cast_shadows: true,
             model: None,
             grown_for: 0,
+            seed_from_place: None,
             owner: None,
         }
     }
@@ -58,16 +60,20 @@ impl Plant {
         let seed = if self.seed != 0 {
             self.seed
         } else {
-            let mut hasher = DefaultHasher::new();
-            for i in 0..3 {
-                ((world.model[3][i] * 100.0).round() as i64).hash(&mut hasher);
-            }
-            hasher.finish() | 1
+            self.seed_from_place
+                .unwrap_or_else(|| Self::place_seed(world))
         };
         match (&self.plant, self.approved_only) {
             (Some(plant), true) => plant.approved_seed(seed),
             _ => seed,
         }
+    }
+
+    // FNV-1a over the place in centimetres, so every machine and build picks the same plant
+    fn place_seed(world: &Matrix4x4) -> u64 {
+        let place = [0, 1, 2].map(|i| (world.model[3][i] * 100.0).round() as i64);
+        let bytes = place.iter().flat_map(|x| x.to_le_bytes());
+        bytes.fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)) | 1
     }
 
     /// What it asks `plants_core` to grow at `world`.
@@ -88,6 +94,10 @@ impl Plant {
     /// The grown plant at `world`, grown again when the design or a field it grows by changed.
     pub fn model(&mut self, world: &Matrix4x4) -> Option<Arc<PlantModel>> {
         let plant = self.plant.clone()?;
+        // a new form is at the origin until the first transform walk, so that place is not kept
+        if self.seed_from_place.is_none() && world.model[3][..3] != [0.0; 3] {
+            self.seed_from_place = Some(Self::place_seed(world));
+        }
         let options = self.options(world);
         let mut hasher = DefaultHasher::new();
         (plant.instance_id, options.seed, &options.state).hash(&mut hasher);

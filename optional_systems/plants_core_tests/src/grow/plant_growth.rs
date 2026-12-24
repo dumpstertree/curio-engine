@@ -173,42 +173,90 @@ mod tests {
     }
 
     #[test]
+    fn width_is_the_thickness_across() {
+        let plant = PlantFile::read("scale: 1\nlayers: [{id: t, type: trunk, width: 0.4, sides: 16, length: 3}]").0;
+        let grown = grow(&plant, &GrowOptions::seed(1));
+        let foot: Vec<f32> = positions(&grown, "t")
+            .iter()
+            .filter(|p| p[1] < 0.05)
+            .map(|p| p[0])
+            .collect();
+        let across = foot.iter().cloned().fold(f32::MIN, f32::max) - foot.iter().cloned().fold(f32::MAX, f32::min);
+        assert!((across - 0.4).abs() < 0.02, "{across}");
+        assert!((grown.trunk_radius - 0.2).abs() < 0.01);
+    }
+
+    #[test]
     fn stems_bend_round_obstacles() {
-        let plant = starter("Birch");
-        let ball = Obstacle { centre: [0.0, 3.0, 0.0], half: [0.6; 3], ball: true };
-        let grown = grow(
-            &plant,
-            &GrowOptions {
-                seed: 1,
-                surroundings: Surroundings { obstacles: vec![ball], ..Default::default() },
-                ..Default::default()
-            },
-        );
-        let trunk = positions(&grown, "trunk");
-        assert!(!trunk.is_empty());
+        let ball = Obstacle { centre: [0.0, 1.5, 0.0], half: [0.6; 3], ball: true };
+        for (name, text) in STARTING_POINTS {
+            let plant = PlantFile::read(text).0;
+            let surfaces = plants_core::test_corner([true; 4]);
+            let grown = grow(
+                &plant,
+                &GrowOptions {
+                    seed: 1,
+                    surroundings: Surroundings { obstacles: vec![ball], surfaces, ..Default::default() },
+                    ..Default::default()
+                },
+            );
+            assert!(
+                grown.levels[0]
+                    .bark
+                    .vertices
+                    .iter()
+                    .all(|v| !ball.contains(v.position, -0.1)),
+                "{name} grew through it"
+            );
+        }
     }
 
     #[test]
     fn nothing_but_the_trunk_reaches_below_clear_below() {
-        let plant = starter("Willow");
-        let grown = grow(
-            &plant,
-            &GrowOptions {
-                seed: 1,
-                surroundings: Surroundings { clear_below: Some(2.0), ..Default::default() },
-                ..Default::default()
-            },
-        );
-        let trunk = grown.layers.iter().position(|x| x == "trunk").unwrap() as u16;
-        let level = &grown.levels[0];
-        for v in level
-            .bark
-            .vertices
-            .iter()
-            .chain(&level.leaves.vertices)
-            .filter(|v| v.layer != trunk)
-        {
-            assert!(v.position[1] > 1.5, "{:?}", v.position);
+        for (name, text) in STARTING_POINTS {
+            let plant = PlantFile::read(text).0;
+            let grown = grow(
+                &plant,
+                &GrowOptions {
+                    seed: 1,
+                    surroundings: Surroundings { clear_below: Some(2.0), ..Default::default() },
+                    ..Default::default()
+                },
+            );
+            for level in &grown.levels {
+                // the first layer is the trunk
+                for v in level
+                    .bark
+                    .vertices
+                    .iter()
+                    .chain(&level.leaves.vertices)
+                    .filter(|v| v.layer != 0)
+                {
+                    assert!(v.position[1] >= 2.0, "{name}: {:?}", v.position);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_plant_made_in_code_without_levels_takes_the_usual_ones() {
+        let mut plant = starter("Oak");
+        plant.levels.clear();
+        assert_eq!(grow(&plant, &GrowOptions::seed(1)).levels.len(), 3);
+    }
+
+    #[test]
+    fn starting_points_stay_within_budget_for_many_seeds() {
+        for (name, text) in STARTING_POINTS {
+            let plant = PlantFile::read(text).0;
+            for seed in 1..=30 {
+                let surroundings = Surroundings {
+                    surfaces: plants_core::test_corner([true; 4]),
+                    ..Default::default()
+                };
+                let grown = grow(&plant, &GrowOptions { seed, surroundings, ..Default::default() });
+                assert!(grown.fixes.is_empty(), "{name} seed {seed}: {:?}", grown.fixes);
+            }
         }
     }
 

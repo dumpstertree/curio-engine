@@ -8,18 +8,19 @@ use plants::Plant;
 #[derive(Default)]
 pub struct PlantRenderer {
     meshes: MeshCache,
-    // facets by their fields, kept so a plant is grown once and not every frame
-    plants: Vec<(Vec<(String, String)>, Plant, u64)>,
+    // facets by their fields and, for seed 0, the seed of their place, kept so a plant is grown once and not every frame
+    plants: Vec<(Vec<(String, String)>, u64, Plant, u64)>,
     frame: u64,
 }
 
 impl PlantRenderer {
     fn plant(&mut self, object: &SceneObject) -> &mut Plant {
         let frame = self.frame;
+        let place = if object.field("seed").is_some_and(|x| x.trim() != "0") { 0 } else { <Plant as Default>::default().seed_at(&Matrix4x4 { model: object.matrix }) };
         let index = match self
             .plants
             .iter()
-            .position(|(fields, ..)| *fields == object.fields)
+            .position(|(fields, at, ..)| *fields == object.fields && *at == place)
         {
             Some(i) => i,
             None => {
@@ -27,12 +28,13 @@ impl PlantRenderer {
                 for (field, value) in &object.fields {
                     plant.apply(field, value);
                 }
-                self.plants.push((object.fields.clone(), plant, frame));
+                self.plants
+                    .push((object.fields.clone(), place, plant, frame));
                 self.plants.len() - 1
             }
         };
-        self.plants[index].2 = frame;
-        &mut self.plants[index].1
+        self.plants[index].3 = frame;
+        &mut self.plants[index].2
     }
 }
 

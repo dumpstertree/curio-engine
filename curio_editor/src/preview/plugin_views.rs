@@ -57,8 +57,9 @@ impl AssetView for PluginViews {
         let (rect, response) = view.show_drawn_sized(ui, &scene, &options.key, false, true, size, options.lines);
         let mut picked = None;
         if !options.still {
-            view.orbit(ui, &response);
-            if response.dragged_by(egui::PointerButton::Secondary) {
+            if !response.dragged_by(egui::PointerButton::Secondary) {
+                view.orbit(ui, &response);
+            } else {
                 let delta = response.drag_delta();
                 let camera = &mut view.camera;
                 let forward = (camera.target - camera.eye()).normalize_or_zero();

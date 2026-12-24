@@ -1,5 +1,5 @@
 use crate::grow::maths::{V3, add, mul};
-use crate::{Builder, Fix, GrowOptions, Grower, Grown, GrownLevel, PlantFile, Setting};
+use crate::{Builder, Fix, GrowOptions, Grower, Grown, GrownLevel, LayerType, Level, PlantFile, Setting};
 use std::time::Instant;
 
 /// Grows the plant `options` picks from a design: the same file, seed and surroundings always give the same plant.
@@ -17,7 +17,10 @@ pub fn grow(plant: &PlantFile, options: &GrowOptions) -> Grown {
     let (skeleton, mut fixes, scale, _) = grower.grow();
     let mut builder = Builder::new(plant, &layers, &skeleton, &options.pictures, leaf_pairs, seed, moss, health);
     let mut levels: Vec<GrownLevel> = vec![];
-    let wanted = if options.quick { &plant.levels[..1] } else { &plant.levels[..] };
+    // a plant made in code may have no levels
+    let usual = Level::defaults();
+    let wanted = if plant.levels.is_empty() { &usual[..] } else { &plant.levels[..] };
+    let wanted = if options.quick { &wanted[..1] } else { wanted };
     for level in wanted {
         levels.push(builder.level(level, scale));
     }
@@ -52,6 +55,26 @@ pub fn grow(plant: &PlantFile, options: &GrowOptions) -> Grown {
     in_front(&mut levels, &options.surroundings.surfaces);
     if let Some((lo, hi)) = bounds {
         fit(&mut levels, &mut points, &mut models, lo, hi, &mut fixes);
+    }
+    if let Some(clear) = options.surroundings.clear_below {
+        // a stem's side or a leaf's edge may still dip under it
+        let free: Vec<bool> = plant
+            .all_layers()
+            .iter()
+            .map(|(x, depth)| *depth == 0 || x.kind == LayerType::Root)
+            .collect();
+        for level in levels.iter_mut().filter(|x| !x.flat) {
+            for v in level
+                .bark
+                .vertices
+                .iter_mut()
+                .chain(level.leaves.vertices.iter_mut())
+            {
+                if !free[v.layer as usize] {
+                    v.position[1] = v.position[1].max(clear);
+                }
+            }
+        }
     }
     let full = levels.first();
     let all = || {

@@ -31,7 +31,7 @@ pub fn grow_climber(g: &mut Grower, li: usize) {
     let reseed = layer.number("reseed") as u64;
     let mut rng = Rng::new(&[g.seed, hash(&layer.id), reseed]);
     let length = layer.value("length").varied(rng.signed(), false) * (0.3 + 0.7 * g.age) * g.growth(0);
-    let width = layer.value("width").varied(rng.signed(), false) * (0.2 + 0.8 * g.age);
+    let width = layer.value("width").varied(rng.signed(), false) * 0.5 * (0.2 + 0.8 * g.age);
     let reach = layer.value("reach").varied(rng.signed(), false);
     let levels = layer.number("shoot_levels") as usize;
     let surface = g.surfaces[s];
@@ -140,6 +140,24 @@ fn walk(g: &mut Grower, li: usize, (mut s, mut a, mut b): (usize, f32, f32), dir
             if out_over > if surface.is_floor() { floor_reach } else { ceiling_reach } {
                 break;
             }
+        }
+        let next = surface.point(na, nb, cling.max(r));
+        if g.obstacles.iter().any(|o| o.contains(next, r)) {
+            let clear = |d: &[f32; 2]| {
+                !g.obstacles
+                    .iter()
+                    .any(|o| o.contains(surface.point(a + d[0] * step, b + d[1] * step, cling.max(r)), r))
+            };
+            let Some(round) = [40.0, -40.0, 80.0, -80.0, 120.0, -120.0]
+                .iter()
+                .map(|x| turn2(d, *x))
+                .find(clear)
+            else {
+                break;
+            };
+            // the next step goes round it, and is checked against the surface's edges like any other
+            d = round;
+            continue;
         }
         cover.insert(cell(s, na, nb));
         (a, b) = (na, nb);

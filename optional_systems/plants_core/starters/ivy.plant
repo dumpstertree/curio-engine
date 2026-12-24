@@ -11,8 +11,8 @@ layers:
     reach: 4
     climb: 0.4
     wander: 0.3
-    shoots: 1.2
+    shoots: 0.9
     shoot_levels: 2
     sides: 3
     layers:
-      - { id: leaves, type: leaf, count: 8, count_by: per_metre, from: 0.05, outline: heart, size: 0.11, wide: 0.9, angle: 70, to_light: 0.8, droop: 0 }
+      - { id: leaves, type: leaf, count: 6, count_by: per_metre, from: 0.05, outline: heart, size: 0.11, wide: 0.9, angle: 70, to_light: 0.8, droop: 0 }

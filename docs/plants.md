@@ -84,7 +84,7 @@ Put a `Plant` facet beside a `Transform3D`:
 | Field | What it does |
 | --- | --- |
 | `plant` | The `.plant` asset |
-| `seed` | Which plant; 0 picks one from its place in the world |
+| `seed` | Which plant; 0 picks one from where it first stands in the world, and keeps it when it moves |
 | `approved_only` | Seeds count through the designer's `seeds` only |
 | `state` | One of the plant's named states, or empty |
 | `scale`, `age`, `leafiness`, `season` | In place of the plant's own; empty keeps it |
