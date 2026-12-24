@@ -1,14 +1,14 @@
-use crate::yaml::YamlFile;
+use crate::text::TextFile;
 
 /// The files with unsaved changes, and the one being looked at.
 #[derive(Default)]
-pub struct YamlFiles {
-    files: Vec<YamlFile>,
+pub struct TextFiles {
+    files: Vec<TextFile>,
 }
 
-impl YamlFiles {
+impl TextFiles {
     /// The file at `path`, up to date with the disk. Others are let go unless they have unsaved changes.
-    pub fn open(&mut self, path: &str) -> &mut YamlFile {
+    pub fn open(&mut self, path: &str, is_yaml: bool) -> &mut TextFile {
         self.files.retain(|x| x.path == path || x.is_unsaved());
         let index = match self.files.iter().position(|x| x.path == path) {
             Some(index) => {
@@ -16,7 +16,7 @@ impl YamlFiles {
                 index
             }
             None => {
-                self.files.push(YamlFile::open(path));
+                self.files.push(TextFile::open(path, is_yaml));
                 self.files.len() - 1
             }
         };

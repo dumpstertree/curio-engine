@@ -992,6 +992,7 @@ dependencies = [
  "chrono",
  "ctor",
  "curio_core",
+ "curio_editor_api",
  "eframe",
  "egui",
  "egui-wgpu",
@@ -1029,12 +1030,14 @@ dependencies = [
  "camera",
  "ctor",
  "curio_core",
+ "curio_editor_api",
  "curio_entry",
  "gameplay",
  "habit",
  "image 0.25.10",
  "impulse",
  "input",
+ "libloading",
  "lighting",
  "networking",
  "rendering",
@@ -1045,6 +1048,13 @@ dependencies = [
  "tempfile",
  "time 0.1.0",
  "ui_overlay",
+]
+
+[[package]]
+name = "curio_editor_api"
+version = "0.1.0"
+dependencies = [
+ "egui",
 ]
 
 [[package]]
@@ -1060,6 +1070,13 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "time 0.1.0",
+]
+
+[[package]]
+name = "curio_editor_test_plugin"
+version = "0.1.0"
+dependencies = [
+ "curio_editor_api",
 ]
 
 [[package]]

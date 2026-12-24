@@ -14,7 +14,8 @@ use crate::leave::Leave;
 use crate::log_level::LogLevel;
 use crate::log_line::LogLine;
 use crate::pane::Pane;
-use crate::panels::yaml_view::YamlView;
+use crate::panels::text_view::TextView;
+use crate::plugins::PluginHost;
 use crate::png_viewer::PngPreview;
 use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
@@ -23,8 +24,8 @@ use crate::runner::capture::{Frame, CAPTURE_HEIGHT, CAPTURE_WIDTH};
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
 use crate::screenshot;
 use crate::start_state::StartState;
+use crate::text::TextFiles;
 use crate::theme;
-use crate::yaml::YamlFiles;
 
 use curio_core::{EditTarget, EditableField, FieldEdit, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
 
@@ -169,9 +170,10 @@ pub struct EditorState {
 
     pub asset: crate::asset_state::AssetState,
     pub design: DesignState,
-    /// The YAML files the Asset tab has open.
-    pub yaml: YamlFiles,
-    pub yaml_view: YamlView,
+    pub plugins: PluginHost,
+    /// The text files the Asset tab has open.
+    pub files: TextFiles,
+    pub text_view: TextView,
     /// Waits for an answer about unsaved changes.
     pub leave: Option<Leave>,
     pub input: crate::input_state::InputState,
@@ -206,6 +208,8 @@ impl EditorState {
         let git = GitState::new(&project_path);
         let keys = curio_core::File::join_path(&curio_core::File::get_editor_path(), "design_keys.yaml");
         let design = DesignState::new(&project_path, Path::new(&keys));
+        let trusted = curio_core::File::join_path(&curio_core::File::get_editor_path(), "trusted_projects.yaml");
+        let plugins = PluginHost::new(&project_path, Path::new(&trusted));
         Self {
             active_tab: TopTab::Play,
             mode: EditorMode::Stopped,
@@ -243,8 +247,9 @@ impl EditorState {
             game_texture_handle: None,
             asset: crate::asset_state::AssetState::new(),
             design,
-            yaml: YamlFiles::default(),
-            yaml_view: YamlView::default(),
+            plugins,
+            files: TextFiles::default(),
+            text_view: TextView::default(),
             leave: None,
             input,
             start: StartState::new(),
@@ -293,7 +298,7 @@ impl EditorState {
 
     /// Does what would lose unsaved changes, or asks about them first.
     pub fn leave(&mut self, ctx: &eframe::egui::Context, leave: Leave) {
-        if !self.yaml.unsaved().is_empty() {
+        if !self.files.unsaved().is_empty() {
             self.leave = Some(leave);
             return;
         }
@@ -338,10 +343,11 @@ impl EditorState {
     }
 
     /// Reads everything again after git changed the files. What was loaded before must not be saved over them,
-    /// except unsaved YAML, which notices by itself that its file changed.
+    /// except unsaved text, which notices by itself that its file changed.
     fn reload_project(&mut self) {
         let git = std::mem::take(&mut self.git);
-        let yaml = std::mem::take(&mut self.yaml);
+        let files = std::mem::take(&mut self.files);
+        let plugins = std::mem::replace(&mut self.plugins, PluginHost::new("", Path::new("")));
         let window_open = self.design.window_open;
         let selected = self
             .asset
@@ -352,11 +358,34 @@ impl EditorState {
         let folder = self.project_path.clone();
         self.open_path(Path::new(&folder));
         self.git = git;
-        self.yaml = yaml;
+        self.files = files;
+        // their code may be among what changed
+        self.plugins = plugins;
+        self.plugins.reload();
         self.design.window_open = window_open;
         self.asset.selected_path = selected;
         self.active_tab = tab;
         self.dock = dock;
+    }
+
+    // ── Plugins ──────────────────────────────────────────────────────────────
+
+    pub fn tick_plugins(&mut self, ctx: &eframe::egui::Context) {
+        let built = self.plugins.tick();
+        if self.plugins.is_building() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if !built {
+            return;
+        }
+        for (plugin, error) in self.plugins.failed.clone() {
+            self.push_entry(LogLevel::Error, format!("[ERROR]: editor plugin {plugin}: {error}"));
+        }
+        self.notice = Some(match self.plugins.failed.len() {
+            0 => (format!("Plugins loaded: {}", self.plugins.names().join(", ")), theme::ACCENT, Instant::now()),
+            1 => ("An editor plugin could not be loaded: see the console".to_string(), theme::RED, Instant::now()),
+            n => (format!("{n} editor plugins could not be loaded: see the console"), theme::RED, Instant::now()),
+        });
     }
 
     // ── Designs ──────────────────────────────────────────────────────────────
@@ -504,7 +533,7 @@ impl EditorState {
         if self.git.is_changing_files() {
             return;
         }
-        let unsaved = self.yaml.unsaved().len();
+        let unsaved = self.files.unsaved().len();
         if unsaved > 0 {
             let files = if unsaved == 1 { "1 file is".to_string() } else { format!("{unsaved} files are") };
             self.notice = Some((format!("{files} not saved, so the game gets the last saved version"), theme::CREAM, Instant::now()));

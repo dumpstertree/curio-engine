@@ -4,12 +4,14 @@ use std::time::{Duration, Instant, SystemTime};
 const CHECK_AFTER: Duration = Duration::from_millis(200);
 
 /// One file as it is being edited, next to what is on disk.
-pub struct YamlFile {
+pub struct TextFile {
     pub path: String,
+    pub is_yaml: bool,
     pub text: String,
     /// The file could not be read, so there is nothing to edit.
     pub read_error: Option<String>,
     pub save_error: Option<String>,
+    /// The first mistake in a YAML file.
     pub error: Option<YamlError>,
     /// The file's new text when something else changed it while there were unsaved changes here.
     pub theirs: Option<String>,
@@ -22,10 +24,11 @@ pub struct YamlFile {
     check_at: Option<Instant>,
 }
 
-impl YamlFile {
-    pub fn open(path: &str) -> YamlFile {
-        let mut file = YamlFile {
+impl TextFile {
+    pub fn open(path: &str, is_yaml: bool) -> TextFile {
+        let mut file = TextFile {
             path: path.to_string(),
+            is_yaml,
             text: String::new(),
             read_error: None,
             save_error: None,
@@ -76,7 +79,7 @@ impl YamlFile {
         self.theirs = None;
         if !unsaved || text == self.text {
             self.text = text.clone();
-            self.error = YamlError::find(&self.text);
+            self.error = self.find_error();
             self.check_at = None;
         }
         self.saved = text;
@@ -109,7 +112,7 @@ impl YamlFile {
             return Some(wait);
         }
         self.check_at = None;
-        self.error = YamlError::find(&self.text);
+        self.error = self.find_error();
         None
     }
 
@@ -129,6 +132,10 @@ impl YamlFile {
             self.stamp = Some(self.modified());
         }
         self.save_error.is_none()
+    }
+
+    fn find_error(&self) -> Option<YamlError> {
+        self.is_yaml.then(|| YamlError::find(&self.text)).flatten()
     }
 
     fn modified(&self) -> Option<SystemTime> {

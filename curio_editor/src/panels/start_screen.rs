@@ -93,6 +93,15 @@ pub fn menu(ui: &mut Ui, state: &mut EditorState) {
             }
         });
     });
+    if !state.plugins.folders.is_empty()
+        && ui
+            .add_enabled(!state.plugins.is_building(), egui::Button::new("Reload plugins"))
+            .on_hover_text("Builds the project's editor plugins again")
+            .clicked()
+    {
+        state.plugins.reload();
+        ui.close_menu();
+    }
     if ui
         .add_enabled(state.has_project(), egui::Button::new("Close project"))
         .clicked()

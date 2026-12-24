@@ -3,7 +3,7 @@ mod tests {
     use crate::design::{DesignKeys, DesignSource, DesignSources, DesignState, ImportReport, ImportTarget, fetch, unlink};
     use crate::fake_server::FakeServer;
     use crate::figma;
-    use crate::meta_file::{MetaFile, read_meta, write_meta};
+    use crate::meta_file::{MetaFile, get_or_create_meta, read_meta, write_meta};
     use serde_json::{Value, json};
     use std::{collections::BTreeMap, fs, path::Path};
 
@@ -216,12 +216,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().to_string_lossy().to_string();
         fs::create_dir(dir.path().join("assets")).unwrap();
-        // all but three ids are taken
-        for id in 1..=32764 {
+        // all but four ids are taken
+        for id in 1..=32763 {
             let path = format!("{project}/assets/{id}");
             fs::write(&path, "").unwrap();
             write_meta(&path, &MetaFile { id, included: true, link: None }).unwrap();
         }
+        // one goes to a file that only turned up in the asset tree
+        let listed = format!("{project}/assets/listed.card");
+        fs::write(&listed, "").unwrap();
+        let listed = get_or_create_meta(&listed).id;
+        assert!(listed > 32763, "{listed}");
+
         let source = DesignSource::new("https://www.figma.com/design/abc/x", "assets/ui", false).unwrap();
         let mut target = ImportTarget::open(&project, &source).unwrap();
         for i in 0..4 {
@@ -236,8 +242,9 @@ mod tests {
                     .id
             })
             .collect();
+        ids.push(listed);
         ids.sort();
-        assert_eq!(ids, [32765, 32766, 32767]);
+        assert_eq!(ids, [32764, 32765, 32766, 32767]);
     }
 
     #[test]
