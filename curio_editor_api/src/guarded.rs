@@ -8,6 +8,7 @@ pub trait Guarded {
     fn extensions(&self) -> Result<Vec<String>, String>;
     fn show(&mut self, ui: &mut Ui, asset: &mut Asset) -> Result<(), String>;
     fn show_inspector(&mut self, ui: &mut Ui, asset: &mut Asset) -> Result<(), String>;
+    fn starting_points(&self) -> Result<Vec<(String, String)>, String>;
 }
 
 impl<T: AssetEditor> Guarded for T {
@@ -26,6 +27,10 @@ impl<T: AssetEditor> Guarded for T {
 
     fn show_inspector(&mut self, ui: &mut Ui, asset: &mut Asset) -> Result<(), String> {
         guard(|| AssetEditor::show_inspector(self, ui, asset))
+    }
+
+    fn starting_points(&self) -> Result<Vec<(String, String)>, String> {
+        guard(|| AssetEditor::starting_points(self))
     }
 }
 

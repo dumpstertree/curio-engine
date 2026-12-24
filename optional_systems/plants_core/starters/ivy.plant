@@ -1,0 +1,18 @@
+format: 1
+name: Ivy
+note: Climbs walls and creeps over floors and ceilings.
+max_triangles: 5000
+leaf: { colours: [["1e3a1a", "3a6028"], ["24441e", "44702e"]] }
+layers:
+  - id: ivy
+    type: climber
+    length: 5
+    width: 0.025
+    reach: 4
+    climb: 0.4
+    wander: 0.3
+    shoots: 0.9
+    shoot_levels: 2
+    sides: 3
+    layers:
+      - { id: leaves, type: leaf, count: 6, count_by: per_metre, from: 0.05, outline: heart, size: 0.11, wide: 0.9, angle: 70, to_light: 0.8, droop: 0 }

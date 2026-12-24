@@ -48,6 +48,7 @@ mod tests {
                         path: Path::new("a.shout"),
                         project: Path::new("."),
                         text,
+                        view: None,
                     };
                     let now = editor.show(ui, &mut asset);
                     // the editor goes on drawing after a panic

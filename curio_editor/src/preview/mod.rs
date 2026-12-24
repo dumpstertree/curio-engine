@@ -3,6 +3,7 @@
 //! The UI thread writes a `PreviewRequest`; `PreviewStage` (a habit) spawns it; frames come back as RGBA.
 
 pub mod orbit_camera;
+pub mod plugin_views;
 pub mod preview_bounds;
 pub mod preview_impulse;
 pub mod preview_report;
@@ -26,6 +27,7 @@ extern crate tween;
 extern crate ui_overlay;
 
 pub use orbit_camera::OrbitCamera;
+pub use plugin_views::PluginViews;
 pub use preview_bounds::PreviewBounds;
 pub use preview_report::{PreviewReport, PREVIEW_LOG, PREVIEW_REPORT};
 pub use preview_request::{PreviewRequest, PREVIEW_REQUEST};

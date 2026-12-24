@@ -224,6 +224,18 @@ impl PluginHost {
             .collect()
     }
 
+    /// The files plugins offer to start a new asset from: by extension, each one's name and text.
+    pub fn starting_points(&self) -> Vec<(String, Vec<(String, String)>)> {
+        let mut out = vec![];
+        for editor in self.loaded().flat_map(|x| x.plugin.asset_editors.iter()) {
+            let (Ok(extensions), Ok(files)) = (editor.extensions(), editor.starting_points()) else { continue };
+            if let (Some(extension), false) = (extensions.first(), files.is_empty()) {
+                out.push((extension.clone(), files));
+            }
+        }
+        out
+    }
+
     /// How files that end in `extension`, with its dot, are shown in 3D.
     pub fn preview(&self, extension: &str) -> Option<AssetPreview> {
         let extension = extension.trim_start_matches('.').to_lowercase();

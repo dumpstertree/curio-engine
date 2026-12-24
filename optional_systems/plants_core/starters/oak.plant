@@ -1,0 +1,42 @@
+format: 1
+name: Oak
+note: Broad and gnarled, with a round crown.
+max_triangles: 6000
+crown: { outline: round, height: 5.5, width: 7, base: 2.2, hollow: 0.45, gaps: 0.25 }
+bark: { style: ridged, colours: ["3a2c22", "6b5646"], tip_colours: ["4c3a2c", "7a6450"] }
+leaf: { colours: [["2c4f1e", "4f7a2c"], ["35592a", "5d8a36"]], season_colours: [["8a4a1c", "d09030"]] }
+states: { autumn: { season: 1 }, bare: { leafiness: 0 } }
+layers:
+  - id: trunk
+    type: trunk
+    length: 3.4
+    width: 0.45
+    wander: 0.25
+    flare: 0.5
+    sides: 8
+    layers:
+      - id: boughs
+        type: branch
+        count: 6
+        from: 0.45
+        length: { value: 3.2, vary: 0.25, along: [[0, 1.0], [1, 0.6]] }
+        angle: { value: 55, vary: 12 }
+        width: 0.2
+        gravity: 0.1
+        wander: 0.3
+        kink: 6
+        segments: 5
+        fork_chance: 0.3
+        layers:
+          - id: twigs
+            type: branch
+            count: 7
+            length_by: parent
+            length: 0.45
+            angle: 50
+            width: 0.05
+            sides: 4
+            segments: 3
+            gravity: 0.15
+            layers:
+              - { id: leaves, type: cluster, count: 2, from: 0.5, at_tip: true, form: cross, size: 1.1, leaves: 22, trim: 0 }

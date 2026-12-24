@@ -1,0 +1,8 @@
+[package]
+name = "plants_core"
+version = "0.1.0"
+description = "The .plant format, checking it, and growing a plant's meshes and picture. No engine or GPU"
+edition = "2024"
+
+[dependencies]
+serde_yaml = "0.9.34"

@@ -1,0 +1,28 @@
+format: 1
+name: Fern
+note: Arching fronds from the ground.
+max_triangles: 2500
+leaf: { colours: [["2a5a24", "4a8a34"]] }
+layers:
+  - id: crown
+    type: trunk
+    length: 0.08
+    width: 0.04
+    sides: 4
+    segments: 1
+    layers:
+      - id: fronds
+        type: frond
+        count: 7
+        from: 0.9
+        arrange: whorl
+        per_whorl: 7
+        length: { value: 1.0, vary: 0.2 }
+        angle: { value: 45, vary: 15 }
+        width: 0.012
+        gravity: 1.4
+        sides: 3
+        segments: 5
+        leaflets: 9
+        leaflet_size: { value: 0.22, along: [[0, 1], [1, 0.25]] }
+        leaflet_wide: 0.25

@@ -199,6 +199,8 @@ pub struct EditorState {
 
     /// The 3D view of assets and compositions, drawn from what plugins make of them or by the preview engine on the runner thread
     pub preview: PreviewView,
+    /// The 3D views plugins show inside their own asset pages.
+    pub plugin_views: crate::preview::PluginViews,
     /// The file a plugin last showed in 3D, with what it says about it.
     pub drawn_asset: Option<(String, Description)>,
     /// That file and the values picked for its fields, such as which animation to play.
@@ -271,6 +273,7 @@ impl EditorState {
             png_preview: None,
             png_preview_error: None,
             preview: PreviewView::new(gpu.clone()),
+            plugin_views: crate::preview::PluginViews::new(gpu.clone()),
             drawn_asset: None,
             picked: (String::new(), vec![]),
             prefab: PrefabState::new(),

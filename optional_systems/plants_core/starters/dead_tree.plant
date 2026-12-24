@@ -1,0 +1,40 @@
+format: 1
+name: Dead tree
+note: Bare, grey and snapped.
+max_triangles: 4000
+health: 0.2
+leafiness: 0
+bark: { style: peeling, colours: ["3a3632", "8a8278"], tip_colours: ["4a4440", "7a7268"], contrast: 0.7 }
+layers:
+  - id: trunk
+    type: trunk
+    length: 4
+    width: 0.35
+    wander: 0.3
+    kink: 8
+    flare: 0.4
+    sides: 7
+    break_chance: 0
+    layers:
+      - id: boughs
+        type: branch
+        count: 6
+        from: 0.4
+        length: { value: 2.4, vary: 0.3 }
+        angle: { value: 50, vary: 15 }
+        width: 0.14
+        kink: 14
+        break_chance: 0.4
+        break_rough: 0.8
+        segments: 5
+        layers:
+          - id: twigs
+            type: branch
+            count: 5
+            length_by: parent
+            length: 0.4
+            width: 0.04
+            kink: 20
+            sides: 3
+            segments: 3
+            break_chance: 0.3

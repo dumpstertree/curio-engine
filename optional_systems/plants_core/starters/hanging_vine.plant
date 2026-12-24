@@ -1,0 +1,21 @@
+format: 1
+name: Hanging vine
+note: Trails over an edge and hangs free.
+max_triangles: 4000
+leaf: { colours: [["2a5020", "4a7a30"]] }
+layers:
+  - id: vine
+    type: climber
+    length: 4
+    width: 0.02
+    reach: 5
+    climb: -0.6
+    wander: 0.25
+    hang: 0.9
+    ceiling_reach: 2.5
+    floor_reach: 2
+    shoots: 0.8
+    shoot_levels: 1
+    sides: 3
+    layers:
+      - { id: leaves, type: leaf, count: 9, count_by: per_metre, from: 0.05, outline: oval, size: 0.1, wide: 0.6, angle: 60, droop: 0.3 }

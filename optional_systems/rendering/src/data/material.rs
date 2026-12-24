@@ -20,6 +20,8 @@ pub struct Material {
     color_buffers: Vec<Option<Buffer>>,
     none: Arc<TextureAsset>,
     cache: Option<Arc<(BindGroup, BindGroupLayout)>>,
+    /// Shadows of meshes drawn with it follow the see-through parts of its diffuse texture, as a leaf card's do.
+    pub cutout_shadows: bool,
 }
 impl Eq for Material {}
 impl Hash for Material {
@@ -58,6 +60,7 @@ impl Material {
             color_buffers: Vec::new(),
             none: Arc::new(TextureAsset::none()),
             cache: None, // shader,
+            cutout_shadows: false,
         };
 
         m.initialize_vec_lengths();
@@ -91,6 +94,7 @@ impl Material {
             color_buffers: self.color_buffers.clone(),
             none: self.none.clone(),
             cache: None,
+            cutout_shadows: self.cutout_shadows,
         }
     }
 

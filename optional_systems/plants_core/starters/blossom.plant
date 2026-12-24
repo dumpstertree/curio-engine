@@ -1,0 +1,38 @@
+format: 1
+name: Blossom tree
+note: Old, leaning, thin in the middle.
+scale: { value: 1.0, vary: 0.15 }
+max_triangles: 6000
+crown: { outline: umbrella, height: 4.5, width: 5.5, base: 2.2, hollow: 0.5, gaps: 0.35 }
+bark: { style: ridged, colours: ["3a2622", "7e5c50"] }
+leaf: { colours: [["c4708c", "f4b8c8"], ["d488a0", "fcd4dc"]], soft_light: 0.8 }
+layers:
+  - id: trunk
+    type: trunk
+    length: { value: 3.2, vary: 0.2 }
+    width: 0.34
+    wander: 0.35
+    flare: 0.6
+    layers:
+      - id: boughs
+        type: branch
+        count: 7
+        from: 0.5
+        length: { value: 2.6, vary: 0.25, along: [[0, 1.0], [1, 0.5]] }
+        angle: { value: 62, vary: 10 }
+        gravity: -0.15
+        fork_chance: 0.4
+        width: 0.15
+        segments: 5
+        layers:
+          - id: twigs
+            type: branch
+            count: 6
+            length_by: parent
+            length: 0.35
+            gravity: 0.3
+            width: 0.04
+            sides: 4
+            segments: 3
+            layers:
+              - { id: blossom, type: cluster, count: 3, at_tip: true, form: cross, size: 0.9, trim: 0 }

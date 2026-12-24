@@ -13,6 +13,8 @@ use eframe::egui::{self, Ui};
 
 pub fn show_tree(ui: &mut Ui, state: &mut EditorState) {
     let project_path = state.project_path.clone();
+    let starters = state.plugins.starting_points();
+    ui.data_mut(|d| d.insert_temp(asset_tree::starters_id(), starters));
     widgets::header(ui, state.focused == Pane::Left, |ui| {
         widgets::title(ui, "Assets");
         widgets::right(ui, |ui| {
