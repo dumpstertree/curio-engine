@@ -3,8 +3,10 @@ use crate::grown_cache::GrownCache;
 use crate::layers_panel::{self, PanelState};
 use crate::scenery::{self, SCENERY};
 use crate::{GrownView, Selection, ViewMode};
+use curio_core::AssetCommon;
 use curio_editor_api::egui::{self, Color32, RichText, Ui, Vec2};
 use curio_editor_api::{Asset, AssetEditor, Drawing, ViewOptions};
+use plants::{PictureAsset, PlantAsset};
 use plants_core::{Crown, FIELDS, Fix, GrowOptions, LayerFile, LayerType, Level, PlantFile, PlantState, STARTING_POINTS, Setting, Surroundings, test_corner};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -40,6 +42,9 @@ pub struct PlantEditor {
     frame_next: bool,
     strip_text: u64,
     drawing_crown: bool,
+    pictures: Vec<(String, plants_core::Picture)>,
+    // the file's text the pictures were read for
+    pictures_for: u64,
 }
 
 impl Default for PlantEditor {
@@ -70,6 +75,8 @@ impl Default for PlantEditor {
             frame_next: true,
             strip_text: 0,
             drawing_crown: false,
+            pictures: vec![],
+            pictures_for: 0,
         }
     }
 }
@@ -151,8 +158,27 @@ impl PlantEditor {
             seed,
             state: (!self.state.is_empty()).then(|| self.state.clone()),
             surroundings: Surroundings { surfaces, ..Default::default() },
+            pictures: self.pictures.clone(),
             ..Default::default()
         }
+    }
+
+    // the pictures of the artist's the file names, read from the project as a game reads them from its assets
+    fn read_pictures(&mut self, plant: &PlantFile, project: &std::path::Path, text: u64) {
+        if self.pictures_for == text {
+            return;
+        }
+        self.pictures_for = text;
+        let names = PlantAsset::new(plant.clone()).picture_names();
+        self.pictures = names
+            .into_iter()
+            .filter_map(|name| {
+                std::fs::read(project.join(&name))
+                    .ok()
+                    .map(|bits| (name, PictureAsset::from_bits(&bits).picture))
+            })
+            .filter(|(_, p)| p.width > 0)
+            .collect();
     }
 
     /// The plant `seed` grows, kept so it is grown once. `reduced` grows only a cheaper level, for while a slider is dragged.
@@ -177,7 +203,18 @@ impl PlantEditor {
     // what a grown plant is kept under: the file's text, the seed, and what the view grows it in
     fn key(&self, text: u64, seed: u64, reduced: bool) -> u64 {
         let mut key = DefaultHasher::new();
-        (text, seed, &self.state, self.walls, reduced).hash(&mut key);
+        (
+            text,
+            seed,
+            &self.state,
+            self.walls,
+            reduced,
+            self.pictures
+                .iter()
+                .map(|(n, p)| (n, p.width, p.height))
+                .collect::<Vec<_>>(),
+        )
+            .hash(&mut key);
         key.finish()
     }
 
@@ -484,6 +521,7 @@ impl AssetEditor for PlantEditor {
         let now = ui.input(|i| i.time);
         let (mut plant, fixes) = self.plant(asset);
         let text = text_hash(asset.text);
+        self.read_pictures(&plant, asset.project, text);
         let dragging = ui.input(|i| i.pointer.any_down()) && now - self.last_change < 0.6;
         let reduced = dragging && self.last_grow > 0.03;
         let view = self.grown(&plant, text, self.seed, reduced);

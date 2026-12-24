@@ -14,6 +14,7 @@ mod format {
     pub mod plant_file;
     pub mod plant_state;
     pub mod read;
+    pub mod reference;
     pub mod setting;
     pub mod value;
     pub mod write;
@@ -32,6 +33,7 @@ pub use format::level::Level;
 pub use format::plant_file::PlantFile;
 pub use format::plant_state::PlantState;
 pub use format::read::{clamped, setting};
+pub use format::reference::reference;
 pub use format::setting::Setting;
 pub use format::value::Value;
 use format::{read, write};

@@ -45,8 +45,8 @@ impl PlantAsset {
         }
     }
 
-    // the names of pictures of the artist's that the file's fields give
-    fn picture_names(&self) -> Vec<String> {
+    /// The names of pictures of the artist's that the file's fields give, as leaf outlines, cluster pictures or bark.
+    pub fn picture_names(&self) -> Vec<String> {
         let named = |field: &Field, setting: &Setting| match (field.kind, setting) {
             (FieldKind::ChoiceOrPicture(names), Setting::Text(x)) if !names.contains(&x.as_str()) && !x.is_empty() => Some(x.clone()),
             _ => None,
