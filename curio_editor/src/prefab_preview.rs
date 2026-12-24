@@ -19,7 +19,18 @@ pub fn with_asset_paths(project_root: &str, full: &PrefabGameObjectRaw) -> Prefa
 }
 
 /// The preview engine still draws whole compositions that have one of these, until plugins draw them all.
-pub const DRAWN_BY_PREVIEW: &[&str] = &["RendererDynamic", "RendererImage", "RendererText", "UiNode"];
+const DRAWN_BY_PREVIEW: &[&str] = &["RendererDynamic", "RendererImage", "RendererText", "UiNode"];
+
+/// Whether `node` has something only the preview engine draws. Ui needs no transform, so this looks at every facet.
+pub fn needs_preview(node: &PrefabGameObjectRaw, plugin_facets: &[String]) -> bool {
+    let is_old = |kind: &String| DRAWN_BY_PREVIEW.contains(&kind.as_str()) && !plugin_facets.contains(kind);
+    node.enabled
+        && (node.components.iter().any(|x| is_old(&x.kind))
+            || node
+                .children
+                .iter()
+                .any(|x| needs_preview(x, plugin_facets)))
+}
 
 /// `tree` as `with_asset_paths` gives it. Models are left out unless a plugin draws them, so switching that plugin off
 /// hides them here too.
