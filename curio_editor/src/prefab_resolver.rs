@@ -6,7 +6,7 @@
 //! overrides distinctly (`panels/prefab_tab.rs` does the highlighting;
 //! this module is pure data).
 
-use crate::fs_ops;
+use crate::asset_manifest::read_manifest;
 use crate::prefab_types::{split_field, PrefabComponentRaw, PrefabGameObjectRaw};
 use std::collections::HashSet;
 
@@ -57,7 +57,7 @@ pub use crate::prefab_types::dump_raw;
 fn load_raw_by_id_or_path(project_root: &str, id_or_path: &str) -> Result<PrefabGameObjectRaw, String> {
     let trimmed = id_or_path.trim();
     let rel_path = if !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit()) {
-        let entries = fs_ops::read_manifest(project_root);
+        let entries = read_manifest(project_root);
         entries
             .into_iter()
             .find(|e| e.id.to_string() == trimmed)
@@ -68,7 +68,7 @@ fn load_raw_by_id_or_path(project_root: &str, id_or_path: &str) -> Result<Prefab
     };
 
     let full_path = format!("{project_root}/{rel_path}");
-    let bytes = fs_ops::read_file_bytes(&full_path)?;
+    let bytes = std::fs::read(&full_path).map_err(|e| e.to_string())?;
     load_raw(&bytes)
 }
 

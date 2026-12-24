@@ -47,6 +47,20 @@ pub mod plugins;
 #[path = "../../curio_editor/src/prefab_types.rs"]
 pub mod prefab_types;
 
+// the composition editor
+#[path = "../../curio_editor/src/asset_manifest.rs"]
+pub mod asset_manifest;
+#[path = "../../curio_editor/src/manifest_entry.rs"]
+pub mod manifest_entry;
+#[path = "../../curio_editor/src/prefab_history.rs"]
+pub mod prefab_history;
+#[path = "../../curio_editor/src/prefab_resolver.rs"]
+pub mod prefab_resolver;
+#[path = "../../curio_editor/src/prefab_state.rs"]
+pub mod prefab_state;
+#[path = "../../curio_editor/src/prefab_step.rs"]
+pub mod prefab_step;
+
 mod build_tests;
 mod design_tests;
 mod export_tests;
@@ -57,4 +71,5 @@ mod git_repo_tests;
 mod input_schemes_tests;
 mod new_project_tests;
 mod plugin_tests;
+mod prefab_undo_tests;
 mod yaml_tests;

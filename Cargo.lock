@@ -1065,6 +1065,7 @@ dependencies = [
  "curio_engine",
  "curio_entry",
  "gameplay",
+ "glam 0.29.3",
  "goblin",
  "habit",
  "image 0.25.10",
