@@ -27,6 +27,25 @@ impl DrawnScene {
         }
     }
 
+    /// What an asset editor drew, whose objects are numbered by `DrawnMesh::object`: a pick gives back that number.
+    pub fn from_drawing(drawing: &Drawing) -> DrawnScene {
+        let objects = drawing
+            .meshes
+            .iter()
+            .map(|x| x.object + 1)
+            .max()
+            .unwrap_or(0);
+        let mut scene = DrawnScene { moving: drawing.moving, ..Default::default() };
+        scene.paths = (0..objects).map(|i| vec![i]).collect();
+        scene.meshes = drawing
+            .meshes
+            .iter()
+            .filter(|x| !x.mesh.vertices.is_empty() && !x.mesh.indices.is_empty())
+            .cloned()
+            .collect();
+        scene
+    }
+
     /// The box around everything in it, in world space.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
         let points = self.meshes.iter().flat_map(|drawn| {

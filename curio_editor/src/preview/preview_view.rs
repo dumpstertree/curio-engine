@@ -97,6 +97,13 @@ impl PreviewView {
 
     /// `show` for what plugins drew, seen front-on first when `front` is set. The camera waits for `ready` when there is nothing to frame yet.
     pub fn show_drawn(&mut self, ui: &mut Ui, scene: &DrawnScene, frame_key: &str, front: bool, ready: bool) -> (egui::Rect, egui::Response) {
+        let size = ui.available_size();
+        self.show_drawn_sized(ui, scene, frame_key, front, ready, size, None)
+    }
+
+    /// `show_drawn` in `size` points, drawn at `lines` pixels high when given and scaled up without smoothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show_drawn_sized(&mut self, ui: &mut Ui, scene: &DrawnScene, frame_key: &str, front: bool, ready: bool, size: egui::Vec2, lines: Option<u32>) -> (egui::Rect, egui::Response) {
         self.look_at(frame_key, front);
         if self.frame_pending {
             let bounds = scene.bounds();
@@ -105,11 +112,15 @@ impl PreviewView {
             }
             self.frame_pending = bounds.is_none() && !ready;
         }
-        let (rect, response) = ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.0, 1.0)), egui::Sense::click_and_drag());
-        let size = rect.size() * ui.ctx().pixels_per_point();
+        let (rect, response) = ui.allocate_exact_size(size.max(egui::vec2(1.0, 1.0)), egui::Sense::click_and_drag());
+        let size = match lines {
+            Some(lines) => egui::vec2(lines as f32 * rect.width() / rect.height().max(1.0), lines as f32),
+            None => rect.size() * ui.ctx().pixels_per_point(),
+        };
         let view_proj = self.view_proj(rect);
         let painter = ui.painter_at(rect);
         if let Some(scenes) = &mut self.scenes {
+            scenes.set_nearest(lines.is_some());
             let texture = scenes.draw(scene, view_proj, size.x.round() as u32, size.y.round() as u32, theme::BG_SCENE);
             painter.image(texture, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         }
@@ -135,6 +146,13 @@ impl PreviewView {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
         if response.hovered() && scroll != 0.0 {
             self.camera.apply_input(egui::Vec2::ZERO, scroll);
+        }
+    }
+
+    /// The light what plugins drew is shown in: the way to it and its colour, or the editor's own.
+    pub fn set_light(&mut self, light: Option<([f32; 3], [f32; 3])>) {
+        if let Some(scenes) = &mut self.scenes {
+            scenes.set_light(light);
         }
     }
 

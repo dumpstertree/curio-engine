@@ -57,6 +57,8 @@ members = [
     "optional_systems/plants_core_tests",
     "optional_systems/plants",
     "optional_systems/plants_tests",
+    "optional_systems/plants_editor",
+    "optional_systems/plants_editor_tests",
 
 ]
 
@@ -101,6 +103,7 @@ ext_audio = { path = "optional_systems/audio" }
 ext_particles = { path = "optional_systems/particles" }
 plants_core = { path = "optional_systems/plants_core" }
 plants = { path = "optional_systems/plants" }
+plants_editor = { path = "optional_systems/plants_editor" }
 curio_editor = { path = "curio_editor" }
 curio_editor_api = { path = "curio_editor_api" }
 

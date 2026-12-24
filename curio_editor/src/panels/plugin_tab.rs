@@ -3,7 +3,7 @@
 use crate::panels::{placeholder, text_tab, widgets};
 use crate::state::EditorState;
 use crate::theme;
-use curio_editor_api::Asset;
+use curio_editor_api::{Asset, AssetView};
 use eframe::egui::{self, util::undoer::Undoer, Id, Key, Modifiers, Ui};
 use std::path::Path;
 
@@ -48,9 +48,16 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, path: &str, extension: &str) {
     let before = file.text.clone();
     undo(ui, path, &mut file.text);
     let project = Path::new(&state.project_path);
+    let views = &mut state.plugin_views;
+    let view = views.has_gpu().then_some(views as &mut dyn AssetView);
     let result = match state.plugins.asset_editor(extension) {
         Some(editor) => {
-            let mut asset = Asset { path: Path::new(path), project, text: &mut file.text };
+            let mut asset = Asset {
+                path: Path::new(path),
+                project,
+                text: &mut file.text,
+                view,
+            };
             egui::Frame::NONE
                 .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
@@ -84,6 +91,7 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState, path: &str, extensio
         path: Path::new(path),
         project: Path::new(&state.project_path),
         text: &mut file.text,
+        view: None,
     };
     let result = egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(9, 4))

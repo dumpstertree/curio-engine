@@ -327,6 +327,15 @@ impl AssetState {
                 }
             }
 
+            TreeAction::NewFile(target_dir, name, text) => {
+                let dst = fs_ops::resolve_conflict(&target_dir, &name);
+                if std::fs::write(&dst, text).is_ok() {
+                    fs_ops::get_or_create_meta(&dst);
+                    self.refresh_dir(&target_dir);
+                    let _ = fs_ops::rebuild_manifest(project_root);
+                    self.selected_path = Some(dst);
+                }
+            }
             TreeAction::NewComp(target_dir) => {
                 let dst = fs_ops::resolve_conflict(&target_dir, "new_prefab.comp");
                 if fs_ops::create_comp_file(&dst).is_ok() {
@@ -367,7 +376,10 @@ pub enum TreeAction {
     // dragged item's path directly from the payload, rather than reading
     // back some separately-tracked "currently dragged" state.
     DragOver(Option<String>),
-    Drop { source: String, target: String },
+    Drop {
+        source: String,
+        target: String,
+    },
 
     // Triggered from a row's right-click menu now rather than a toolbar
     // button — the target dir comes straight from which row was
@@ -376,4 +388,6 @@ pub enum TreeAction {
     Import(String),
     NewFolder(String),
     NewComp(String),
+    /// A file a plugin offers to start from: the folder, its name and what is in it.
+    NewFile(String, String, String),
 }

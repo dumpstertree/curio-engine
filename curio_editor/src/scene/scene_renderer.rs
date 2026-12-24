@@ -14,6 +14,9 @@ const MAX_SIDE: u32 = 4096;
 // in frames: long enough for a looping clip to come round without uploading its meshes again
 const KEPT_FOR: u64 = 300;
 
+// one lamp over the shoulder, white
+const LIGHT: ([f32; 3], [f32; 3]) = ([0.39, 0.78, 0.49], [1.0, 1.0, 1.0]);
+
 /// A mesh on the GPU, kept together with the data its key is the address of.
 type Uploaded = (Arc<MeshData>, wgpu::Buffer, wgpu::Buffer, u64);
 
@@ -30,6 +33,10 @@ pub struct SceneRenderer {
     textures: HashMap<*const (), (GpuTexture, wgpu::BindGroup, u64)>,
     frame: u64,
     target: Option<(u32, u32, [wgpu::TextureView; 3], TextureId)>,
+    // the way to the light and its colour
+    light: ([f32; 3], [f32; 3]),
+    // shows the frame without smoothing, for a low resolution one scaled up
+    nearest: bool,
 }
 
 impl SceneRenderer {
@@ -41,7 +48,7 @@ impl SceneRenderer {
             label: Some("scene camera"),
             entries: &[entry(
                 0,
-                wgpu::ShaderStages::VERTEX,
+                wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                 wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -113,7 +120,7 @@ impl SceneRenderer {
         });
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene camera"),
-            size: 64,
+            size: 96,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -153,6 +160,8 @@ impl SceneRenderer {
             meshes: HashMap::new(),
             textures: HashMap::new(),
             frame: 0,
+            light: LIGHT,
+            nearest: false,
             target: None,
             gpu,
         }
@@ -173,7 +182,9 @@ impl SceneRenderer {
         self.frame += 1;
 
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        queue.write_buffer(&self.camera, 0, &bytes(view_proj.to_cols_array()));
+        let (to_light, colour) = self.light;
+        let light = to_light.into_iter().chain([0.0]).chain(colour).chain([0.0]);
+        queue.write_buffer(&self.camera, 0, &bytes(view_proj.to_cols_array().into_iter().chain(light)));
         let instances = scene.meshes.iter().flat_map(|x| {
             let options = [if x.lit { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0];
             x.matrix.into_iter().chain([x.tint, options]).flatten()
@@ -233,6 +244,22 @@ impl SceneRenderer {
         *id
     }
 
+    /// The light it draws with: the way to it and its colour.
+    pub fn set_light(&mut self, light: Option<([f32; 3], [f32; 3])>) {
+        self.light = light.unwrap_or(LIGHT);
+    }
+
+    /// Shows the frame without smoothing, for one drawn small and scaled up.
+    pub fn set_nearest(&mut self, nearest: bool) {
+        if nearest != self.nearest {
+            self.nearest = nearest;
+            // registered again with the other filter on the next draw
+            if let Some((_, _, _, id)) = self.target.take() {
+                self.gpu.renderer.write().free_texture(&id);
+            }
+        }
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
         if self
             .target
@@ -258,12 +285,13 @@ impl SceneRenderer {
         };
         let views = [view(COLOR, SAMPLES, wgpu::TextureUsages::empty()), view(COLOR, 1, wgpu::TextureUsages::TEXTURE_BINDING), view(DEPTH, SAMPLES, wgpu::TextureUsages::empty())];
         let mut egui = self.gpu.renderer.write();
+        let filter = if self.nearest { wgpu::FilterMode::Nearest } else { wgpu::FilterMode::Linear };
         let id = match self.target.take() {
             Some((.., id)) => {
-                egui.update_egui_texture_from_wgpu_texture(device, &views[1], wgpu::FilterMode::Linear, id);
+                egui.update_egui_texture_from_wgpu_texture(device, &views[1], filter, id);
                 id
             }
-            None => egui.register_native_texture(device, &views[1], wgpu::FilterMode::Linear),
+            None => egui.register_native_texture(device, &views[1], filter),
         };
         drop(egui);
         self.target = Some((width, height, views, id));

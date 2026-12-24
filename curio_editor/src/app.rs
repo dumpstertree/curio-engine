@@ -34,6 +34,7 @@ impl eframe::App for CurioEditorApp {
         state.tick_git(ctx);
         state.tick_designs(ctx);
         state.tick_plugins(ctx);
+        state.plugin_views.end_frame();
         state.tick_export(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !state.files.unsaved().is_empty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

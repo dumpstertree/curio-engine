@@ -3996,6 +3996,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "plants_editor"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "editor_meshes",
+ "gameplay",
+ "plants",
+ "plants_core",
+]
+
+[[package]]
+name = "plants_editor_tests"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "egui-wgpu",
+ "plants_core",
+ "plants_editor",
+ "pollster 0.3.0",
+]
+
+[[package]]
 name = "plants_tests"
 version = "0.1.0"
 dependencies = [

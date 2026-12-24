@@ -1,5 +1,8 @@
 struct Camera {
     view_proj: mat4x4<f32>,
+    // xyz: the way to the light
+    to_light: vec4<f32>,
+    light_colour: vec4<f32>,
 }
 @group(0) @binding(0)
 var<uniform> camera: Camera;
@@ -42,8 +45,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
-// one lamp over the shoulder and a soft fill from the sky, so every side of a model can be told apart
-const TO_LIGHT: vec3<f32> = vec3<f32>(0.39, 0.78, 0.49);
+// one lamp, over the shoulder unless an asset editor moves it, and a soft fill from the sky, so every side can be told apart
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -55,7 +57,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var light = 1.0;
     if (in.lit > 0.5 && dot(in.normal, in.normal) > 0.0) {
         let normal = normalize(in.normal);
-        light = 0.45 + 0.15 * normal.y + 0.65 * max(dot(normal, TO_LIGHT), 0.0);
+        let lamp = 0.65 * max(dot(normal, normalize(camera.to_light.xyz)), 0.0) * camera.light_colour.rgb;
+        return vec4<f32>(color.rgb * in.tint.rgb * (vec3<f32>(0.45 + 0.15 * normal.y) + lamp), 1.0);
     }
     return vec4<f32>(color.rgb * in.tint.rgb * light, 1.0);
 }

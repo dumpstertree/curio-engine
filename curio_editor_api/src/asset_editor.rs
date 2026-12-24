@@ -11,4 +11,9 @@ pub trait AssetEditor {
 
     /// The inspector, under the asset's name and id. Optional.
     fn show_inspector(&mut self, _ui: &mut Ui, _asset: &mut Asset) {}
+
+    /// Files a new asset can start from, offered under New in the Asset tab: each one's name and what is in it.
+    fn starting_points(&self) -> Vec<(String, String)> {
+        vec![]
+    }
 }

@@ -135,6 +135,27 @@ pub(crate) fn creation_menu(ui: &mut Ui, target_dir: &str, actions: &mut Vec<Tre
         actions.push(TreeAction::NewComp(target_dir.to_string()));
         ui.close_menu();
     }
+    let starters: Vec<(String, Vec<(String, String)>)> = ui.data(|d| d.get_temp(starters_id())).unwrap_or_default();
+    for (extension, files) in starters {
+        let mut kind = extension.clone();
+        if let Some(first) = kind.get_mut(0..1) {
+            first.make_ascii_uppercase();
+        }
+        ui.menu_button(format!("New {kind}"), |ui| {
+            for (name, text) in files {
+                if ui.button(&name).clicked() {
+                    let file = format!("{}.{extension}", name.to_lowercase().replace(' ', "_"));
+                    actions.push(TreeAction::NewFile(target_dir.to_string(), file, text));
+                    ui.close_menu();
+                }
+            }
+        });
+    }
+}
+
+/// Where the Asset tab leaves the starting points plugins offer, for the New menus this frame.
+pub(crate) fn starters_id() -> egui::Id {
+    egui::Id::new("asset_tree_starters")
 }
 
 /// A row's right-click menu: `creation_menu` plus rename and delete.

@@ -17,11 +17,11 @@ pub struct Plant {
     pub approved_only: bool,
     /// One of the plant's named states, or empty.
     pub state: String,
-    /// In place of the plant's own; below 0 keeps it.
-    pub scale: f32,
-    pub age: f32,
-    pub leafiness: f32,
-    pub season: f32,
+    /// In place of the plant's own; none keeps it.
+    pub scale: Option<f32>,
+    pub age: Option<f32>,
+    pub leafiness: Option<f32>,
+    pub season: Option<f32>,
     /// A colour the leaves lean to, as far as its alpha says.
     pub tint: Color,
     /// Off leaves it out of the sun and point light shadow maps.
@@ -37,10 +37,10 @@ impl Plant {
             seed: 0,
             approved_only: false,
             state: String::new(),
-            scale: -1.0,
-            age: -1.0,
-            leafiness: -1.0,
-            season: -1.0,
+            scale: None,
+            age: None,
+            leafiness: None,
+            season: None,
             tint: Color::default(),
             cast_shadows: true,
             model: None,
@@ -72,15 +72,14 @@ impl Plant {
 
     /// What it asks `plants_core` to grow at `world`.
     pub fn options(&self, world: &Matrix4x4) -> GrowOptions {
-        let own = |x: f32| (x >= 0.0).then_some(x);
         let tint = (self.tint.as_a_01() > 0.0).then(|| (Colour::new(self.tint.as_r_01(), self.tint.as_g_01(), self.tint.as_b_01()), self.tint.as_a_01()));
         GrowOptions {
             seed: self.seed_at(world),
             state: (!self.state.is_empty()).then(|| self.state.clone()),
-            scale: own(self.scale),
-            age: own(self.age),
-            leafiness: own(self.leafiness),
-            season: own(self.season),
+            scale: self.scale,
+            age: self.age,
+            leafiness: self.leafiness,
+            season: self.season,
             tint,
             ..Default::default()
         }
@@ -114,7 +113,8 @@ impl Plant {
 impl FieldOverride for Plant {
     fn apply(&mut self, field: &str, value: &str) {
         let value = value.trim();
-        let number = |x: f32| value.parse().unwrap_or(x);
+        // empty or `none` keeps the plant's own
+        let own = |x: Option<f32>| if value.is_empty() || value == "none" { None } else { value.parse().ok().or(x) };
         match field {
             "plant" => {
                 // an unknown name is ignored rather than panicking on the lookup
@@ -125,10 +125,10 @@ impl FieldOverride for Plant {
             "seed" => self.seed = value.parse().unwrap_or(self.seed),
             "approved_only" => self.approved_only = value.parse().unwrap_or(self.approved_only),
             "state" => self.state = value.trim_matches('"').to_string(),
-            "scale" => self.scale = number(self.scale),
-            "age" => self.age = number(self.age),
-            "leafiness" => self.leafiness = number(self.leafiness),
-            "season" => self.season = number(self.season),
+            "scale" => self.scale = own(self.scale),
+            "age" => self.age = own(self.age),
+            "leafiness" => self.leafiness = own(self.leafiness),
+            "season" => self.season = own(self.season),
             "tint" => self.tint = value.parse().unwrap_or(self.tint),
             "cast_shadows" => self.cast_shadows = value.parse().unwrap_or(self.cast_shadows),
             _ => {}
