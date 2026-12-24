@@ -1,0 +1,19 @@
+[package]
+name = "rendering_static_editor"
+version = "0.1.0"
+# the editor's plugin list shows this and the title below
+description = "Shows .glb files, and RendererStatic facets in compositions"
+edition = "2024"
+
+[package.metadata.curio]
+title = "GLB models"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+curio_core = { workspace = true }
+curio_editor_api = { workspace = true }
+ext_rendering = { workspace = true }
+gameplay = { workspace = true }
+rendering_static = { workspace = true }

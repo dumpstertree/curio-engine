@@ -1,12 +1,16 @@
 use crate::preview::{OrbitCamera, PreviewScene, PREVIEW_REPORT, PREVIEW_REQUEST};
 use crate::runner::capture::take_preview_frame;
+use crate::scene::{DrawnScene, SceneRenderer};
 use crate::theme;
 use eframe::egui::{self, Ui};
+use egui_wgpu::RenderState;
 use glam::{Mat4, Vec3};
 
 /// The UI half of the preview: sends what to show to the runner, paints its frames and drives the orbit camera.
 pub struct PreviewView {
     texture: Option<egui::TextureHandle>,
+    // draws what plugins make of a scene, without the preview engine
+    scenes: Option<SceneRenderer>,
     pub camera: OrbitCamera,
     /// what the camera was last framed for; a new key frames the next scene once it has loaded
     frame_key: String,
@@ -15,9 +19,10 @@ pub struct PreviewView {
 }
 
 impl PreviewView {
-    pub fn new() -> PreviewView {
+    pub fn new(gpu: Option<RenderState>) -> PreviewView {
         PreviewView {
             texture: None,
+            scenes: gpu.map(SceneRenderer::new),
             camera: OrbitCamera::framing(Vec3::ZERO, 2.0),
             frame_key: String::new(),
             frame_front: false,
@@ -28,12 +33,7 @@ impl PreviewView {
     /// Shows `scene` in the rest of `ui`. `frame_key` names what is being looked at (a file path, say): when it changes
     /// the camera frames the new scene, front-on when `front` is set. Returns the viewport rect and its response.
     pub fn show(&mut self, ui: &mut Ui, project_root: &str, scene: PreviewScene, frame_key: &str, front: bool) -> (egui::Rect, egui::Response) {
-        if frame_key != self.frame_key {
-            self.frame_key = frame_key.to_string();
-            self.frame_front = front;
-            self.frame_pending = true;
-        }
-
+        self.look_at(frame_key, front);
         let (rect, response) = ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.0, 1.0)), egui::Sense::click_and_drag());
         let pixels_per_point = ui.ctx().pixels_per_point();
         let width = (rect.width() * pixels_per_point).round().max(1.0) as u32;
@@ -87,6 +87,39 @@ impl PreviewView {
         (rect, response)
     }
 
+    fn look_at(&mut self, frame_key: &str, front: bool) {
+        if frame_key != self.frame_key {
+            self.frame_key = frame_key.to_string();
+            self.frame_front = front;
+            self.frame_pending = true;
+        }
+    }
+
+    /// `show` for what plugins drew. The camera waits for `ready` when there is nothing to frame yet.
+    pub fn show_drawn(&mut self, ui: &mut Ui, scene: &DrawnScene, frame_key: &str, ready: bool) -> (egui::Rect, egui::Response) {
+        self.look_at(frame_key, false);
+        if self.frame_pending {
+            let bounds = scene.bounds();
+            if let Some((min, max)) = bounds {
+                self.frame(min, max);
+            }
+            self.frame_pending = bounds.is_none() && !ready;
+        }
+        let (rect, response) = ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.0, 1.0)), egui::Sense::click_and_drag());
+        let size = rect.size() * ui.ctx().pixels_per_point();
+        let view_proj = self.view_proj(rect);
+        let painter = ui.painter_at(rect);
+        if let Some(scenes) = &mut self.scenes {
+            let texture = scenes.draw(scene, view_proj, size.x.round() as u32, size.y.round() as u32, theme::BG_SCENE);
+            painter.image(texture, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        }
+        if !scene.errors.is_empty() {
+            let text = painter.layout(scene.errors.join("\n"), egui::FontId::proportional(12.0), theme::RED, (rect.width() - 20.0).max(20.0));
+            painter.galley(rect.left_top() + egui::vec2(10.0, 10.0), text, theme::RED);
+        }
+        (rect, response)
+    }
+
     /// Drag to orbit, scroll to zoom.
     pub fn orbit(&mut self, ui: &Ui, response: &egui::Response) {
         if response.dragged() {
@@ -123,7 +156,10 @@ impl PreviewView {
         self.frame_pending = false;
         // nothing to fit (an empty scene, a ui-only composition): keep the camera where it is
         let Some((min, max)) = report.bounds else { return };
-        let (min, max) = (Vec3::from(min), Vec3::from(max));
+        self.frame(Vec3::from(min), Vec3::from(max));
+    }
+
+    fn frame(&mut self, min: Vec3, max: Vec3) {
         let center = (min + max) * 0.5;
         let radius = (max - min).length() * 0.5;
         self.camera = if self.frame_front { OrbitCamera::framing_front(center, radius) } else { OrbitCamera::framing(center, radius) };

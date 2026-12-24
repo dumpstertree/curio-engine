@@ -4,6 +4,8 @@ use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, Text
 
 /// Behind the game and previews, text fields, and text drawn on the accent colour.
 pub const BG_PRIMARY: Color32 = Color32::from_rgb(0x0B, 0x0B, 0x0C);
+/// Behind the 3D view, light enough for dark models to stand out.
+pub const BG_SCENE: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x44);
 /// Every pane.
 pub const BG_SECONDARY: Color32 = Color32::from_rgb(0x11, 0x13, 0x16);
 pub const BG_TERTIARY: Color32 = Color32::from_rgb(0x1A, 0x1A, 0x1D);

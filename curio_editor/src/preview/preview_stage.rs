@@ -13,7 +13,7 @@ use habit::habit;
 use lighting::Light;
 use rendering_dynamic::asset::model_asset_animated::ModelAssetAnimated;
 use rendering_dynamic::facet::renderer_dynamic::RendererDynamic;
-use rendering_static::{ModelAsset, RendererStatic};
+use rendering_static::RendererStatic;
 use std::sync::atomic::{AtomicI16, Ordering};
 use std::sync::Arc;
 use ui_overlay::{SysRecordUi, UiNode};
@@ -111,7 +111,6 @@ impl PreviewStage {
 
         match &request.scene {
             PreviewScene::Empty => {}
-            PreviewScene::Model { uri } => self.spawn_model(world, &request.project_root, uri, &mut report),
             PreviewScene::Spine { uri, animation } => self.spawn_spine(world, &request.project_root, uri, animation, &mut report),
             PreviewScene::Composition { yaml } => self.spawn_composition(world, yaml, &mut report),
         }
@@ -120,24 +119,6 @@ impl PreviewStage {
         report.ui_boxes = std::mem::take(&mut shared.ui_boxes);
         report.ready = true;
         *shared = report;
-    }
-
-    fn spawn_model(&mut self, world: &mut Context3D, project_root: &str, uri: &str, report: &mut PreviewReport) {
-        let Some(asset) = lookup_uid(project_root, uri).and_then(|uid| Assets::try_load_asset::<ModelAsset>(&uid)) else {
-            report.error = Some(format!("Could not load {uri}"));
-            return;
-        };
-        report.mesh_count = asset.mesh.len();
-        report.triangle_count = asset.mesh.iter().map(|m| m.indicies.len() / 3).sum();
-        let mut bounds = PreviewBounds::default();
-        bounds.add_model(&asset, Mat4::IDENTITY);
-        report.bounds = bounds.get();
-        self.content = Some(
-            world
-                .spawner("preview-model")
-                .facet(RendererStatic::builder().asset(Some(asset)).build())
-                .spawn(),
-        );
     }
 
     fn spawn_spine(&mut self, world: &mut Context3D, project_root: &str, uri: &str, animation: &str, report: &mut PreviewReport) {

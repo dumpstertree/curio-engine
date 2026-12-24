@@ -1,13 +1,15 @@
 //! The Asset tab: the file tree (`asset_tree.rs`/`asset_state.rs`) and a preview of the selected file.
-//! `.glb`, `.anim` and `.comp` are drawn by the preview engine (`crate::preview`), PNGs by `png_viewer.rs`.
+//! Plugins show most types; `.anim` is drawn by the preview engine (`crate::preview`), PNGs by `png_viewer.rs`.
 
 use crate::fs_ops;
 use crate::icons::Icon;
 use crate::pane::Pane;
 use crate::panels::{asset_tree, left_panel, placeholder, plugin_tab, prefab_tab, text_tab, widgets};
 use crate::preview::{PreviewScene, PREVIEW_REPORT};
+use crate::scene::asset_object;
 use crate::state::EditorState;
 use crate::theme;
+use curio_editor_api::AssetPreview;
 use eframe::egui::{self, Ui};
 
 pub fn show_tree(ui: &mut Ui, state: &mut EditorState) {
@@ -86,14 +88,22 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState) {
 
     match ext.as_str() {
         ".png" => png_viewport(ui, state, &path),
-        ".glb" => glb_viewport(ui, state, &path),
         ".anim" => anim_viewport(ui, state, &path),
         ".comp" => prefab_tab::show_viewport(ui, state, &path),
         _ if fs_ops::is_yaml(&name) => text_tab::show(ui, state, &path),
         _ if state.plugins.asset_editor(&ext).is_some() => plugin_tab::show(ui, state, &path, &ext),
         _ => {
+            if let Some(preview) = state.plugins.preview(&ext) {
+                drawn_viewport(ui, state, &path, &preview);
+                return;
+            }
             file_header(ui, state, &name, false);
-            placeholder::message(ui, &format!("No preview for {name}"), theme::TEXT_MUTED);
+            let message = if state.plugins.is_building() {
+                "Loading the editor's plugins".to_string()
+            } else {
+                format!("No plugin that is switched on can show {name}. The menu lists them under Plugins")
+            };
+            placeholder::message(ui, &message, theme::TEXT_MUTED);
         }
     }
 }
@@ -129,6 +139,7 @@ fn file_header(ui: &mut Ui, state: &mut EditorState, name: &str, has_camera: boo
 pub fn preview_buttons(ui: &mut Ui, state: &mut EditorState) {
     if widgets::icon_button(ui, Icon::Reload, "Read the project's assets from disk again").clicked() {
         state.preview.reload_assets();
+        state.plugins.forget_assets();
     }
     if widgets::icon_button(ui, Icon::Camera, "Reset the camera").clicked() {
         state.preview.reset_camera();
@@ -161,16 +172,18 @@ fn png_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     egui::Image::new(&preview.texture).paint_at(ui, egui::Rect::from_center_size(area.center(), size * scale));
 }
 
-// ── GLB and Spine: drawn by the preview engine (`crate::preview`) ────────────
+// ── 3D: drawn by plugins, and Spine by the preview engine (`crate::preview`) ──
 
-fn glb_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
+/// A file some plugin shows as an object in 3D.
+fn drawn_viewport(ui: &mut Ui, state: &mut EditorState, path: &str, preview: &AssetPreview) {
     file_header(ui, state, file_name(path), true);
     let uri = project_uri(&state.project_path, path);
-    let project_root = state.project_path.clone();
-    let (_, response) = state
-        .preview
-        .show(ui, &project_root, PreviewScene::Model { uri }, path, false);
+    let scene = state
+        .plugins
+        .draw(vec![asset_object(preview, &uri)], Some(&uri));
+    let (_, response) = state.preview.show_drawn(ui, &scene, path, true);
     state.preview.orbit(ui, &response);
+    state.drawn_asset = Some((path.to_string(), scene.meshes.len(), scene.triangles()));
 }
 
 fn anim_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
@@ -210,7 +223,7 @@ fn project_uri(project_root: &str, path: &str) -> String {
     path.strip_prefix(&root).unwrap_or(path).to_string()
 }
 
-/// The `.glb`/`.anim` info comes from the preview engine's report on the scene it is showing.
+/// The `.anim` info comes from the preview engine's report on the scene it is showing.
 pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
     widgets::header(ui, state.focused == Pane::Right, |ui| widgets::title(ui, "Inspector"));
     widgets::body(ui, |ui| {
@@ -234,18 +247,17 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
                 let Some(preview) = state.png_preview.as_ref().filter(|p| p.path == path) else { return };
                 ("Image", vec![("width", format!("{} px", preview.width)), ("height", format!("{} px", preview.height))])
             }
-            ext @ (".glb" | ".anim") => {
+            ".anim" => {
                 let report = PREVIEW_REPORT.lock().clone();
                 if !state.preview_is_showing(&path) || report.error.is_some() {
                     return;
                 }
-                if ext == ".glb" {
-                    ("Mesh", vec![("meshes", report.mesh_count.to_string()), ("triangles", report.triangle_count.to_string())])
-                } else {
-                    ("Skeleton", vec![("bones", report.bone_count.to_string()), ("slots", report.slot_count.to_string()), ("animations", report.animations.len().to_string())])
-                }
+                ("Skeleton", vec![("bones", report.bone_count.to_string()), ("slots", report.slot_count.to_string()), ("animations", report.animations.len().to_string())])
             }
-            _ => return,
+            _ => match &state.drawn_asset {
+                Some((drawn, meshes, triangles)) if *drawn == path => ("Mesh", vec![("meshes", meshes.to_string()), ("triangles", triangles.to_string())]),
+                _ => return,
+            },
         };
         widgets::section(ui, None, title, false, |_| {});
         for (name, value) in rows {

@@ -35,6 +35,7 @@ members = [
     "curio_editor_tests/test_plugin",
     "optional_systems/camera",
     "optional_systems/rendering_static",
+    "optional_systems/rendering_static_editor",
     "optional_systems/spine",
     "optional_systems/spine_tests",
     "optional_systems/rendering_dynamic",

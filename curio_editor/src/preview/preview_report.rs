@@ -15,8 +15,6 @@ pub struct PreviewReport {
     pub failed: Option<(u64, u64)>,
     /// set when the runner has no GPU at all
     pub gpu_error: Option<String>,
-    pub mesh_count: usize,
-    pub triangle_count: usize,
     pub animations: Vec<String>,
     pub animation: String,
     pub bone_count: usize,

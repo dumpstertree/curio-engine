@@ -11,8 +11,13 @@ pub fn show(ctx: &egui::Context, state: &mut EditorState) {
     egui::Modal::new(egui::Id::new("plugins")).show(ctx, |ui| {
         ui.set_width(400.0);
         widgets::note(ui, "This project has editor plugins", theme::CREAM);
-        for folder in &state.plugins.folders {
-            widgets::note(ui, folder, theme::TEXT_PRIMARY);
+        for plugin in state
+            .plugins
+            .plugins
+            .iter()
+            .filter(|x| x.of_project && x.is_on())
+        {
+            widgets::note(ui, &plugin.name, theme::TEXT_PRIMARY);
         }
         widgets::note(ui, "They are code of the project that runs in the editor. Load them only if you trust where it comes from. This is asked once per project.", theme::TEXT_MUTED);
         ui.add_space(6.0);

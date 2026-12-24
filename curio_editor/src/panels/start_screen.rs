@@ -93,13 +93,13 @@ pub fn menu(ui: &mut Ui, state: &mut EditorState) {
             }
         });
     });
-    if !state.plugins.folders.is_empty()
-        && ui
-            .add_enabled(!state.plugins.is_building(), egui::Button::new("Reload plugins"))
-            .on_hover_text("Builds the project's editor plugins again")
-            .clicked()
+    if ui
+        .add_enabled(state.has_project(), egui::Button::new("Plugins"))
+        .on_hover_text("What the editor can open and draw, to switch on and off")
+        .clicked()
     {
-        state.plugins.reload();
+        state.start.shown = false;
+        state.plugins.window_open = true;
         ui.close_menu();
     }
     if ui

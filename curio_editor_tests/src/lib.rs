@@ -44,8 +44,12 @@ pub mod meta_file;
 pub mod penpot;
 #[path = "../../curio_editor/src/plugins/mod.rs"]
 pub mod plugins;
+#[path = "../../curio_editor/src/prefab_transforms.rs"]
+pub mod prefab_transforms;
 #[path = "../../curio_editor/src/prefab_types.rs"]
 pub mod prefab_types;
+#[path = "../../curio_editor/src/scene/mod.rs"]
+pub mod scene;
 
 // the composition editor
 #[path = "../../curio_editor/src/asset_manifest.rs"]
@@ -72,4 +76,5 @@ mod input_schemes_tests;
 mod new_project_tests;
 mod plugin_tests;
 mod prefab_undo_tests;
+mod scene_tests;
 mod yaml_tests;
