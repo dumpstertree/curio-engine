@@ -3,6 +3,7 @@
 
 mod app;
 mod asset_files;
+mod asset_manifest;
 mod asset_state;
 mod build;
 mod crystal_ball;
@@ -22,6 +23,7 @@ mod input_state;
 mod leave;
 mod log_level;
 mod log_line;
+mod manifest_entry;
 mod meta_file;
 mod new_project;
 mod pane;
@@ -31,10 +33,12 @@ mod plugins;
 mod png_viewer;
 mod prefab_facets;
 mod prefab_gizmo;
+mod prefab_history;
 mod prefab_picker;
 mod prefab_preview;
 mod prefab_resolver;
 mod prefab_state;
+mod prefab_step;
 mod prefab_transforms;
 mod prefab_types;
 mod preview;

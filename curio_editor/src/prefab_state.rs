@@ -11,10 +11,15 @@
 //! per-keystroke, so there's no need to throttle saves at all.
 
 use crate::design::AssetLink;
-use crate::fs_ops;
+use crate::meta_file::read_meta;
+use crate::prefab_history::PrefabHistory;
 use crate::prefab_resolver::{self, ResolvedGameObject};
+use crate::prefab_step::PrefabStep;
 use crate::prefab_types::{self, PrefabComponentRaw, PrefabGameObjectRaw};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+/// The object, facet index and name of a field.
+type FieldKey = (Vec<usize>, usize, String);
 
 pub struct PrefabState {
     pub file_path: Option<String>,
@@ -37,6 +42,11 @@ pub struct PrefabState {
     /// Set while the user is actively dragging a gizmo handle; `None`
     /// otherwise. See `GizmoDrag`'s doc comment and `prefab_gizmo.rs`.
     pub gizmo_drag: Option<GizmoDrag>,
+
+    /// By file, so coming back to a composition finds its steps again.
+    histories: HashMap<String, PrefabHistory>,
+    /// The field being dragged in the inspector, which sets a new value every frame but is one step to undo.
+    dragged_field: Option<FieldKey>,
 }
 
 impl PrefabState {
@@ -53,6 +63,8 @@ impl PrefabState {
             gizmo_mode: GizmoMode::default(),
             gizmo_space: GizmoSpace::default(),
             gizmo_drag: None,
+            histories: HashMap::new(),
+            dragged_field: None,
         }
     }
 
@@ -65,12 +77,24 @@ impl PrefabState {
         self.file_path = Some(path.to_string());
         self.selected_path = None;
         self.load_error = None;
-        self.link = fs_ops::read_meta(path).and_then(|meta| meta.link);
+        self.gizmo_drag = None;
+        self.dragged_field = None;
+        // the last file's contents must not be saved over one that fails to load
+        self.raw = None;
+        self.resolved = None;
+        self.link = read_meta(path).and_then(|meta| meta.link);
 
-        match fs_ops::read_file_bytes(path) {
+        match std::fs::read(path) {
             Ok(bytes) => match prefab_resolver::load_raw(&bytes) {
                 Ok(raw) => {
                     self.resolved = Some(prefab_resolver::resolve_node(project_root, &raw, &mut HashSet::new()));
+                    if self
+                        .histories
+                        .get(path)
+                        .is_some_and(|history| !history.fits(&raw))
+                    {
+                        self.histories.remove(path);
+                    }
                     self.raw = Some(raw);
                 }
                 Err(e) => self.load_error = Some(e),
@@ -90,13 +114,94 @@ impl PrefabState {
         self.resolved = Some(prefab_resolver::resolve_node(project_root, raw, &mut HashSet::new()));
 
         if let (Some(path), Ok(text)) = (&self.file_path, prefab_resolver::dump_raw(raw)) {
-            if let Err(e) = fs_ops::write_file_text(path, &text) {
+            if let Err(e) = std::fs::write(path, &text) {
                 eprintln!("[PrefabState] save failed: {e}");
             }
         }
     }
 
     pub fn apply(&mut self, action: PrefabAction, project_root: &str) {
+        self.apply_all(vec![action], project_root);
+    }
+
+    /// Applies what one frame asked for: one save, and one step to undo.
+    pub fn apply_all(&mut self, actions: Vec<PrefabAction>, project_root: &str) {
+        let field = match actions.last() {
+            Some(PrefabAction::SetComponentField(path, index, raw_field)) => Some((path.clone(), *index, prefab_types::split_field(raw_field).0)),
+            Some(_) => None,
+            None => return,
+        };
+        let before = self.step();
+        for action in actions {
+            self.change(action);
+        }
+        let (Some(before), Some(raw), Some(path)) = (before, &self.raw, &self.file_path) else { return };
+        if before.raw == *raw {
+            return;
+        }
+        let continues = field.is_some() && field == self.dragged_field;
+        self.histories
+            .entry(path.clone())
+            .or_default()
+            .edited(before, raw, continues);
+        self.dragged_field = field;
+        self.save_and_resolve(project_root);
+    }
+
+    /// Call once the pointer is up: the next change to the same field is a step of its own.
+    pub fn end_drag(&mut self) {
+        self.dragged_field = None;
+    }
+
+    fn step(&self) -> Option<PrefabStep> {
+        Some(PrefabStep {
+            raw: self.raw.clone()?,
+            selected: self.selected_path.clone(),
+        })
+    }
+
+    fn history(&self) -> Option<&PrefabHistory> {
+        let free = self.link.is_none() && self.gizmo_drag.is_none() && self.dragged_field.is_none();
+        self.histories
+            .get(self.file_path.as_ref()?)
+            .filter(|_| free)
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history().is_some_and(PrefabHistory::can_undo)
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history().is_some_and(PrefabHistory::can_redo)
+    }
+
+    pub fn undo(&mut self, project_root: &str) {
+        if self.can_undo() {
+            self.travel(PrefabHistory::undo, project_root);
+        }
+    }
+
+    pub fn redo(&mut self, project_root: &str) {
+        if self.can_redo() {
+            self.travel(PrefabHistory::redo, project_root);
+        }
+    }
+
+    fn travel(&mut self, to: fn(&mut PrefabHistory, PrefabStep) -> Option<PrefabStep>, project_root: &str) {
+        let (Some(now), Some(path)) = (self.step(), &self.file_path) else { return };
+        let Some(step) = self
+            .histories
+            .get_mut(path)
+            .and_then(|history| to(history, now))
+        else {
+            return;
+        };
+        self.raw = Some(step.raw);
+        self.selected_path = step.selected;
+        self.save_and_resolve(project_root);
+    }
+
+    fn change(&mut self, action: PrefabAction) {
         // Non-mutating actions (UI-only state) short-circuit before touching `raw`.
         match action {
             PrefabAction::ToggleExpand(key) => {
@@ -214,7 +319,6 @@ impl PrefabState {
         }
 
         self.raw = Some(new_raw);
-        self.save_and_resolve(project_root);
     }
 }
 

@@ -10,12 +10,14 @@
 //! (`EditorState`) passes `self.project_path`, which was already being
 //! loaded from `test.proj` correctly everywhere else.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 pub use crate::asset_files::{file_ext, resolve_conflict};
+pub use crate::asset_manifest::read_manifest;
 pub use crate::entry_type::EntryType;
-pub use crate::meta_file::{get_or_create_meta, read_meta, MetaFile};
+pub use crate::manifest_entry::ManifestEntry;
+pub use crate::meta_file::{get_or_create_meta, MetaFile};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -26,21 +28,6 @@ pub struct DirEntry {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ManifestEntry {
-    pub id: i16,
-    pub name: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub uri: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct AssetManifest {
-    #[serde(default)]
-    pub manifest: Vec<ManifestEntry>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -109,10 +96,6 @@ pub fn create_folder(path: &str) -> Result<(), String> {
 
 pub fn read_file_bytes(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| e.to_string())
-}
-
-pub fn write_file_text(path: &str, contents: &str) -> Result<(), String> {
-    std::fs::write(path, contents).map_err(|e| e.to_string())
 }
 
 pub fn copy_file(src: &str, dst: &str) -> Result<(), String> {
@@ -228,13 +211,6 @@ pub fn rebuild_manifest(project_root: &str) -> Result<(), String> {
     // assets were added, moved or changed: the preview engine rereads them
     crate::preview::PREVIEW_REQUEST.lock().reload_assets();
     Ok(())
-}
-
-pub fn read_manifest(project_root: &str) -> Vec<ManifestEntry> {
-    let Ok(text) = std::fs::read_to_string(format!("{project_root}/asset.manifest")) else { return Vec::new() };
-    serde_yaml::from_str::<AssetManifest>(&text)
-        .map(|m| m.manifest)
-        .unwrap_or_default()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

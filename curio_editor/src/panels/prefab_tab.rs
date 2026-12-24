@@ -15,7 +15,7 @@ use crate::prefab_types::{self, EntryType, FieldDescriptor, PrefabComponentRaw, 
 use crate::preview::PREVIEW_REPORT;
 use crate::state::EditorState;
 use crate::theme;
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, Key, Modifiers, RichText, Ui};
 use glam::Vec3;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -30,6 +30,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
         placeholder::message(ui, &format!("The composition failed to load: {err}"), theme::RED);
         return;
     }
+    undo_keys(ui, state, &project_root);
 
     let Some(resolved) = &state.prefab.resolved else {
         placeholder::message(ui, "Loading", theme::TEXT_MUTED);
@@ -152,6 +153,8 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     let mut pending_select: Option<Option<Vec<usize>>> = None;
     let mut gizmo_actions: Vec<PrefabAction> = Vec::new();
     let mut reload_assets = false;
+    let (can_undo, can_redo) = (state.prefab.can_undo(), state.prefab.can_redo());
+    let (mut undo, mut redo) = (false, false);
     let focused = state.focused == Pane::Center;
     let link = state.prefab.link.clone();
     let preview = &mut state.preview;
@@ -188,6 +191,11 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
                 }
                 if widgets::icon_button(ui, Icon::Camera, "Reset the camera").clicked() {
                     preview.reset_camera();
+                }
+                if link.is_none() {
+                    ui.add_space(4.0);
+                    redo = history_button(ui, Icon::Redo, "Redo (Ctrl+Shift+Z)", can_redo);
+                    undo = history_button(ui, Icon::Undo, "Undo (Ctrl+Z)", can_undo);
                 }
             });
         });
@@ -292,8 +300,30 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             .prefab
             .apply(PrefabAction::Select(new_selection), &project_root);
     }
-    for action in gizmo_actions {
-        state.prefab.apply(action, &project_root);
+    state.prefab.apply_all(gizmo_actions, &project_root);
+    if undo {
+        state.prefab.undo(&project_root);
+    }
+    if redo {
+        state.prefab.redo(&project_root);
+    }
+}
+
+fn history_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> bool {
+    ui.add_enabled_ui(enabled, |ui| widgets::icon_button(ui, icon, tooltip).clicked())
+        .inner
+}
+
+/// Ctrl+Z and Ctrl+Shift+Z or Ctrl+Y, unless a text field has the keyboard and undoes its own typing.
+fn undo_keys(ui: &Ui, state: &mut EditorState, project_root: &str) {
+    if ui.memory(|m| m.focused().is_some()) {
+        return;
+    }
+    let redo = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || i.consume_key(Modifiers::COMMAND, Key::Y));
+    if redo {
+        state.prefab.redo(project_root);
+    } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+        state.prefab.undo(project_root);
     }
 }
 
@@ -406,8 +436,9 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState, path: &str) {
             });
     });
 
-    for action in actions {
-        state.prefab.apply(action, &project_root);
+    state.prefab.apply_all(actions, &project_root);
+    if !ui.input(|i| i.pointer.any_down()) {
+        state.prefab.end_drag();
     }
 }
 
@@ -594,6 +625,7 @@ fn field_row(ui: &mut Ui, facet: &PrefabComponentRaw, field: &FieldDescriptor, f
                     }
                     return;
                 };
+                let before = number;
                 let whole = matches!(field.kind, EntryType::Int);
                 let mut drag = egui::DragValue::new(&mut number)
                     .speed(if whole { 0.2 } else { 0.05 })
@@ -602,10 +634,8 @@ fn field_row(ui: &mut Ui, facet: &PrefabComponentRaw, field: &FieldDescriptor, f
                     drag = drag.fixed_decimals(0);
                 }
                 let width = ui.available_width();
-                if ui
-                    .add_sized(egui::vec2(width, widgets::FIELD_HEIGHT), drag)
-                    .changed()
-                {
+                ui.add_sized(egui::vec2(width, widgets::FIELD_HEIGHT), drag);
+                if number != before {
                     let number = if whole { number.round() } else { number };
                     actions.push(set(&number.to_string()));
                 }
@@ -617,15 +647,16 @@ fn field_row(ui: &mut Ui, facet: &PrefabComponentRaw, field: &FieldDescriptor, f
                 let size = egui::vec2((ui.available_width() - gaps) / axes as f32, widgets::FIELD_HEIGHT);
                 ui.spacing_mut().button_padding.x = 2.0;
                 ui.spacing_mut().interact_size.x = 0.0;
-                let mut changed = false;
+                let before = numbers.clone();
                 for (number, axis) in numbers.iter_mut().zip(["X", "Y", "Z", "W"]).rev() {
                     let drag = egui::DragValue::new(number)
                         .speed(0.05)
                         .max_decimals(2)
                         .update_while_editing(false);
-                    changed |= ui.add_sized(size, drag).on_hover_text(axis).changed();
+                    ui.add_sized(size, drag).on_hover_text(axis);
                 }
-                if changed {
+                // not `changed()`: that is also true for a number typed over with itself
+                if numbers != before {
                     actions.push(set(&prefab_types::format_tuple(&numbers)));
                 }
             }

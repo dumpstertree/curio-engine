@@ -245,11 +245,6 @@ pub fn interact(ui: &mut Ui, rect: egui::Rect, view_proj: Mat4, camera_eye: Vec3
     // ── Start a new drag ─────────────────────────────────────────────────────
     if gizmo_drag.is_none() {
         if let (true, Some(axis), Some(p)) = (pressed_now, closest_hit, pointer) {
-            if !target.has_local_transform {
-                let seed = prefab_types::write_transform_fields(&prefab_types::default_component("Transform3D"), target.effective);
-                actions.push(PrefabAction::AddComponentWithFields(target.path.to_vec(), "Transform3D".to_string(), seed.fields));
-            }
-
             let start_value = match mode {
                 GizmoMode::Translate => target.effective.position,
                 GizmoMode::Rotate => target.effective.rotation,
@@ -365,9 +360,18 @@ pub fn interact(ui: &mut Ui, rect: egui::Rect, view_proj: Mat4, camera_eye: Vec3
         let comp_index = drag.comp_index;
         let drag_path = drag.path.clone();
 
-        if released_now {
+        // a click on a handle changes nothing, so it leaves no step to undo
+        let moved = live != drag.start_value;
+
+        if released_now && moved {
+            if !target.has_local_transform {
+                let seed = prefab_types::write_transform_fields(&prefab_types::default_component("Transform3D"), target.effective);
+                actions.push(PrefabAction::AddComponentWithFields(drag_path.clone(), "Transform3D".to_string(), seed.fields));
+            }
             let vec_str = prefab_types::format_vec3(live);
             actions.push(PrefabAction::SetComponentField(drag_path, comp_index, prefab_types::join_field(field_name(mode), &vec_str)));
+        }
+        if released_now {
             *gizmo_drag = None;
         }
 
