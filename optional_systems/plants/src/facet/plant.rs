@@ -1,0 +1,152 @@
+use crate::{PlantAsset, PlantModel};
+use curio_core::{Assets, Color, FieldState, Matrix4x4};
+use ext_rendering::DrawCall;
+use facet::facet;
+use gameplay::traits::field_override::FieldOverride;
+use plants_core::{Colour, GrowOptions};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+
+/// Draws one plant grown from a `.plant` design, at the detail level its distance from the camera calls for.
+#[facet]
+pub struct Plant {
+    pub plant: Option<Arc<PlantAsset>>,
+    /// Which plant; 0 picks one from its place in the world.
+    pub seed: u64,
+    /// Seeds count through the ones the designer approved.
+    pub approved_only: bool,
+    /// One of the plant's named states, or empty.
+    pub state: String,
+    /// In place of the plant's own; below 0 keeps it.
+    pub scale: f32,
+    pub age: f32,
+    pub leafiness: f32,
+    pub season: f32,
+    /// A colour the leaves lean to, as far as its alpha says.
+    pub tint: Color,
+    /// Off leaves it out of the sun and point light shadow maps.
+    pub cast_shadows: bool,
+    model: Option<Arc<PlantModel>>,
+    grown_for: u64,
+}
+
+impl Plant {
+    pub fn default() -> Plant {
+        Plant {
+            plant: None,
+            seed: 0,
+            approved_only: false,
+            state: String::new(),
+            scale: -1.0,
+            age: -1.0,
+            leafiness: -1.0,
+            season: -1.0,
+            tint: Color::default(),
+            cast_shadows: true,
+            model: None,
+            grown_for: 0,
+            owner: None,
+        }
+    }
+
+    pub fn new(plant: Arc<PlantAsset>) -> Plant {
+        Plant { plant: Some(plant), ..Plant::default() }
+    }
+
+    /// The seed it grows from at `world`: its own, or one from its place.
+    pub fn seed_at(&self, world: &Matrix4x4) -> u64 {
+        let seed = if self.seed != 0 {
+            self.seed
+        } else {
+            let mut hasher = DefaultHasher::new();
+            for i in 0..3 {
+                ((world.model[3][i] * 100.0).round() as i64).hash(&mut hasher);
+            }
+            hasher.finish() | 1
+        };
+        match (&self.plant, self.approved_only) {
+            (Some(plant), true) => plant.approved_seed(seed),
+            _ => seed,
+        }
+    }
+
+    /// What it asks `plants_core` to grow at `world`.
+    pub fn options(&self, world: &Matrix4x4) -> GrowOptions {
+        let own = |x: f32| (x >= 0.0).then_some(x);
+        let tint = (self.tint.as_a_01() > 0.0).then(|| (Colour::new(self.tint.as_r_01(), self.tint.as_g_01(), self.tint.as_b_01()), self.tint.as_a_01()));
+        GrowOptions {
+            seed: self.seed_at(world),
+            state: (!self.state.is_empty()).then(|| self.state.clone()),
+            scale: own(self.scale),
+            age: own(self.age),
+            leafiness: own(self.leafiness),
+            season: own(self.season),
+            tint,
+            ..Default::default()
+        }
+    }
+
+    /// The grown plant at `world`, grown again when the design or a field it grows by changed.
+    pub fn model(&mut self, world: &Matrix4x4) -> Option<Arc<PlantModel>> {
+        let plant = self.plant.clone()?;
+        let options = self.options(world);
+        let mut hasher = DefaultHasher::new();
+        (plant.instance_id, options.seed, &options.state).hash(&mut hasher);
+        [options.scale, options.age, options.leafiness, options.season]
+            .map(|x| x.map(f32::to_bits))
+            .hash(&mut hasher);
+        self.tint.hash(&mut hasher);
+        let key = hasher.finish();
+        if self.model.is_none() || self.grown_for != key {
+            self.model = Some(Arc::new(PlantModel::new(plant.grow(&options))));
+            self.grown_for = key;
+        }
+        self.model.clone()
+    }
+
+    /// What it looks like at `world`, `distance` metres from the camera.
+    pub fn draw_calls(&mut self, world: &Matrix4x4, distance: f32) -> Vec<DrawCall> {
+        let Some(model) = self.model(world) else { return vec![] };
+        model.draw_calls(world, model.level_at(distance), Color::white(), self.cast_shadows)
+    }
+}
+
+impl FieldOverride for Plant {
+    fn apply(&mut self, field: &str, value: &str) {
+        let value = value.trim();
+        let number = |x: f32| value.parse().unwrap_or(x);
+        match field {
+            "plant" => {
+                // an unknown name is ignored rather than panicking on the lookup
+                if let Some(uid) = Assets::try_lookup_key_for_name(value) {
+                    self.plant = Some(Assets::load_asset::<PlantAsset>(&uid));
+                }
+            }
+            "seed" => self.seed = value.parse().unwrap_or(self.seed),
+            "approved_only" => self.approved_only = value.parse().unwrap_or(self.approved_only),
+            "state" => self.state = value.trim_matches('"').to_string(),
+            "scale" => self.scale = number(self.scale),
+            "age" => self.age = number(self.age),
+            "leafiness" => self.leafiness = number(self.leafiness),
+            "season" => self.season = number(self.season),
+            "tint" => self.tint = value.parse().unwrap_or(self.tint),
+            "cast_shadows" => self.cast_shadows = value.parse().unwrap_or(self.cast_shadows),
+            _ => {}
+        }
+    }
+
+    fn get_state(&self) -> Vec<FieldState> {
+        // the asset is left out, as RendererStatic leaves its own: there is no name on it to give back
+        vec![
+            FieldState::new("seed", self.seed),
+            FieldState::new("approved_only", self.approved_only),
+            FieldState::new("state", self.state.clone()),
+            FieldState::new("scale", self.scale),
+            FieldState::new("age", self.age),
+            FieldState::new("leafiness", self.leafiness),
+            FieldState::new("season", self.season),
+            FieldState::new("tint", self.tint),
+            FieldState::new("cast_shadows", self.cast_shadows),
+        ]
+    }
+}

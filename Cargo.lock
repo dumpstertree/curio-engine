@@ -3965,6 +3965,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plants"
+version = "0.1.0"
+dependencies = [
+ "camera",
+ "ctor",
+ "curio_core",
+ "ext_rendering",
+ "facet",
+ "gameplay",
+ "habit",
+ "image 0.24.9",
+ "plants_core",
+ "rendering_static",
+ "serde",
+]
+
+[[package]]
 name = "plants_core"
 version = "0.1.0"
 dependencies = [
@@ -3976,6 +3993,23 @@ name = "plants_core_tests"
 version = "0.1.0"
 dependencies = [
  "plants_core",
+]
+
+[[package]]
+name = "plants_tests"
+version = "0.1.0"
+dependencies = [
+ "camera",
+ "curio_core",
+ "egui-wgpu",
+ "ext_rendering",
+ "gameplay",
+ "hecs",
+ "lighting",
+ "plants",
+ "plants_core",
+ "pollster 0.3.0",
+ "rendering",
 ]
 
 [[package]]
