@@ -287,7 +287,7 @@ impl SceneRenderer {
     fn bind(&mut self, texture: &GpuTexture) {
         let (device, layout, sampler) = (&self.gpu.device, &self.texture_layout, &self.sampler);
         let bound = self.textures.entry(texture.view()).or_insert_with(|| {
-            // the plugin was built with the editor's wgpu, or the loader would have refused it
+            // the engine stamp is checked, not wgpu itself: both have to come from the one lock file, as a game does
             let view = unsafe { &*(texture.view() as *const wgpu::TextureView) };
             (texture.clone(), bind_texture(device, layout, sampler, view), true)
         });
