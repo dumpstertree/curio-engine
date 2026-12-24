@@ -1,5 +1,5 @@
 use crate::build::{BuildMessage, BuildProgress};
-use crate::export::{ExportEvent, ExportSettings, Exported, Job};
+use crate::export::{own_platform, platform, ExportEvent, ExportSettings, Exported, Job, Platform};
 use curio_core::Project;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -10,6 +10,8 @@ use std::sync::Arc;
 pub struct ExportState {
     pub window_open: bool,
     pub settings: ExportSettings,
+    /// The id of the platform picked in the window; empty for this computer's own.
+    pub picked: String,
     /// `settings.leave_out` as it is typed, separated by commas.
     pub leave_out: String,
     /// Why the settings could not be read or saved.
@@ -35,6 +37,16 @@ impl ExportState {
             Err(e) => self.error = Some(format!("the project file could not be read: {e}")),
         }
         self.leave_out = self.settings.leave_out.join(", ");
+    }
+
+    pub fn platform(&self) -> &'static dyn Platform {
+        platform(&self.picked).unwrap_or_else(own_platform)
+    }
+
+    /// Shows another platform. What was said about the last export was not about that one.
+    pub fn pick(&mut self, platform: &str) {
+        self.picked = platform.to_string();
+        self.result = None;
     }
 
     pub fn is_running(&self) -> bool {
@@ -81,6 +93,7 @@ impl ExportState {
         let job = Job {
             project: project.clone(),
             settings,
+            platform: self.platform(),
             events: tx,
             cancelled: self.cancelled.clone(),
         };

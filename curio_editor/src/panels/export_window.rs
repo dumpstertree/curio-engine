@@ -1,6 +1,6 @@
-//! The Export window: what the game is called when it stands alone, and the file it became.
+//! The Export window: the platforms, what the game is called when it stands alone, and the file it became.
 
-use crate::export::{ExportSettings, Exported, Job};
+use crate::export::{platforms, ExportSettings, Exported, Job};
 use crate::icons::Icon;
 use crate::panels::widgets;
 use crate::state::EditorState;
@@ -8,7 +8,9 @@ use crate::theme;
 use eframe::egui::{self, RichText, Ui};
 use std::path::Path;
 
-const WIDTH: f32 = 480.0;
+const WIDTH: f32 = 600.0;
+const LIST_WIDTH: f32 = 130.0;
+const HEIGHT: f32 = 325.0;
 
 pub fn show(ctx: &egui::Context, state: &mut EditorState) {
     if !state.export.window_open {
@@ -25,20 +27,41 @@ pub fn show(ctx: &egui::Context, state: &mut EditorState) {
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             widgets::header(ui, true, |ui| {
-                widgets::title(ui, "Export for Linux");
+                widgets::title(ui, "Export");
                 widgets::right(ui, |ui| close = widgets::icon_button(ui, Icon::Cross, "Close").clicked());
             });
-            ui.add_space(5.0);
-            if cfg!(target_os = "linux") {
-                contents(ui, state);
-            } else {
-                widgets::note(ui, "A game can only be exported on Linux for now.", theme::CREAM);
-            }
-            ui.add_space(8.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEIGHT), egui::Sense::hover());
+            let (list, detail) = rect.split_left_right_at_x(rect.left() + LIST_WIDTH);
+            ui.painter()
+                .vline(list.right(), rect.y_range(), egui::Stroke::new(1.0_f32, theme::LINE));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(list.shrink2(egui::vec2(0.0, 5.0))), |ui| platform_list(ui, state));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(detail.shrink2(egui::vec2(0.0, 5.0))), |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| contents(ui, state));
+            });
         });
     // an export goes on behind a closed window
     if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) && ctx.memory(|m| m.focused().is_none()) {
         state.export.window_open = false;
+    }
+}
+
+fn platform_list(ui: &mut Ui, state: &mut EditorState) {
+    let shown = state.export.platform().id();
+    let running = state.export.is_running();
+    for platform in platforms() {
+        let on = platform.id() == shown;
+        let color = match platform.blocker() {
+            _ if on => theme::ACCENT,
+            None => theme::TEXT_PRIMARY,
+            Some(_) => theme::TEXT_MUTED,
+        };
+        let (row, _) = widgets::tree_row(ui, platform.id(), 0, on, None, |ui| widgets::row_label(ui, platform.name(), color));
+        // the rest of the window is about the one being exported until that ends
+        if row.clicked() && !running && !on {
+            state.export.pick(platform.id());
+        }
     }
 }
 
@@ -50,15 +73,17 @@ fn contents(ui: &mut Ui, state: &mut EditorState) {
         progress(ui, state);
         return;
     }
-    let settings = state.export.typed();
-    let problem = settings.problem(Path::new(&state.project_path));
+    let platform = state.export.platform();
+    let problem = platform
+        .blocker()
+        .or_else(|| state.export.typed().problem(Path::new(&state.project_path)));
     match &problem {
         Some(problem) => widgets::note(ui, problem, theme::CREAM),
-        None => widgets::note(ui, &format!("Makes one file that plays without the editor, in {}/", Job::FOLDER), theme::TEXT_MUTED),
+        None => widgets::note(ui, &format!("{} that plays without the editor, in {}/{}/", platform.makes(), Job::FOLDER, platform.id()), theme::TEXT_MUTED),
     }
     ui.add_space(4.0);
     widgets::row(ui, |ui| {
-        let button = egui::Button::new(RichText::new("Export").color(theme::ACCENT));
+        let button = egui::Button::new(RichText::new(format!("Export for {}", platform.name())).color(theme::ACCENT));
         if ui
             .add_enabled(problem.is_none() && state.export.error.is_none(), button)
             .clicked()
@@ -136,23 +161,23 @@ fn done(ui: &mut Ui, exported: &Exported) {
         .unwrap_or_default()
         .to_string_lossy();
     widgets::note(ui, &format!("{name}, {:.0} MB", exported.bytes as f64 / 1_000_000.0), theme::GREEN);
-    if let Some(glibc) = &exported.glibc {
-        widgets::note(ui, &format!("Runs on Linux with glibc {glibc} or newer. To reach older systems, export on an older one."), theme::TEXT_MUTED);
+    for note in &exported.notes {
+        widgets::note(ui, note, theme::TEXT_MUTED);
     }
-    if !exported.keyboard {
-        widgets::note(ui, "Players on X11 need libxkbcommon-x11 installed. Install it here and export again to include it.", theme::CREAM);
+    for warning in &exported.warnings {
+        widgets::note(ui, warning, theme::CREAM);
     }
     widgets::row(ui, |ui| {
         if ui.button("Show in folder").clicked() {
             if let Some(folder) = exported.file.parent() {
+                let opener = match std::env::consts::OS {
+                    "windows" => "explorer",
+                    "macos" => "open",
+                    _ => "xdg-open",
+                };
                 // reaped on a thread, so it does not stay behind as a zombie
                 let folder = folder.to_path_buf();
-                std::thread::spawn(move || {
-                    std::process::Command::new("xdg-open")
-                        .arg(folder)
-                        .status()
-                        .ok()
-                });
+                std::thread::spawn(move || std::process::Command::new(opener).arg(folder).status().ok());
             }
         }
     });

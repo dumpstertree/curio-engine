@@ -1,5 +1,6 @@
 use curio_core::Project;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 const KEY: &str = "export";
@@ -18,6 +19,9 @@ pub struct ExportSettings {
     /// Files and folders in `assets` that do not go with the game.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub leave_out: Vec<String>,
+    /// What another version of the editor keeps here, such as settings of one platform, so saving does not lose it.
+    #[serde(flatten)]
+    pub other: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for ExportSettings {
@@ -29,6 +33,7 @@ impl Default for ExportSettings {
             width: 1920,
             height: 1080,
             leave_out: vec![],
+            other: BTreeMap::new(),
         }
     }
 }

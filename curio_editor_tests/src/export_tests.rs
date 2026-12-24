@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
-    use crate::export::{icon, write_app_image, AppDir, ExportEvent, ExportSettings, ExportState, Exported, Job, SharedLibraries};
+    use crate::export::linux::{write_app_image, AppDir, SharedLibraries};
+    use crate::export::{icon, own_platform, platforms, ExportEvent, ExportSettings, ExportState, Exported, GameFiles, Job};
     use crate::new_project::NewProject;
     use backhand::{FilesystemReader, InnerNode};
     use curio_core::Project;
@@ -85,6 +86,51 @@ mod tests {
     }
 
     #[test]
+    fn settings_of_another_editor_are_kept() {
+        let dir = tempdir().unwrap();
+        let project = project(dir.path(), "name: Hall\nexport:\n  title: Hall\n  windows:\n    signed: true\n");
+        let mut settings = ExportSettings::read(&project).unwrap();
+        settings.title = "New".to_string();
+        settings.save(&project).unwrap();
+        let text = std::fs::read_to_string(dir.path().join("hall.proj")).unwrap();
+        assert!(text.contains("title: New") && text.contains("windows:\n    signed: true"), "{text}");
+    }
+
+    // ── platforms ────────────────────────────────────────────────────────────
+
+    #[test]
+    fn platforms_have_names_of_their_own_and_this_one_comes_first() {
+        let ids: std::collections::HashSet<_> = platforms().iter().map(|x| x.id()).collect();
+        assert_eq!(ids.len(), platforms().len());
+        assert_eq!(ExportState::default().platform().id(), own_platform().id());
+        #[cfg(target_os = "linux")]
+        assert!(own_platform().id() == "linux" && own_platform().blocker().is_none());
+    }
+
+    #[test]
+    fn a_platform_that_cannot_be_exported_to_says_so_before_anything_is_built() {
+        for platform in platforms()
+            .iter()
+            .copied()
+            .filter(|x| x.blocker().is_some())
+        {
+            let dir = tempdir().unwrap();
+            let (events, received) = mpsc::channel();
+            let job = Job {
+                project: project(dir.path(), PROJ),
+                settings: settings(),
+                platform,
+                events,
+                cancelled: Arc::default(),
+            };
+            job.run();
+            let said: Vec<_> = received.iter().collect();
+            assert!(matches!(&said[..], [ExportEvent::Done(Err(e))] if Some(e) == platform.blocker().as_ref()));
+            assert!(!dir.path().join("export").exists());
+        }
+    }
+
+    #[test]
     fn leave_out_is_typed_as_a_list() {
         let mut state = ExportState::default();
         state.leave_out = "raw/, assets/mesh/old ,,".to_string();
@@ -141,7 +187,14 @@ mod tests {
         }
         let exe = std::env::current_exe().unwrap();
         let settings = ExportSettings { leave_out: vec!["raw".to_string()], ..settings() };
-        let app = AppDir::create(&dir.path().join("AppDir"), "hall-proto", &settings, &project, &exe, &exe).unwrap();
+        let game = GameFiles {
+            id: "hall-proto".to_string(),
+            settings: &settings,
+            project: &project,
+            player: exe.clone(),
+            library: exe,
+        };
+        let app = AppDir::create(&dir.path().join("AppDir"), &game).unwrap();
         let file = dir.path().join("hall.AppImage");
         write_app_image(&app.folder, b"runtime", &file).unwrap();
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
@@ -189,6 +242,7 @@ mod tests {
         let job = Job {
             project,
             settings,
+            platform: own_platform(),
             events,
             cancelled: Arc::new(AtomicBool::new(cancelled)),
         };
@@ -239,7 +293,7 @@ mod tests {
         println!("{exported:?}");
         assert!(exported
             .file
-            .ends_with(format!("export/Hall Proto-0.1.0-{}.AppImage", std::env::consts::ARCH)));
+            .ends_with(format!("export/linux/Hall Proto-0.1.0-{}.AppImage", std::env::consts::ARCH)));
         let output = std::process::Command::new(&exported.file)
             .args(["--appimage-extract-and-run", "--curio-check"])
             .env("HOME", dir.path())

@@ -44,6 +44,10 @@ impl ExportedGame {
         std::fs::create_dir_all(&folder).map_err(failed)?;
         #[cfg(target_os = "linux")]
         link_assets(&self.folder.join("assets"), &folder.join("assets")).map_err(failed)?;
+        // a game without its assets may start anyway and be subtly wrong
+        #[cfg(not(target_os = "linux"))]
+        return Err("exported games cannot find their assets on this system yet".to_string());
+        #[cfg(target_os = "linux")]
         std::env::set_current_dir(&folder).map_err(failed)
     }
 }

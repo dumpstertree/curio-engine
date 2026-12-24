@@ -1,22 +1,22 @@
-//! Makes one file out of the open project that plays without the editor: on Linux an AppImage, which holds the player
-//! (`curio_engine`), the game's library, its assets and the shared libraries both need.
-mod app_dir;
-mod app_image;
+//! Turns the open project into something that plays without the editor. `Job` builds the game and its player (`curio_engine`),
+//! which is the same for every platform; a `Platform` packs them the way its players expect. A new one goes in `platforms`.
 mod cargo;
 mod export_event;
 mod export_settings;
 mod export_state;
 mod exported;
+mod game_files;
 mod icon;
 mod job;
-mod shared_libraries;
+pub mod linux;
+mod planned;
+mod platform;
 
-pub use app_dir::AppDir;
-pub use app_image::write_app_image;
 pub use export_event::ExportEvent;
 pub use export_settings::ExportSettings;
 pub use export_state::ExportState;
 pub use exported::Exported;
+pub use game_files::GameFiles;
 pub use icon::icon;
 pub use job::Job;
-pub use shared_libraries::SharedLibraries;
+pub use platform::{own_platform, platform, platforms, Platform};

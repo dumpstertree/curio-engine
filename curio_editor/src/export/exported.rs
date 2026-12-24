@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
 /// What an export left.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Exported {
     pub file: PathBuf,
     pub bytes: u64,
-    /// The oldest glibc it starts with, such as `2.39`.
-    pub glibc: Option<String>,
-    /// Whether it brings libxkbcommon-x11, which small systems lack.
-    pub keyboard: bool,
+    /// What to know before giving it to players.
+    pub notes: Vec<String>,
+    /// What may keep it from working for some of them.
+    pub warnings: Vec<String>,
 }
