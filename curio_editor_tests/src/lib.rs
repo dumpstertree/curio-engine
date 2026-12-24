@@ -12,6 +12,9 @@ pub mod build;
 #[path = "../../curio_editor/src/log_level.rs"]
 pub mod log_level;
 
+#[path = "../../curio_editor/src/export/mod.rs"]
+pub mod export;
+
 #[path = "../../curio_editor/src/git/mod.rs"]
 pub mod git;
 
@@ -46,6 +49,7 @@ pub mod prefab_types;
 
 mod build_tests;
 mod design_tests;
+mod export_tests;
 #[cfg(test)]
 mod fake_server;
 mod field_value_tests;

@@ -15,7 +15,8 @@
 //! pinned wgpu version, same required features) so the raw-pointer casts
 //! inside the plugin's `Gpu` struct resolve to identical wgpu types.
 
-use crate::plugin_loader::{self, load_library, lock_process_memory};
+use crate::exported_game::ExportedGame;
+use crate::plugin_loader::{self, load_library, load_library_in_place, lock_process_memory};
 use crate::project::Project;
 use crate::surface_blit::{SurfaceBlit, GAME_FORMAT};
 
@@ -44,6 +45,18 @@ impl CurioCabinet {
 
         window_owner.run();
     }
+
+    /// Plays an exported game. The working directory must be the game's own already (`ExportedGame::enter`).
+    pub fn play(game: ExportedGame) {
+        let portal = Portal {
+            width: game.width,
+            height: game.height,
+            ..Portal::fullscreen_1080()
+        };
+        let mut window_owner = CabinetWindowOwner::new(portal, Project::default());
+        window_owner.exported = Some(game);
+        window_owner.run();
+    }
 }
 
 pub struct CabinetWindowOwner {
@@ -54,6 +67,8 @@ pub struct CabinetWindowOwner {
     app_instance: Option<LoadedCurio>,
     _portal: Portal,
     project: Project,
+    // played instead of the project
+    exported: Option<ExportedGame>,
     // both must outlive the Services pointers into them
     logger: Box<Logger>,
     assets: Box<AssetPipeline>,
@@ -74,6 +89,7 @@ impl CabinetWindowOwner {
             app_instance: None,
             _portal: portal,
             project,
+            exported: None,
             logger: Box::new(Logger::new(Severity::Info)),
             assets: Box::new(AssetPipeline::new(AssetCache::new(100), AssetDatabase::new())),
             window: None,
@@ -199,9 +215,22 @@ impl ApplicationHandler for CabinetWindowOwner {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         // ── window ───────────────────────────────────────────────────────────
         let atts = Window::default_attributes()
-            .with_title("Curio")
+            .with_title(
+                self.exported
+                    .as_ref()
+                    .map_or("Curio", |game| game.title.as_str()),
+            )
             .with_inner_size(PhysicalSize::new(self._portal.width, self._portal.height))
             .with_resizable(true);
+        // the desktop finds the game's icon by this name
+        #[cfg(target_os = "linux")]
+        let atts = match &self.exported {
+            Some(game) => {
+                let atts = winit::platform::wayland::WindowAttributesExtWayland::with_name(atts, &game.id, &game.id);
+                winit::platform::x11::WindowAttributesExtX11::with_name(atts, &game.id, &game.id)
+            }
+            None => atts,
+        };
 
         let Ok(window) = event_loop.create_window(atts) else {
             panic!("Failed to create Window");
@@ -305,9 +334,14 @@ impl ApplicationHandler for CabinetWindowOwner {
         Services::set(services_ptr);
 
         // ── load the application plugin and open ─────────────────────────────
-        let path = self.project.library_folder();
-        let stem = expected_plugin_stem(self.project.project_path.as_str());
-        let mut loaded = load_curio(Path::new(&path), services_ptr, stem.as_deref());
+        let mut loaded = match &self.exported {
+            Some(game) => load_exported(game, services_ptr).unwrap_or_else(|e| panic!("{} could not be started: {e}", game.title)),
+            None => {
+                let path = self.project.library_folder();
+                let stem = expected_plugin_stem(self.project.project_path.as_str());
+                load_curio(Path::new(&path), services_ptr, stem.as_deref())
+            }
+        };
 
         loaded.curio.window_opened();
 
@@ -327,8 +361,9 @@ impl ApplicationHandler for CabinetWindowOwner {
         }
     }
 
-    fn window_event(&mut self, _: &winit::event_loop::ActiveEventLoop, _: winit::window::WindowId, event: winit::event::WindowEvent) {
+    fn window_event(&mut self, event_loop: &winit::event_loop::ActiveEventLoop, _: winit::window::WindowId, event: winit::event::WindowEvent) {
         match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => {
                 self.render_frame();
 
@@ -445,34 +480,60 @@ pub fn load_curio(folder: &Path, gpu: *const Services, preferred_stem: Option<&s
             eprintln!("load_library failed for {:?}: {}", path, e);
             continue;
         }
-        let lib = plugin_loader::library_slot().lock().unwrap();
-        let Some(lib) = lib.as_ref() else {
-            continue;
-        };
-        let curio = unsafe {
-            // look for curio_init — if not found this .so isn't a curio app
-            let f: Symbol<InitCurioFn> = if let Ok(f) = lib.get(b"curio_init") { f } else { continue };
-            // a plugin that panics in curio_init must not take the runner
-            // down with it — catch, report, and skip this library
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(gpu))) {
-                Ok(raw) if !raw.is_null() => Box::from_raw(raw),
-                Ok(_) => {
-                    eprintln!("curio_init null for {:?}", path);
-                    continue;
-                }
-                Err(payload) => {
-                    let msg = payload
-                        .downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                        .unwrap_or_else(|| "panic with no message".to_string());
-                    eprintln!("CURIO PLUGIN PANIC in {:?}:\n  {msg}\n  (the application crashed while initializing)", path);
-                    continue;
-                }
-            }
-        };
-        eprintln!("loaded: {}", curio.identity.name);
-        return LoadedCurio { curio };
+        if let Some(loaded) = init_curio(&path, gpu) {
+            return loaded;
+        }
     }
     panic!("No curio plugin found");
+}
+
+/// Runs the `curio_init` of the library loaded last; None when it has none or it fails.
+fn init_curio(path: &Path, gpu: *const Services) -> Option<LoadedCurio> {
+    let lib = plugin_loader::library_slot().lock().unwrap();
+    let lib = lib.as_ref()?;
+    let curio = unsafe {
+        // without a curio_init this library is not a curio app
+        let f: Symbol<InitCurioFn> = lib.get(b"curio_init").ok()?;
+        // a plugin that panics in curio_init must not take the runner
+        // down with it: catch, report, and skip this library
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(gpu))) {
+            Ok(raw) if !raw.is_null() => Box::from_raw(raw),
+            Ok(_) => {
+                eprintln!("curio_init null for {:?}", path);
+                return None;
+            }
+            Err(payload) => {
+                let msg = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_else(|| "panic with no message".to_string());
+                eprintln!("CURIO PLUGIN PANIC in {:?}:\n  {msg}\n  (the application crashed while initializing)", path);
+                return None;
+            }
+        }
+    };
+    eprintln!("loaded: {}", curio.identity.name);
+    Some(LoadedCurio { curio })
+}
+
+/// Loads an exported game's library and makes sure this player can run it, without starting the game.
+pub fn check_exported(game: &ExportedGame) -> Result<(), String> {
+    load_library_in_place(&game.library()).map_err(|e| e.to_string())?;
+    let lib = plugin_loader::library_slot().lock().unwrap();
+    let lib = lib.as_ref().ok_or("its library was unloaded")?;
+    let stamp = unsafe {
+        lib.get::<unsafe extern "C" fn() -> u64>(b"curio_engine_stamp")
+            .map(|f| f())
+            .map_err(|_| "it has no function marked #[curio_entry]")?
+    };
+    if stamp != curio_core::engine_stamp() {
+        return Err("the game and its player were built with different versions of the engine".to_string());
+    }
+    Ok(())
+}
+
+fn load_exported(game: &ExportedGame, gpu: *const Services) -> Result<LoadedCurio, String> {
+    check_exported(game)?;
+    init_curio(&game.library(), gpu).ok_or("it failed while starting".to_string())
 }

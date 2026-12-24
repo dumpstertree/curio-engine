@@ -3,6 +3,7 @@ pub mod asset_tree;
 pub mod center_panel;
 pub mod design_window;
 pub mod dock;
+pub mod export_window;
 pub mod git_menu;
 pub mod input_tab;
 pub mod inspector;

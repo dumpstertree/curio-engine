@@ -105,7 +105,11 @@ fn read_content(content: &Value) -> Option<UiPath> {
         }
         _ => return None,
     };
-    if path.commands.is_empty() { None } else { Some(path) }
+    if path.commands.is_empty() {
+        None
+    } else {
+        Some(path)
+    }
 }
 
 // SVG-imported shapes keep their `fill-rule` in `svg-attrs`; Penpot's own paths fill nonzero

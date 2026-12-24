@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests {
     use crate::text::{TextFile, TextFiles};
-    use crate::yaml::{SpanKind, Spans, YamlError, lines};
+    use crate::yaml::{lines, SpanKind, Spans, YamlError};
     use std::{fs, path::Path, time::Duration};
 
     /// The text with each key as <key> and each comment as (comment).

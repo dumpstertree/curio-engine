@@ -1,6 +1,6 @@
 use crate::asset_files::{resolve_conflict, texture_png};
 use crate::design::{AssetLink, DesignSource, ImportReport};
-use crate::meta_file::{MetaFile, free_id, get_or_create_meta, metas, read_meta, write_meta};
+use crate::meta_file::{free_id, get_or_create_meta, metas, read_meta, write_meta, MetaFile};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -27,6 +27,7 @@ pub fn show(ui: &mut Ui, state: &EditorState) {
         None => "Building".to_string(),
     };
     let (icon, text, fill) = match (state.compile_status, state.mode) {
+        (_, EditorMode::Stopped) if state.export.is_running() => (Icon::Reload, "Exporting", theme::CREAM),
         (CompileStatus::Compiling, _) => (Icon::Reload, building.as_str(), theme::CREAM),
         (CompileStatus::Error, _) => (Icon::Warning, "Build failed", theme::RED),
         (_, EditorMode::Playing) => (Icon::Play, "Playing", theme::ACCENT),

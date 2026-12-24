@@ -9,6 +9,7 @@ mod crystal_ball;
 mod design;
 mod dock_tab;
 mod entry_type;
+mod export;
 mod field_value;
 mod figma;
 mod frame_stats;

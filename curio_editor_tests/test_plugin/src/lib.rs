@@ -1,5 +1,5 @@
 //! A small editor plugin, which `plugin_tests.rs` builds and loads as the editor does.
-use curio_editor_api::{Asset, AssetEditor, EditorPlugin, egui::Ui};
+use curio_editor_api::{egui::Ui, Asset, AssetEditor, EditorPlugin};
 
 struct ShoutEditor {
     shown: usize,

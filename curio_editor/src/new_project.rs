@@ -105,7 +105,7 @@ impl NewProject {
 }
 
 /// The engine this editor was built from. A game has to use the same one, since the two share types across the library boundary.
-fn engine_root() -> Result<PathBuf, String> {
+pub fn engine_root() -> Result<PathBuf, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap_or(Path::new("/"));
