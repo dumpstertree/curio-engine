@@ -20,7 +20,7 @@ use crate::panels::text_view::TextView;
 use crate::plugins::PluginHost;
 use crate::png_viewer::PngPreview;
 use crate::prefab_state::PrefabState;
-use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PREVIEW_REQUEST};
+use crate::preview::{PreviewView, PREVIEW_LOG, PREVIEW_REQUEST};
 use crate::runner::capture::{Frame, CAPTURE_HEIGHT, CAPTURE_WIDTH};
 use crate::runner::{GameMessage, GameRunner, InputEvent, SHARED_DATA};
 use crate::screenshot;
@@ -28,6 +28,7 @@ use crate::start_state::StartState;
 use crate::text::TextFiles;
 use crate::theme;
 
+use curio_editor_api::Description;
 use egui_wgpu::RenderState;
 
 use curio_core::{EditTarget, EditableField, FieldEdit, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
@@ -198,10 +199,10 @@ pub struct EditorState {
 
     /// The 3D view of assets and compositions, drawn from what plugins make of them or by the preview engine on the runner thread
     pub preview: PreviewView,
-    /// The file a plugin last showed in 3D, with how many meshes and triangles it has.
-    pub drawn_asset: Option<(String, usize, usize)>,
-    /// the `.anim` being previewed and the animation picked for it (empty: its first)
-    pub spine_animation: (String, String),
+    /// The file a plugin last showed in 3D, with what it says about it.
+    pub drawn_asset: Option<(String, Description)>,
+    /// That file and the values picked for its fields, such as which animation to play.
+    pub picked: (String, Vec<(String, String)>),
 
     pub prefab: PrefabState,
     /// What the editor draws its window with; None when it runs without a GPU.
@@ -271,7 +272,7 @@ impl EditorState {
             png_preview_error: None,
             preview: PreviewView::new(gpu.clone()),
             drawn_asset: None,
-            spine_animation: (String::new(), String::new()),
+            picked: (String::new(), vec![]),
             prefab: PrefabState::new(),
             gpu,
         }
@@ -538,16 +539,6 @@ impl EditorState {
         self.game_thread = Some(std::thread::spawn(move || {
             GameRunner::new(rx, project).run();
         }));
-    }
-
-    /// Is the preview engine showing `path` (an `.anim`) as of its last report?
-    pub fn preview_is_showing(&self, path: &str) -> bool {
-        let request = PREVIEW_REQUEST.lock();
-        let uri = match &request.scene {
-            PreviewScene::Spine { uri, .. } => uri,
-            _ => return false,
-        };
-        path.ends_with(&format!("/{uri}")) && PREVIEW_REPORT.lock().generation == request.generation
     }
 
     pub fn ensure_png_preview(&mut self, ctx: &eframe::egui::Context, path: &str) {

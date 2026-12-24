@@ -1,6 +1,6 @@
 use crate::preview::{PreviewBounds, PreviewReport, PreviewRequest, PreviewScene, PreviewUiBox, PREVIEW_REPORT, PREVIEW_REQUEST};
 use camera::Camera;
-use curio_core::{AssetDatabaseListing, Assets, Color, Composition, Ledger, Nerve, NetworkModes, Quaternion, Vector3};
+use curio_core::{Color, Composition, Ledger, Nerve, NetworkModes, Quaternion, Vector3};
 use gameplay::{
     built_in::facet::transform::transform3d::Transform3D,
     context_3d::Context3D,
@@ -11,15 +11,10 @@ use gameplay::{
 use glam::{Mat4, Quat, Vec3};
 use habit::habit;
 use lighting::Light;
-use rendering_dynamic::asset::model_asset_animated::ModelAssetAnimated;
 use rendering_dynamic::facet::renderer_dynamic::RendererDynamic;
 use rendering_static::RendererStatic;
-use std::sync::atomic::{AtomicI16, Ordering};
 use std::sync::Arc;
 use ui_overlay::{SysRecordUi, UiNode};
-
-// uids for files the manifest does not list yet; each load gets a fresh one so the asset cache never serves an old copy
-static NEXT_UNLISTED_UID: AtomicI16 = AtomicI16::new(-1000);
 
 /// Spawns the scene the editor asked for (`PREVIEW_REQUEST`) into the preview Curio, keeps the camera on the
 /// editor's orbit and reports what it found (`PREVIEW_REPORT`). Linked only into the editor, so games never run it.
@@ -111,7 +106,6 @@ impl PreviewStage {
 
         match &request.scene {
             PreviewScene::Empty => {}
-            PreviewScene::Spine { uri, animation } => self.spawn_spine(world, &request.project_root, uri, animation, &mut report),
             PreviewScene::Composition { yaml } => self.spawn_composition(world, yaml, &mut report),
         }
 
@@ -119,40 +113,6 @@ impl PreviewStage {
         report.ui_boxes = std::mem::take(&mut shared.ui_boxes);
         report.ready = true;
         *shared = report;
-    }
-
-    fn spawn_spine(&mut self, world: &mut Context3D, project_root: &str, uri: &str, animation: &str, report: &mut PreviewReport) {
-        let Some(asset) = lookup_uid(project_root, uri).and_then(|uid| Assets::try_load_asset::<ModelAssetAnimated>(&uid)) else {
-            report.error = Some(format!("Could not load {uri}"));
-            return;
-        };
-        report.animations = asset.animation_names();
-        report.bone_count = asset.bone_count();
-        report.slot_count = asset.slot_count();
-        // RendererDynamic panics on an animation the skeleton does not have
-        let Some(animation) = report
-            .animations
-            .iter()
-            .find(|name| name.as_str() == animation)
-            .or(report.animations.first())
-            .cloned()
-        else {
-            report.error = Some(format!("{uri} has no animations"));
-            return;
-        };
-        let mut bounds = PreviewBounds::default();
-        for frame in asset.get_animation(&animation).all_frames() {
-            for model in frame.mesh() {
-                bounds.add_model(model, Mat4::IDENTITY);
-            }
-        }
-        report.bounds = bounds.get();
-        report.animation = animation.clone();
-        let renderer = RendererDynamic::builder()
-            .asset(Some(asset))
-            .animation(&animation, true)
-            .build();
-        self.content = Some(world.spawner("preview-spine").facet(renderer).spawn());
     }
 
     fn spawn_composition(&mut self, world: &mut Context3D, yaml: &str, report: &mut PreviewReport) {
@@ -209,19 +169,6 @@ impl PreviewStage {
         report.ui_boxes = boxes;
         report.viewport = [viewport.x, viewport.y];
     }
-}
-
-/// The asset's uid by its manifest name; a file the manifest does not list is read from disk and listed now.
-fn lookup_uid(project_root: &str, uri: &str) -> Option<i16> {
-    if let Some(uid) = Assets::try_lookup_key_for_name(uri) {
-        return Some(uid);
-    }
-    let bytes = std::fs::read(format!("{project_root}/{uri}"))
-        .ok()
-        .filter(|b| !b.is_empty())?;
-    let uid = NEXT_UNLISTED_UID.fetch_sub(1, Ordering::SeqCst);
-    Assets::append_listing(format!("{uri}#{uid}"), uid, AssetDatabaseListing::Embedded(bytes));
-    Some(uid)
 }
 
 fn collect_paths(form: &Form, path: Vec<usize>, out: &mut Vec<(Form, Vec<usize>)>) {

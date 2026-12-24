@@ -19,7 +19,7 @@ pub fn with_asset_paths(project_root: &str, full: &PrefabGameObjectRaw) -> Prefa
 }
 
 /// The preview engine still draws whole compositions that have one of these, until plugins draw them all.
-const DRAWN_BY_PREVIEW: &[&str] = &["RendererDynamic", "RendererImage", "RendererText", "UiNode"];
+const DRAWN_BY_PREVIEW: &[&str] = &["RendererImage", "RendererText", "UiNode"];
 
 /// Whether `node` has something only the preview engine draws. Ui needs no transform, so this looks at every facet.
 pub fn needs_preview(node: &PrefabGameObjectRaw, plugin_facets: &[String]) -> bool {
@@ -32,11 +32,13 @@ pub fn needs_preview(node: &PrefabGameObjectRaw, plugin_facets: &[String]) -> bo
                 .any(|x| needs_preview(x, plugin_facets)))
 }
 
-/// `tree` as `with_asset_paths` gives it. Models are left out unless a plugin draws them, so switching that plugin off
-/// hides them here too.
-pub fn composition_scene(mut tree: PrefabGameObjectRaw, plugin_facets: &[String]) -> PreviewScene {
-    if !plugin_facets.iter().any(|x| x == "RendererStatic") {
-        remove_facet(&mut tree, "RendererStatic");
+/// `tree` as `with_asset_paths` gives it. What plugins draw is left out when none does, so switching one off hides its
+/// facets here too, but not while they are still `loading`.
+pub fn composition_scene(mut tree: PrefabGameObjectRaw, plugin_facets: &[String], loading: bool) -> PreviewScene {
+    for facet in ["RendererStatic", "RendererDynamic"] {
+        if !loading && !plugin_facets.iter().any(|x| x == facet) {
+            remove_facet(&mut tree, facet);
+        }
     }
     match prefab_resolver::dump_raw(&tree) {
         Ok(yaml) => PreviewScene::Composition { yaml },

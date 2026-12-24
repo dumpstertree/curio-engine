@@ -1,11 +1,12 @@
 use crate::guarded::guard;
-use crate::{AssetPreview, DrawnMesh, FacetRenderer, SceneObject};
+use crate::{AssetPreview, Description, Drawing, FacetRenderer, SceneObject};
 
 /// A `FacetRenderer` whose panics come back as errors, for the reason `Guarded` gives.
 pub trait GuardedRenderer {
     fn facets(&self) -> Result<Vec<String>, String>;
     fn previews(&self) -> Result<Vec<AssetPreview>, String>;
-    fn draw(&mut self, objects: &[SceneObject]) -> Result<Vec<DrawnMesh>, String>;
+    fn describe(&mut self, object: &SceneObject) -> Result<Description, String>;
+    fn draw(&mut self, objects: &[SceneObject], time: f64) -> Result<Drawing, String>;
 }
 
 impl<T: FacetRenderer> GuardedRenderer for T {
@@ -22,10 +23,14 @@ impl<T: FacetRenderer> GuardedRenderer for T {
         guard(|| FacetRenderer::previews(self))
     }
 
-    fn draw(&mut self, objects: &[SceneObject]) -> Result<Vec<DrawnMesh>, String> {
+    fn describe(&mut self, object: &SceneObject) -> Result<Description, String> {
+        guard(|| FacetRenderer::describe(self, object))
+    }
+
+    fn draw(&mut self, objects: &[SceneObject], time: f64) -> Result<Drawing, String> {
         guard(|| {
-            let mut out = vec![];
-            FacetRenderer::draw(self, objects, &mut out);
+            let mut out = Drawing::default();
+            FacetRenderer::draw(self, objects, time, &mut out);
             out
         })
     }

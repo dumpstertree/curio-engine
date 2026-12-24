@@ -1,11 +1,10 @@
 //! The Asset tab: the file tree (`asset_tree.rs`/`asset_state.rs`) and a preview of the selected file.
-//! Plugins show most types; `.anim` is drawn by the preview engine (`crate::preview`), PNGs by `png_viewer.rs`.
+//! Plugins show most types; PNGs are shown by `png_viewer.rs`.
 
 use crate::fs_ops;
 use crate::icons::Icon;
 use crate::pane::Pane;
 use crate::panels::{asset_tree, left_panel, placeholder, plugin_tab, prefab_tab, text_tab, widgets};
-use crate::preview::{PreviewScene, PREVIEW_REPORT};
 use crate::scene::asset_object;
 use crate::state::EditorState;
 use crate::theme;
@@ -88,7 +87,6 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState) {
 
     match ext.as_str() {
         ".png" => png_viewport(ui, state, &path),
-        ".anim" => anim_viewport(ui, state, &path),
         ".comp" => prefab_tab::show_viewport(ui, state, &path),
         _ if fs_ops::is_yaml(&name) => text_tab::show(ui, state, &path),
         _ if state.plugins.asset_editor(&ext).is_some() => plugin_tab::show(ui, state, &path, &ext),
@@ -97,7 +95,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState) {
                 drawn_viewport(ui, state, &path, &preview);
                 return;
             }
-            file_header(ui, state, &name, false);
+            file_header(ui, state, &name);
             let message = if state.plugins.is_building() {
                 "Loading the editor's plugins".to_string()
             } else {
@@ -124,15 +122,10 @@ pub fn show_inspector_for_selected(ui: &mut Ui, state: &mut EditorState) {
     }
 }
 
-/// The header over a preview: the file's name, and the camera buttons when the preview engine draws it.
-fn file_header(ui: &mut Ui, state: &mut EditorState, name: &str, has_camera: bool) {
+/// The header over a file: its name.
+fn file_header(ui: &mut Ui, state: &EditorState, name: &str) {
     widgets::header(ui, state.focused == Pane::Center, |ui| {
-        widgets::right(ui, |ui| {
-            if has_camera {
-                preview_buttons(ui, state);
-            }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| widgets::title(ui, name));
-        });
+        widgets::title(ui, name);
     });
 }
 
@@ -153,7 +146,7 @@ fn file_name(path: &str) -> &str {
 // ── PNG ──────────────────────────────────────────────────────────────────────
 
 fn png_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
-    file_header(ui, state, file_name(path), false);
+    file_header(ui, state, file_name(path));
     let ctx = ui.ctx().clone();
     state.ensure_png_preview(&ctx, path);
 
@@ -172,49 +165,55 @@ fn png_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     egui::Image::new(&preview.texture).paint_at(ui, egui::Rect::from_center_size(area.center(), size * scale));
 }
 
-// ── 3D: drawn by plugins, and Spine by the preview engine (`crate::preview`) ──
+// ── 3D ───────────────────────────────────────────────────────────────────────
 
-/// A file some plugin shows as an object in 3D.
+/// A file some plugin shows as an object in 3D, with what can be picked for it in the header.
 fn drawn_viewport(ui: &mut Ui, state: &mut EditorState, path: &str, preview: &AssetPreview) {
-    file_header(ui, state, file_name(path), true);
     let uri = project_uri(&state.project_path, path);
-    let scene = state
-        .plugins
-        .draw(vec![asset_object(preview, &uri)], Some(&uri));
-    let (_, response) = state.preview.show_drawn(ui, &scene, path, true);
-    state.preview.orbit(ui, &response);
-    state.drawn_asset = Some((path.to_string(), scene.meshes.len(), scene.triangles()));
-}
-
-fn anim_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
-    let uri = project_uri(&state.project_path, path);
-    if state.spine_animation.0 != path {
-        state.spine_animation = (path.to_string(), String::new());
+    let mut object = asset_object(preview, &uri);
+    let description = state.plugins.describe(&object, Some(&uri));
+    if state.picked.0 != path {
+        state.picked = (path.to_string(), vec![]);
     }
-    let report = PREVIEW_REPORT.lock().clone();
+    let mut chosen = vec![];
+    for (field, values) in &description.choices {
+        let picked = state
+            .picked
+            .1
+            .iter()
+            .find(|(x, value)| x == field && values.contains(value));
+        if let Some(value) = picked.map(|(_, value)| value).or(values.first()) {
+            chosen.push((field.clone(), value.clone()));
+        }
+    }
     widgets::header(ui, state.focused == Pane::Center, |ui| {
         widgets::right(ui, |ui| {
             preview_buttons(ui, state);
-            egui::ComboBox::from_id_salt("anim_selector")
-                .selected_text(if report.animation.is_empty() { "(none)" } else { &report.animation })
-                .icon(left_panel::chevron)
-                .show_ui(ui, |ui| {
-                    for name in &report.animations {
-                        if ui
-                            .selectable_label(*name == report.animation, name)
-                            .clicked()
-                        {
-                            state.spine_animation.1 = name.clone();
+            for (field, value) in &mut chosen {
+                let values = description.choices.iter().find(|(x, _)| x == field);
+                egui::ComboBox::from_id_salt(("preview_choice", &*field))
+                    .selected_text(value.as_str())
+                    .icon(left_panel::chevron)
+                    .show_ui(ui, |ui| {
+                        for name in values.iter().flat_map(|(_, x)| x) {
+                            ui.selectable_value(value, name.clone(), name);
                         }
-                    }
-                });
+                    })
+                    .response
+                    .on_hover_text(field.as_str());
+            }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| widgets::title(ui, file_name(path)));
         });
     });
-    let project_root = state.project_path.clone();
-    let scene = PreviewScene::Spine { uri, animation: state.spine_animation.1.clone() };
-    let (_, response) = state.preview.show(ui, &project_root, scene, path, true);
+    state.picked.1 = chosen.clone();
+    object.fields.extend(chosen);
+    let time = ui.input(|i| i.time);
+    let scene = state.plugins.draw(vec![object], time, Some(&uri));
+    let (_, response) = state
+        .preview
+        .show_drawn(ui, &scene, path, preview.front, true);
     state.preview.orbit(ui, &response);
+    state.drawn_asset = Some((path.to_string(), description));
 }
 
 /// The asset's path from the project root, the name `asset.manifest` lists it under.
@@ -223,7 +222,7 @@ fn project_uri(project_root: &str, path: &str) -> String {
     path.strip_prefix(&root).unwrap_or(path).to_string()
 }
 
-/// The `.anim` info comes from the preview engine's report on the scene it is showing.
+/// What a plugin says about the file it shows comes from the last frame.
 pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
     widgets::header(ui, state.focused == Pane::Right, |ui| widgets::title(ui, "Inspector"));
     widgets::body(ui, |ui| {
@@ -245,23 +244,16 @@ pub fn show_inspector(ui: &mut Ui, state: &mut EditorState) {
         let (title, rows) = match fs_ops::file_ext(file_name(&path)).as_str() {
             ".png" => {
                 let Some(preview) = state.png_preview.as_ref().filter(|p| p.path == path) else { return };
-                ("Image", vec![("width", format!("{} px", preview.width)), ("height", format!("{} px", preview.height))])
-            }
-            ".anim" => {
-                let report = PREVIEW_REPORT.lock().clone();
-                if !state.preview_is_showing(&path) || report.error.is_some() {
-                    return;
-                }
-                ("Skeleton", vec![("bones", report.bone_count.to_string()), ("slots", report.slot_count.to_string()), ("animations", report.animations.len().to_string())])
+                ("Image", vec![("width".to_string(), format!("{} px", preview.width)), ("height".to_string(), format!("{} px", preview.height))])
             }
             _ => match &state.drawn_asset {
-                Some((drawn, meshes, triangles)) if *drawn == path => ("Mesh", vec![("meshes", meshes.to_string()), ("triangles", triangles.to_string())]),
+                Some((drawn, description)) if *drawn == path && !description.facts.is_empty() => (description.title.as_str(), description.facts.clone()),
                 _ => return,
             },
         };
         widgets::section(ui, None, title, false, |_| {});
         for (name, value) in rows {
-            widgets::values(ui, 0, name, &[value]);
+            widgets::values(ui, 0, &name, &[value]);
         }
     });
 }

@@ -15,10 +15,6 @@ pub struct PreviewReport {
     pub failed: Option<(u64, u64)>,
     /// set when the runner has no GPU at all
     pub gpu_error: Option<String>,
-    pub animations: Vec<String>,
-    pub animation: String,
-    pub bone_count: usize,
-    pub slot_count: usize,
     /// world-space box around what was spawned, for framing the camera
     pub bounds: Option<([f32; 3], [f32; 3])>,
     pub ui_boxes: Vec<PreviewUiBox>,

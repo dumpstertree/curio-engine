@@ -17,6 +17,8 @@ mod asset;
 mod asset_editor;
 mod asset_preview;
 mod build_check;
+mod description;
+mod drawing;
 mod drawn_mesh;
 mod editor_plugin;
 mod engine_link;
@@ -32,6 +34,8 @@ pub use asset::Asset;
 pub use asset_editor::AssetEditor;
 pub use asset_preview::AssetPreview;
 pub use build_check::{stamp, EGUI_BUILD};
+pub use description::Description;
+pub use drawing::Drawing;
 pub use drawn_mesh::DrawnMesh;
 pub use editor_plugin::{start, EditorPlugin};
 /// Draw with this one, never with an egui of the plugin's own.

@@ -10,7 +10,7 @@ use crate::prefab_gizmo::{self, GizmoTarget};
 use crate::prefab_preview;
 use crate::prefab_resolver;
 use crate::prefab_state::{GizmoMode, GizmoSpace, PrefabAction};
-use crate::prefab_transforms::{self, RendererKind};
+use crate::prefab_transforms;
 use crate::prefab_types::{self, EntryType, FieldDescriptor, PrefabComponentRaw, PrefabGameObjectRaw};
 use crate::preview::PREVIEW_REPORT;
 use crate::scene::composition_objects;
@@ -141,9 +141,10 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
         .and_then(|p| prefab_types::get_node_at_path(&preview_raw, p))
         .is_some_and(|n| n.components.iter().any(|c| c.kind == "UiNode"));
 
-    let entries = prefab_transforms::collect_render_entries(&project_root, &preview_raw);
     let tree = prefab_preview::with_asset_paths(&project_root, &preview_raw);
-    let drawn = state.plugins.draw(composition_objects(&tree), None);
+    let drawn = state
+        .plugins
+        .draw(composition_objects(&tree), ui.input(|i| i.time), None);
     let old_preview = prefab_preview::needs_preview(&tree, &drawn.facets);
     let plugins_ready = !state.plugins.is_building();
     if state.prefab.camera_reset_requested {
@@ -203,9 +204,9 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
         });
 
         let (rect, response) = if old_preview {
-            preview.show(ui, &project_root, prefab_preview::composition_scene(tree, &drawn.facets), path, false)
+            preview.show(ui, &project_root, prefab_preview::composition_scene(tree, &drawn.facets, !plugins_ready), path)
         } else {
-            preview.show_drawn(ui, &drawn, path, plugins_ready)
+            preview.show_drawn(ui, &drawn, path, false, plugins_ready)
         };
         let view_proj = preview.view_proj(rect);
         let camera_eye = preview.camera.eye();
@@ -245,32 +246,10 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             }
         }
 
-        // Spine (RendererDynamic) objects have no triangles to pick, so each gets a clickable marker
-        let mut marker_click: Option<Vec<usize>> = None;
-        for entry in entries
-            .iter()
-            .filter(|e| e.renderer_kind == RendererKind::Dynamic)
-        {
-            let world_pos = entry.world_matrix.transform_point3(Vec3::ZERO);
-            if let Some(screen_pos) = world_to_screen(world_pos, view_proj, rect) {
-                let is_selected = selected_path.as_deref() == Some(entry.path.as_slice());
-                let color = if is_selected { theme::ACCENT } else { theme::CREAM };
-                ui.painter().circle_filled(screen_pos, 5.0, color);
-                ui.painter()
-                    .text(screen_pos + egui::vec2(8.0, -4.0), egui::Align2::LEFT_CENTER, &entry.name, egui::FontId::proportional(11.0), color);
-                let marker_rect = egui::Rect::from_center_size(screen_pos, egui::vec2(14.0, 14.0));
-                if !gizmo_owns_input && ui.rect_contains_pointer(marker_rect) && ui.input(|i| i.pointer.primary_clicked()) {
-                    marker_click = Some(entry.path.clone());
-                }
-            }
-        }
-
         if !gizmo_owns_input {
             preview.orbit(ui, &response);
 
-            if let Some(path) = marker_click {
-                pending_select = Some(Some(path));
-            } else if response.clicked() && !response.dragged() {
+            if response.clicked() && !response.dragged() {
                 if let Some(pointer) = response.interact_pointer_pos() {
                     let local = pointer - rect.min;
                     // the ui overlay paints over the 3D scene, so its boxes are hit first, topmost first
