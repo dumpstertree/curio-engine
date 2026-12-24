@@ -22,6 +22,13 @@ impl BuildProgress {
         })
     }
 
+    /// Takes in what was read next. A line about one crate between two redraws must not empty the bar.
+    pub fn advance(&mut self, next: BuildProgress) {
+        if next.total > 0 || self.total == 0 {
+            *self = next;
+        }
+    }
+
     /// From 0 to 1; None while the total is not known.
     pub fn fraction(&self) -> Option<f32> {
         (self.total > 0).then(|| (self.done as f32 / self.total as f32).min(1.0))

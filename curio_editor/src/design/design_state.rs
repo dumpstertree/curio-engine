@@ -1,4 +1,4 @@
-use crate::design::{DesignEvent, DesignKeys, DesignSource, DesignSources, ImportReport, fetch, unlink};
+use crate::design::{fetch, unlink, DesignEvent, DesignKeys, DesignSource, DesignSources, ImportReport};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};

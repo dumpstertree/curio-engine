@@ -1,4 +1,4 @@
-use crate::plugins::{PluginEvent, PluginList, TrustedProjects, build, load};
+use crate::plugins::{build, load, PluginEvent, PluginList, TrustedProjects};
 use curio_editor_api::{EditorPlugin, Guarded};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};

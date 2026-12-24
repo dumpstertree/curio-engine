@@ -7,6 +7,7 @@
 use crate::build::{BuildMessage, BuildProgress, CargoReader};
 use crate::design::DesignState;
 use crate::dock_tab::DockTab;
+use crate::export::ExportState;
 use crate::frame_stats::FrameStats;
 use crate::fs_ops;
 use crate::git::GitState;
@@ -171,6 +172,7 @@ pub struct EditorState {
     pub asset: crate::asset_state::AssetState,
     pub design: DesignState,
     pub plugins: PluginHost,
+    pub export: ExportState,
     /// The text files the Asset tab has open.
     pub files: TextFiles,
     pub text_view: TextView,
@@ -248,6 +250,7 @@ impl EditorState {
             asset: crate::asset_state::AssetState::new(),
             design,
             plugins,
+            export: ExportState::default(),
             files: TextFiles::default(),
             text_view: TextView::default(),
             leave: None,
@@ -329,7 +332,7 @@ impl EditorState {
 
     /// Whether git may replace the project's files: not while a game runs or is being built from them.
     pub fn can_change_files(&self) -> bool {
-        self.mode == EditorMode::Stopped && self.compile_status != CompileStatus::Compiling && !self.design.is_fetching()
+        self.mode == EditorMode::Stopped && self.compile_status != CompileStatus::Compiling && !self.design.is_fetching() && !self.export.is_running()
     }
 
     pub fn tick_git(&mut self, ctx: &eframe::egui::Context) {
@@ -348,6 +351,7 @@ impl EditorState {
         let git = std::mem::take(&mut self.git);
         let files = std::mem::take(&mut self.files);
         let plugins = std::mem::replace(&mut self.plugins, PluginHost::new("", Path::new("")));
+        let export = std::mem::take(&mut self.export);
         let window_open = self.design.window_open;
         let selected = self
             .asset
@@ -359,6 +363,7 @@ impl EditorState {
         self.open_path(Path::new(&folder));
         self.git = git;
         self.files = files;
+        self.export = export;
         // their code may be among what changed
         self.plugins = plugins;
         self.plugins.reload();
@@ -429,6 +434,45 @@ impl EditorState {
         self.png_preview = None;
         self.prefab.reload(&project);
         self.prefab_picker.clear_cache();
+    }
+
+    // ── Export ───────────────────────────────────────────────────────────────
+
+    pub fn start_export(&mut self) {
+        let busy = if self.git.is_changing_files() {
+            Some("The game cannot be exported while git changes the files")
+        } else if self.design.is_fetching() {
+            Some("The game cannot be exported while designs are fetched")
+        } else {
+            None
+        };
+        if let Some(busy) = busy {
+            self.notice = Some((busy.to_string(), theme::CREAM, Instant::now()));
+            return;
+        }
+        let project = self.project.lock().clone();
+        self.export.start(&project);
+    }
+
+    pub fn tick_export(&mut self, ctx: &eframe::egui::Context) {
+        let ended = self.export.poll();
+        if self.export.is_running() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        for message in std::mem::take(&mut self.export.messages) {
+            self.push_entry(message.level, message.text);
+        }
+        if !ended {
+            return;
+        }
+        self.notice = match &self.export.result {
+            Some(Ok(_)) => Some(("The game was exported".to_string(), theme::ACCENT, Instant::now())),
+            Some(Err(_)) => Some(("The game was not exported".to_string(), theme::RED, Instant::now())),
+            None => None,
+        };
+        if let Some(Err(e)) = &self.export.result {
+            self.push_entry(LogLevel::Error, format!("[ERROR]: export: {e}"));
+        }
     }
 
     // ── Screenshots ──────────────────────────────────────────────────────────
@@ -945,33 +989,15 @@ impl EditorState {
     }
 }
 
-/// Follows cargo's plain output until it ends. The progress bar is redrawn with a carriage return, so that ends a line too.
 fn read_cargo(output: impl Read, handle: &CompileHandle) {
-    let mut reader = CargoReader::default();
-    let mut line = Vec::new();
-    for byte in BufReader::new(output).bytes().map_while(Result::ok) {
-        if byte != b'\n' && byte != b'\r' {
-            line.push(byte);
-            continue;
-        }
-        let (messages, progress) = reader.read(&String::from_utf8_lossy(&line));
-        line.clear();
+    CargoReader::follow(output, |messages, progress| {
         if !messages.is_empty() {
             handle.output.lock().extend(messages);
         }
         if let Some(progress) = progress {
-            let mut current = handle.progress.lock();
-            // a line about one crate between two redraws must not empty the bar
-            if progress.total > 0 || current.total == 0 {
-                *current = progress;
-            }
+            handle.progress.lock().advance(progress);
         }
-    }
-    let (messages, _) = reader.read(&String::from_utf8_lossy(&line));
-    handle
-        .output
-        .lock()
-        .extend(messages.into_iter().chain(reader.finish()));
+    });
 }
 
 fn find_object<'a>(objects: &'a [ObjectState], id: &str) -> Option<&'a ObjectState> {

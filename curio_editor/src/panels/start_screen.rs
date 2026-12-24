@@ -103,6 +103,16 @@ pub fn menu(ui: &mut Ui, state: &mut EditorState) {
         ui.close_menu();
     }
     if ui
+        .add_enabled(state.has_project(), egui::Button::new("Export game"))
+        .on_hover_text("Makes one file of the game that plays without the editor")
+        .clicked()
+    {
+        let project = state.project.lock().clone();
+        state.start.shown = false;
+        state.export.open(&project);
+        ui.close_menu();
+    }
+    if ui
         .add_enabled(state.has_project(), egui::Button::new("Close project"))
         .clicked()
     {

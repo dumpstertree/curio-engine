@@ -42,7 +42,11 @@ impl DesignSource {
     }
 
     pub fn service(&self) -> DesignService {
-        if self.url.contains("figma.com/") { DesignService::Figma } else { DesignService::Penpot }
+        if self.url.contains("figma.com/") {
+            DesignService::Figma
+        } else {
+            DesignService::Penpot
+        }
     }
 
     /// What a key is for: the server it is sent to, and never any other.
@@ -78,6 +82,10 @@ impl DesignSource {
     }
 
     pub fn title(&self) -> &str {
-        if self.name.is_empty() { &self.url } else { &self.name }
+        if self.name.is_empty() {
+            &self.url
+        } else {
+            &self.name
+        }
     }
 }

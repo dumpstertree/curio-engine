@@ -2,7 +2,7 @@
 mod tests {
     use crate::plugins::build::{build, egui_build, find_difference};
     use crate::plugins::{PluginHost, PluginList};
-    use curio_editor_api::{Asset, EGUI_BUILD, Guarded, egui};
+    use curio_editor_api::{egui, Asset, Guarded, EGUI_BUILD};
     use std::{
         fs,
         path::{Path, PathBuf},
@@ -132,10 +132,8 @@ mod tests {
         let error = build(&plugin).unwrap_err();
         assert!(error.starts_with("error") && error.contains("mismatched types"), "{error}");
         fs::write(plugin.join("src/lib.rs"), "").unwrap();
-        assert!(
-            build(&plugin)
-                .unwrap_err()
-                .contains("does not depend on curio_editor_api")
-        );
+        assert!(build(&plugin)
+            .unwrap_err()
+            .contains("does not depend on curio_editor_api"));
     }
 }

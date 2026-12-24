@@ -33,7 +33,7 @@
 //! emission was retired with this retarget.
 
 use crate::design::{DesignSource, ImportTarget};
-use crate::prefab_types::{PrefabComponentRaw, PrefabGameObjectRaw, dump_raw, format_tuple, join_field};
+use crate::prefab_types::{dump_raw, format_tuple, join_field, PrefabComponentRaw, PrefabGameObjectRaw};
 
 use serde_json::{self, Value};
 

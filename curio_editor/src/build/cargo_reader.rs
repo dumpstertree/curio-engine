@@ -1,5 +1,6 @@
 use crate::build::{BuildMessage, BuildProgress};
 use crate::log_level::LogLevel;
+use std::io::{BufReader, Read};
 
 /// Sorts cargo's plain output into progress and whole messages. Cargo's own warnings run over several lines
 /// with nothing to mark the last, so one is held until something else begins.
@@ -53,6 +54,24 @@ impl CargoReader {
         done.push(BuildMessage::new(level, status.clone()));
         let waiting = BuildProgress { detail: status, ..BuildProgress::default() };
         (done, Some(waiting))
+    }
+
+    /// Reads cargo's plain output until it ends. The progress bar is redrawn with a carriage return, so that ends a line too.
+    pub fn follow(output: impl Read, mut on_read: impl FnMut(Vec<BuildMessage>, Option<BuildProgress>)) {
+        let mut reader = CargoReader::default();
+        let mut line = Vec::new();
+        for byte in BufReader::new(output).bytes().map_while(Result::ok) {
+            if byte != b'\n' && byte != b'\r' {
+                line.push(byte);
+                continue;
+            }
+            let (messages, progress) = reader.read(&String::from_utf8_lossy(&line));
+            line.clear();
+            on_read(messages, progress);
+        }
+        let (mut messages, progress) = reader.read(&String::from_utf8_lossy(&line));
+        messages.extend(reader.finish());
+        on_read(messages, progress);
     }
 
     /// The message still held, once the output has ended.

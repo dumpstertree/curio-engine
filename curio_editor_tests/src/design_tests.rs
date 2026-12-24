@@ -1,10 +1,10 @@
 #[cfg(test)]
 mod tests {
-    use crate::design::{DesignKeys, DesignSource, DesignSources, DesignState, ImportReport, ImportTarget, fetch, unlink};
+    use crate::design::{fetch, unlink, DesignKeys, DesignSource, DesignSources, DesignState, ImportReport, ImportTarget};
     use crate::fake_server::FakeServer;
     use crate::figma;
-    use crate::meta_file::{MetaFile, get_or_create_meta, read_meta, write_meta};
-    use serde_json::{Value, json};
+    use crate::meta_file::{get_or_create_meta, read_meta, write_meta, MetaFile};
+    use serde_json::{json, Value};
     use std::{collections::BTreeMap, fs, path::Path};
 
     const FILE: &str = "11111111-1111-1111-1111-111111111111";

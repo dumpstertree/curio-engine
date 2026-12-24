@@ -38,11 +38,9 @@ error: could not compile `cg-main` (lib) due to 2 previous errors; 1 warning emi
         assert_eq!(levels, [LogLevel::Info, LogLevel::Info, LogLevel::Info, LogLevel::Warn, LogLevel::Error], "{messages:#?}");
         assert_eq!(messages[1].text, "Compiling cg-dep v0.1.0 (/game/dep)");
         assert!(messages[3].text.starts_with("warning: unused dependency"));
-        assert!(
-            messages[3]
-                .text
-                .ends_with("help: consider removing the dependency on `unusedthing`")
-        );
+        assert!(messages[3]
+            .text
+            .ends_with("help: consider removing the dependency on `unusedthing`"));
         assert_eq!(messages[3].text.lines().count(), 8);
         assert!(messages[4].text.starts_with("error: could not compile"));
     }

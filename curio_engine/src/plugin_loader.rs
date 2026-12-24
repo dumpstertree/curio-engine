@@ -49,26 +49,30 @@ pub fn load_library(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     // Copy freshly-built plugin.
     fs::copy(path, &copied_path)?;
 
-    // Load copied plugin.
+    *slot = Some(open_library(&copied_path)?);
+
+    println!("Loaded plugin: {}", copied_path.display());
+
+    Ok(())
+}
+
+fn open_library(path: &Path) -> Result<Library, libloading::Error> {
     #[cfg(unix)]
     {
         use libloading::os::unix::{Library as UnixLibrary, RTLD_NOW};
-
-        unsafe {
-            let lib = UnixLibrary::open(Some(&copied_path), RTLD_NOW)?;
-            *slot = Some(lib.into());
-        }
+        unsafe { UnixLibrary::open(Some(path), RTLD_NOW).map(Library::from) }
     }
 
     #[cfg(windows)]
     {
-        unsafe {
-            *slot = Some(Library::new(&copied_path)?);
-        }
+        unsafe { Library::new(path) }
     }
+}
 
-    println!("Loaded plugin: {}", copied_path.display());
-
+/// Loads a library where it is, for one that no build will replace while it runs.
+pub fn load_library_in_place(path: &Path) -> Result<(), libloading::Error> {
+    let library = open_library(path)?;
+    *library_slot().lock().unwrap() = Some(library);
     Ok(())
 }
 

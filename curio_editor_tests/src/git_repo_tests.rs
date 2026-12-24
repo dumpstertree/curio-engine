@@ -4,7 +4,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use tempfile::{TempDir, tempdir};
+    use tempfile::{tempdir, TempDir};
 
     fn git(folder: &Path, args: &[&str]) {
         let output = Command::new("git")
@@ -136,13 +136,11 @@ mod tests {
         git(&theirs, &["push", "-q"]);
         commit(&mine, "c.txt", "mine");
         let report = GitRepo::find(&mine).unwrap().run(&GitJob::Pull);
-        assert!(
-            report
-                .message
-                .unwrap()
-                .text
-                .contains("1 commit of your own")
-        );
+        assert!(report
+            .message
+            .unwrap()
+            .text
+            .contains("1 commit of your own"));
         assert_eq!((report.status.ahead, report.status.behind), (1, 1));
         assert!(!mine.join("b.txt").exists() && !mine.join(".git/MERGE_HEAD").exists());
     }
@@ -195,13 +193,11 @@ mod tests {
         let repo = GitRepo::find(&mine).unwrap();
         git(&mine, &["switch", "-qc", "local"]);
         let report = repo.run(&GitJob::Pull);
-        assert!(
-            report
-                .message
-                .unwrap()
-                .text
-                .contains("only on this machine")
-        );
+        assert!(report
+            .message
+            .unwrap()
+            .text
+            .contains("only on this machine"));
         fs::rename(dir.path().join("server"), dir.path().join("moved")).unwrap();
         let failed = repo.run(&GitJob::Fetch);
         assert_eq!(failed.message.unwrap().tone, GitTone::Error);

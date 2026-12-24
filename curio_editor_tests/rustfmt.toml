@@ -1,0 +1,4 @@
+max_width = 300
+chain_width = 60
+# this crate compiles files of curio_editor, which is formatted in this style: with another one each format undoes the other
+style_edition = "2021"
