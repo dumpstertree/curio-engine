@@ -1,4 +1,5 @@
 mod camera_rendering_components;
+mod cutout_shadows;
 mod egui_app_state;
 mod egui_tools;
 mod gpu_pass_readback;

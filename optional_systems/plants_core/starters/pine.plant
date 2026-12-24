@@ -1,0 +1,32 @@
+format: 1
+name: Pine
+note: A cone of whorled boughs with needle clusters.
+max_triangles: 5000
+crown: { outline: cone, height: 8, width: 4.5, base: 1.2, strength: 0.9, hollow: 0.2, gaps: 0.1 }
+bark: { style: plates, colours: ["2e221c", "6a4a38"] }
+leaf: { colours: [["1c3a24", "2e5a34"]], inside_dark: 0.5 }
+layers:
+  - id: trunk
+    type: trunk
+    length: 9
+    width: 0.3
+    wander: 0.05
+    to_light: 0.4
+    sides: 6
+    layers:
+      - id: boughs
+        type: branch
+        count: 18
+        from: 0.15
+        to: 0.95
+        arrange: whorl
+        per_whorl: 4
+        length: { value: 2.6, vary: 0.15, along: [[0, 1.0], [1, 0.2]] }
+        angle: { value: 80, vary: 6 }
+        width: 0.07
+        gravity: 0.2
+        to_light: 0
+        sides: 4
+        segments: 3
+        layers:
+          - { id: needles, type: cluster, count: 3, from: 0.25, at_tip: true, form: dome, size: 0.9, bulge: 0.4, leaves: 30, trim: 0 }

@@ -1,0 +1,31 @@
+format: 1
+name: Palm
+note: A leaning ringed trunk and a head of feathered fronds.
+max_triangles: 3500
+bark: { style: rings, colours: ["4a3a28", "8a7050"], contrast: 0.7, scale: 0.3 }
+leaf: { colours: [["2e5a20", "5a8a30"]] }
+layers:
+  - id: trunk
+    type: trunk
+    length: 6
+    width: 0.22
+    taper: { value: 1, along: [[0, 1], [1, 0.7]] }
+    bend: 25
+    sides: 6
+    segments: 8
+    layers:
+      - id: fronds
+        type: frond
+        count: 10
+        from: 0.97
+        arrange: whorl
+        per_whorl: 10
+        length: { value: 2.8, vary: 0.15 }
+        angle: { value: 70, vary: 15 }
+        width: 0.04
+        gravity: 1.2
+        sides: 3
+        segments: 5
+        leaflets: 9
+        leaflet_size: { value: 0.7, along: [[0, 0.6], [0.4, 1], [1, 0.3]] }
+        leaflet_wide: 0.22

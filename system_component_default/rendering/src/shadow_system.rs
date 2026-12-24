@@ -1,3 +1,4 @@
+use crate::cutout_shadows::CutoutShadows;
 use crate::gpu_pass_timer::GpuPassTimer;
 use crate::point_shadow_system::PointShadowSystem;
 use crate::render_feature_3d::Viewport;
@@ -31,6 +32,9 @@ const NO_SHADOW_MAP: usize = 0;
 /// one map, and a map whose light matrix and casters are unchanged since it was drawn is reused without drawing.
 pub struct ShadowSystem {
     pub shadow_pipeline: RenderPipeline,
+    // for casters whose material cuts their shadow out by its picture
+    cutout_pipeline: RenderPipeline,
+    cutout: CutoutShadows,
     sampler: Sampler,
     maps: Vec<ShadowMap>,
     // which map each seat samples, from the last frame
@@ -127,6 +131,44 @@ impl ShadowSystem {
             push_constant_ranges: &[],
         });
 
+        let cutout = CutoutShadows::new();
+        let cutout_shader = device.create_shader_module(egui_wgpu::wgpu::ShaderModuleDescriptor {
+            label: Some("shadow cutout shader"),
+            source: egui_wgpu::wgpu::ShaderSource::Wgsl(include_str!("shadow_pass_cutout.wgsl").into()),
+        });
+        let cutout_layout = device.create_pipeline_layout(&egui_wgpu::wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow cutout pipeline layout"),
+            bind_group_layouts: &[&matrix_layout, &cutout.layout],
+            push_constant_ranges: &[],
+        });
+        let cutout_pipeline = device.create_render_pipeline(&egui_wgpu::wgpu::RenderPipelineDescriptor {
+            label: Some("shadow cutout pipeline"),
+            layout: Some(&cutout_layout),
+            vertex: egui_wgpu::wgpu::VertexState {
+                module: &cutout_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Vertex::desc(), Matrix4x4::desc()],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(egui_wgpu::wgpu::FragmentState {
+                module: &cutout_shader,
+                entry_point: Some("fs_main"),
+                targets: &[],
+                compilation_options: Default::default(),
+            }),
+            primitive: egui_wgpu::wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(egui_wgpu::wgpu::DepthStencilState {
+                format: TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: egui_wgpu::wgpu::CompareFunction::LessEqual,
+                stencil: egui_wgpu::wgpu::StencilState::default(),
+                bias: DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
+            }),
+            multisample: egui_wgpu::wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
         let shadow_pipeline = device.create_render_pipeline(&egui_wgpu::wgpu::RenderPipelineDescriptor {
             label: Some("shadow pipeline"),
             layout: Some(&shadow_pipeline_layout),
@@ -171,12 +213,15 @@ impl ShadowSystem {
         outside.model[3] = [3.0, 0.0, 0.0, 1.0];
         let no_shadow = ShadowMap::new(outside, &matrix_layout, &sampling_layout, &sampler);
 
+        let point = PointShadowSystem::new(&cutout.layout);
         Self {
             shadow_pipeline,
+            cutout_pipeline,
+            cutout,
             sampler,
             maps: vec![no_shadow],
             seat_maps: Vec::new(),
-            point: PointShadowSystem::new(),
+            point,
             lit_bind_groups: Vec::new(),
             bind_group_layout: sampling_layout,
             light_matrix_bind_group_layout: matrix_layout,
@@ -251,7 +296,7 @@ impl ShadowSystem {
             let label = format!("shadow seat {}", first);
             let timestamp_writes = timer.pass(&label);
             let draw_calls = &ledger[first].read::<SysRecordRendering>().draw_calls;
-            self.maps[map].draw(encoder, &self.shadow_pipeline, &label, *light_view_proj, *casters_hash, draw_calls, timestamp_writes);
+            self.maps[map].draw(encoder, (&self.shadow_pipeline, &self.cutout_pipeline), &mut self.cutout, &label, *light_view_proj, *casters_hash, draw_calls, timestamp_writes);
         }
 
         self.seat_maps = vec![NO_SHADOW_MAP; ledger.len()];
@@ -276,8 +321,9 @@ impl ShadowSystem {
 
         for (seat, seat_ledger) in ledger.iter_mut().enumerate() {
             self.point
-                .draw_seat(encoder, seat, seat_ledger, (viewports[seat].width, viewports[seat].height), timer);
+                .draw_seat(encoder, seat, seat_ledger, (viewports[seat].width, viewports[seat].height), &mut self.cutout, timer);
         }
+        self.cutout.end_frame();
         self.lit_bind_groups.resize_with(ledger.len(), || None);
         let device = Services::get().gpu.device();
         for seat in 0..ledger.len() {
@@ -388,6 +434,9 @@ impl ShadowSystem {
             draw_call.mesh.hash(&mut hasher);
             draw_call.mesh.indicies.len().hash(&mut hasher);
             draw_call.matrix.hash(&mut hasher);
+            CutoutShadows::texture_of(draw_call)
+                .map(Arc::as_ptr)
+                .hash(&mut hasher);
         }
         hasher.finish()
     }

@@ -1,0 +1,27 @@
+format: 1
+name: Shrub
+note: Small and twiggy with single leaves.
+max_triangles: 3000
+leaf: { colours: [["3a5a24", "5a8a34"]] }
+layers:
+  - id: stems
+    type: trunk
+    stems: 3
+    spread: 0.12
+    length: { value: 0.9, vary: 0.2 }
+    width: 0.035
+    wander: 0.4
+    sides: 4
+    segments: 3
+    layers:
+      - id: twigs
+        type: branch
+        count: 6
+        from: 0.25
+        length: 0.4
+        angle: 50
+        width: 0.012
+        sides: 3
+        segments: 2
+        layers:
+          - { id: leaves, type: leaf, count: 6, from: 0.2, outline: round, size: 0.09, wide: 0.8 }

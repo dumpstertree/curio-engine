@@ -1,5 +1,6 @@
+use crate::cutout_shadows::CutoutShadows;
 use crate::gpu_pass_timer::GpuPassTimer;
-use curio_core::{FrustrumPlanes, Matrix4x4, PassCounts, Services, Vector3};
+use curio_core::{FrustrumPlanes, Matrix4x4, PassCounts, Services, TextureAsset, Vector3};
 use egui_wgpu::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupLayout, BindingResource, Buffer, BufferBinding, BufferDescriptor, BufferUsages, CommandEncoder, Extent3d, IndexFormat, LoadOp, Operations, RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPipeline, StoreOp, Texture, TextureAspect,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
@@ -24,6 +25,9 @@ pub const POINT_SHADOW_FACES: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
 // one face's uniform (view_proj, then light position and radius) at a 256 byte aligned dynamic offset
 pub const POINT_SHADOW_FACE_SIZE: u64 = 80;
 const FACE_STRIDE: u64 = 256;
+
+// a caster's mesh, the picture its shadow is cut out by if any, and where it is
+type Caster<'a> = (&'a Arc<Mesh>, Option<&'a Arc<TextureAsset>>, Matrix4x4);
 
 /// One seat's point light shadows: a depth array with a layer per shadowed light, each layer its six cube faces in a
 /// 3x2 grid holding distance to the light over its radius. A layer is redrawn only when its light or casters change.
@@ -111,9 +115,10 @@ impl PointShadowAtlas {
 
     /// Gives each light in `shadowed` a layer (setting its `shadow_layer`), keeping the layer that already holds its
     /// light and casters, and draws only the rest. Returns how many lights were drawn.
-    pub fn draw(&mut self, encoder: &mut CommandEncoder, pipeline: &RenderPipeline, seat: usize, lights: &mut [DrawCallLight], shadowed: &[usize], draw_calls: &[DrawCall], timer: &mut GpuPassTimer) -> usize {
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, encoder: &mut CommandEncoder, pipelines: (&RenderPipeline, &RenderPipeline), cutout: &mut CutoutShadows, seat: usize, lights: &mut [DrawCallLight], shadowed: &[usize], draw_calls: &[DrawCall], timer: &mut GpuPassTimer) -> usize {
         // each light's casters: every caster instance whose box reaches into the cube around the light
-        let reach: Vec<(u64, Vec<(&Arc<Mesh>, Matrix4x4)>)> = shadowed
+        let reach: Vec<(u64, Vec<Caster>)> = shadowed
             .iter()
             .map(|&i| self.casters_in_reach(&lights[i], draw_calls))
             .collect();
@@ -149,11 +154,11 @@ impl PointShadowAtlas {
         // every face's casters, batched by mesh, gathered so the instance buffer takes one write
         let queue = Services::get().gpu.queue();
         let mut matrices: Vec<Matrix4x4> = Vec::new();
-        // per drawn light, per face: (mesh, first instance, count)
-        let mut draws: Vec<[Vec<(&Arc<Mesh>, usize, usize)>; 6]> = Vec::new();
+        // per drawn light, per face: (mesh, cut out picture, first instance, count)
+        let mut draws: Vec<[Vec<(&Arc<Mesh>, Option<&Arc<TextureAsset>>, usize, usize)>; 6]> = Vec::new();
         for &(n, layer) in &to_draw {
             let light = &lights[shadowed[n]];
-            let mut faces: [Vec<(&Arc<Mesh>, usize, usize)>; 6] = Default::default();
+            let mut faces: [Vec<(&Arc<Mesh>, Option<&Arc<TextureAsset>>, usize, usize)>; 6] = Default::default();
             for (face, batches) in faces.iter_mut().enumerate() {
                 let view_proj = Self::face_view_proj(light, face);
                 let mut uniform = [0.0f32; 20];
@@ -165,24 +170,29 @@ impl PointShadowAtlas {
                 queue.write_buffer(&self.face_buffer, (layer * 6 + face) as u64 * FACE_STRIDE, bytemuck::cast_slice(&uniform));
 
                 let frustrum = FrustrumPlanes::from_view_proj(view_proj.model);
-                let mut by_mesh: HashMap<*const Mesh, Vec<Matrix4x4>> = HashMap::new();
-                let mut order: Vec<&Arc<Mesh>> = Vec::new();
-                for (mesh, matrix) in &reach[n].1 {
+                let mut by_mesh: HashMap<(*const Mesh, Option<*const TextureAsset>), Vec<Matrix4x4>> = HashMap::new();
+                let mut order: Vec<(&Arc<Mesh>, Option<&Arc<TextureAsset>>)> = Vec::new();
+                for (mesh, texture, matrix) in &reach[n].1 {
                     let (bounds_min, bounds_max) = mesh.bounds();
                     if !frustrum.intersects_aabb(bounds_min, bounds_max, matrix) {
                         continue;
                     }
                     by_mesh
-                        .entry(Arc::as_ptr(mesh))
+                        .entry((Arc::as_ptr(mesh), texture.map(Arc::as_ptr)))
                         .or_insert_with(|| {
-                            order.push(mesh);
+                            order.push((mesh, *texture));
                             Vec::new()
                         })
                         .push(*matrix);
                 }
-                for mesh in order {
-                    let instances = &by_mesh[&Arc::as_ptr(mesh)];
-                    batches.push((mesh, matrices.len(), instances.len()));
+                // solid casters first, so the pipeline changes once a face
+                order.sort_by_key(|(_, texture)| texture.is_some());
+                for (mesh, texture) in order {
+                    let instances = &by_mesh[&(Arc::as_ptr(mesh), texture.map(Arc::as_ptr))];
+                    if let Some(texture) = texture {
+                        cutout.prepare(texture);
+                    }
+                    batches.push((mesh, texture, matrices.len(), instances.len()));
                     matrices.extend_from_slice(instances);
                 }
             }
@@ -213,14 +223,22 @@ impl PointShadowAtlas {
             let Some((instance_buffer, _)) = &self.instance_buffer else {
                 continue;
             };
-            pass.set_pipeline(pipeline);
             for (face, batches) in faces.iter().enumerate() {
                 if batches.is_empty() {
                     continue;
                 }
+                pass.set_pipeline(pipelines.0);
                 pass.set_viewport((face % 3) as f32 * size, (face / 3) as f32 * size, size, size, 0.0, 1.0);
                 pass.set_bind_group(0, &self.face_bind_group, &[((layer * 6 + face) as u64 * FACE_STRIDE) as u32]);
-                for (mesh, first, count) in batches {
+                let mut cut = false;
+                for (mesh, texture, first, count) in batches {
+                    if let Some(group) = texture.and_then(|x| cutout.group(Arc::as_ptr(x))) {
+                        if !cut {
+                            pass.set_pipeline(pipelines.1);
+                            cut = true;
+                        }
+                        pass.set_bind_group(1, group, &[]);
+                    }
                     pass.set_vertex_buffer(0, mesh.get_vertex_buffer_for_device().slice(..));
                     pass.set_vertex_buffer(1, instance_buffer.slice(..));
                     pass.set_index_buffer(mesh.get_index_buffer_for_device().slice(..), IndexFormat::Uint32);
@@ -233,7 +251,7 @@ impl PointShadowAtlas {
     }
 
     // the casters whose boxes reach into the cube around the light, and a hash of them with the light and resolution
-    fn casters_in_reach<'a>(&self, light: &DrawCallLight, draw_calls: &'a [DrawCall]) -> (u64, Vec<(&'a Arc<Mesh>, Matrix4x4)>) {
+    fn casters_in_reach<'a>(&self, light: &DrawCallLight, draw_calls: &'a [DrawCall]) -> (u64, Vec<Caster<'a>>) {
         let [x, y, z] = light.position;
         let r = light.radius;
         let cube = FrustrumPlanes::from_view_proj(Matrix4x4::orthographic_lh_zo(x - r, x + r, y - r, y + r, z - r, z + r).model);
@@ -251,7 +269,9 @@ impl PointShadowAtlas {
                 (Arc::as_ptr(&draw_call.mesh) as usize).hash(&mut hasher);
                 draw_call.mesh.indicies.len().hash(&mut hasher);
                 matrix.hash(&mut hasher);
-                casters.push((&draw_call.mesh, *matrix));
+                let texture = CutoutShadows::texture_of(draw_call);
+                texture.map(Arc::as_ptr).hash(&mut hasher);
+                casters.push((&draw_call.mesh, texture, *matrix));
             }
         }
         (hasher.finish(), casters)

@@ -1,0 +1,38 @@
+format: 1
+name: Willow
+note: Weeping; long twigs hang to the ground.
+max_triangles: 6000
+crown: { outline: weeping, height: 5, width: 7, base: 1.5, strength: 0.5, hollow: 0.2, gaps: 0.15 }
+bark: { style: ridged, colours: ["3a3026", "6a5a44"] }
+leaf: { colours: [["5a7a2c", "8aa848"]], soft_light: 0.8 }
+layers:
+  - id: trunk
+    type: trunk
+    length: 3
+    width: 0.4
+    wander: 0.2
+    flare: 0.3
+    sides: 7
+    layers:
+      - id: boughs
+        type: branch
+        count: 6
+        from: 0.6
+        length: 2.6
+        angle: { value: 50, vary: 10 }
+        width: 0.18
+        gravity: -0.1
+        segments: 4
+        layers:
+          - id: weeps
+            type: branch
+            count: 6
+            from: 0.4
+            length: { value: 3.0, vary: 0.25 }
+            angle: 60
+            width: 0.03
+            gravity: 2.2
+            sides: 3
+            segments: 5
+            layers:
+              - { id: leaves, type: leaf, count: 7, from: 0.2, outline: spear, size: 0.35, wide: 0.25, droop: 0.7, angle: 30 }

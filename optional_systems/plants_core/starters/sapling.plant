@@ -1,0 +1,26 @@
+format: 1
+name: Sapling
+note: A young tree, a thin stem with a few leafy twigs.
+max_triangles: 2000
+age: 0.7
+leaf: { colours: [["4a7a2c", "7aa840"]] }
+layers:
+  - id: trunk
+    type: trunk
+    length: 2.2
+    width: 0.06
+    wander: 0.15
+    sides: 5
+    segments: 4
+    layers:
+      - id: twigs
+        type: branch
+        count: 7
+        from: 0.4
+        length: { value: 0.8, vary: 0.2, along: [[0, 1], [1, 0.4]] }
+        angle: 45
+        width: 0.015
+        sides: 3
+        segments: 2
+        layers:
+          - { id: leaves, type: leaf, count: 6, outline: oval, size: 0.12, wide: 0.55 }

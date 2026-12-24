@@ -1,0 +1,28 @@
+format: 1
+name: Bush
+note: A round mass of leaf clusters on many low stems.
+max_triangles: 3000
+crown: { outline: round, height: 1.6, width: 2.2, base: 0.1, strength: 0.8, hollow: 0.35, gaps: 0.15 }
+leaf: { colours: [["2a4a1e", "4a7030"], ["30521e", "527a34"]] }
+layers:
+  - id: stems
+    type: trunk
+    stems: 5
+    spread: 0.25
+    length: { value: 1.2, vary: 0.2 }
+    width: 0.06
+    wander: 0.3
+    sides: 4
+    segments: 3
+    layers:
+      - id: twigs
+        type: branch
+        count: 5
+        from: 0.2
+        length: 0.6
+        angle: 55
+        width: 0.02
+        sides: 3
+        segments: 2
+        layers:
+          - { id: leaves, type: cluster, count: 2, at_tip: true, form: dome, size: 0.7, bulge: 0.4, trim: 0 }

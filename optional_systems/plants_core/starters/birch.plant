@@ -1,0 +1,27 @@
+format: 1
+name: Birch
+note: Tall and thin, pale bark, a narrow egg of a crown.
+max_triangles: 5000
+crown: { outline: egg, height: 6, width: 3.5, base: 2.5, hollow: 0.3, gaps: 0.3 }
+bark: { style: rings, colours: ["5a5650", "e8e4dc"], tip_colours: ["4a3a30", "7a6050"], contrast: 0.8 }
+leaf: { colours: [["5a8a2c", "8ab040"]], season_colours: [["c09020", "f0d040"]] }
+layers:
+  - id: trunk
+    type: trunk
+    length: 7
+    width: 0.2
+    wander: 0.1
+    sides: 6
+    layers:
+      - id: branches
+        type: branch
+        count: 10
+        from: 0.35
+        length: { value: 2.0, vary: 0.2, along: [[0, 1.0], [1, 0.45]] }
+        angle: { value: 45, vary: 10 }
+        width: 0.06
+        gravity: 0.35
+        sides: 4
+        segments: 4
+        layers:
+          - { id: leaves, type: cluster, count: 4, from: 0.3, at_tip: true, form: cross, size: 0.7, leaves: 16, trim: 0, droop: 0.4 }
