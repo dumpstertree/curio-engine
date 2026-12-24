@@ -50,8 +50,7 @@ rfd = { version = "0.15", default-features = false, features = [
     "async-std",
 ] }
 
-# .glb geometry for click selection (prefab_picker.rs) and the overlay math
-gltf = "1"
+# the 3D view and its overlays
 glam = "0.29"
 
 # The preview runner (src/preview/) is a Curio built from the same plugins and

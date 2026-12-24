@@ -1028,7 +1028,6 @@ dependencies = [
  "egui_extras",
  "gameplay",
  "glam 0.29.3",
- "gltf",
  "goblin",
  "habit",
  "image 0.25.10",
@@ -1064,6 +1063,8 @@ dependencies = [
  "curio_editor_api",
  "curio_engine",
  "curio_entry",
+ "egui",
+ "egui-wgpu",
  "gameplay",
  "glam 0.29.3",
  "goblin",
@@ -4373,6 +4374,17 @@ dependencies = [
  "habit",
  "record",
  "serde",
+]
+
+[[package]]
+name = "rendering_static_editor"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "ext_rendering",
+ "gameplay",
+ "rendering_static",
 ]
 
 [[package]]

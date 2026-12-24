@@ -1,8 +1,11 @@
 #[cfg(test)]
 mod tests {
     use crate::plugins::build::{build, egui_build, find_difference};
-    use crate::plugins::{PluginHost, PluginList};
+    use crate::plugins::{PluginHost, PluginList, PluginState};
+    use crate::prefab_types::PrefabGameObjectRaw;
+    use crate::scene::{asset_object, composition_objects};
     use curio_editor_api::{egui, Asset, Guarded, EGUI_BUILD};
+    use glam::Vec3;
     use std::{
         fs,
         path::{Path, PathBuf},
@@ -22,7 +25,7 @@ mod tests {
     }
 
     fn host(project: &Path) -> PluginHost {
-        PluginHost::new(&project.to_string_lossy(), &project.join("home/trusted.yaml"))
+        PluginHost::new(&project.to_string_lossy(), Some(project.join("engine")), &project.join("home"), None)
     }
 
     fn wait(host: &mut PluginHost) {
@@ -98,9 +101,9 @@ mod tests {
         assert!(!host.is_building());
         host.allow();
         wait(&mut host);
-        assert_eq!(host.names(), ["Shout"], "{:?}", host.failed);
-        assert_eq!(host.failed.len(), 1, "{:?}", host.failed);
-        assert_eq!(host.failed[0].0, "missing");
+        assert_eq!(host.names(), ["Shout"], "{:?}", host.failed());
+        assert_eq!(host.failed().len(), 1, "{:?}", host.failed());
+        assert_eq!(host.failed()[0].0, "missing");
         assert_eq!(host.extensions(), [".shout", ".loud"]);
         assert!(host.asset_editor(".card").is_none() && host.asset_editor("").is_none());
 
@@ -120,6 +123,89 @@ mod tests {
         assert_eq!(again.names(), ["Shout"], "the old one stays until the new one is there");
         wait(&mut again);
         show(again.asset_editor("shout").unwrap(), &mut text).unwrap();
+    }
+
+    /// A project without plugins of its own, and an engine whose only one is the test plugin.
+    #[cfg(unix)]
+    fn project_with_engine() -> tempfile::TempDir {
+        let dir = project("[]");
+        let systems = dir.path().join("engine/optional_systems");
+        fs::create_dir_all(systems.join("shout")).unwrap();
+        fs::create_dir_all(systems.join("empty_editor")).unwrap();
+        std::os::unix::fs::symlink(workspace().join("curio_editor_tests/test_plugin"), systems.join("shout_editor")).unwrap();
+        dir
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_engines_plugins_can_be_switched_off_and_on() {
+        let project = project_with_engine();
+        let mut host = self::host(project.path());
+        assert!(!host.needs_permission(), "the engine is trusted already");
+        assert_eq!(host.plugins.len(), 1);
+        assert_eq!((host.plugins[0].name.as_str(), host.plugins[0].title.as_str()), ("shout_editor", "Shouting"));
+        assert_eq!(host.plugins[0].description, "Edits .shout files");
+        wait(&mut host);
+        assert_eq!(host.plugins[0].state, PluginState::Loaded);
+
+        host.set_on(0, false);
+        assert_eq!(host.plugins[0].state, PluginState::Off);
+        assert!(host.names().is_empty() && host.extensions().is_empty() && host.preview(".card").is_none());
+        assert!(!host.tick() && !host.is_building());
+
+        // it stays off when the project is opened again, and only in this project
+        let mut again = self::host(project.path());
+        assert_eq!(again.plugins[0].state, PluginState::Off);
+        again.reload();
+        assert_eq!(again.plugins[0].state, PluginState::Off);
+        let other = PluginHost::new("/elsewhere", Some(project.path().join("engine")), &project.path().join("home"), None);
+        assert_eq!(other.plugins[0].state, PluginState::Waiting);
+
+        again.set_on(0, true);
+        wait(&mut again);
+        assert_eq!(again.names(), ["Shout"]);
+        assert_eq!(self::host(project.path()).plugins[0].state, PluginState::Waiting);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_plugin_switched_off_while_it_is_built_stays_off() {
+        let project = project_with_engine();
+        let mut host = self::host(project.path());
+        host.tick();
+        assert_eq!(host.plugins[0].state, PluginState::Building);
+        host.set_on(0, false);
+        wait(&mut host);
+        assert_eq!(host.plugins[0].state, PluginState::Off);
+        assert!(host.names().is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_plugin_draws_its_facets_and_one_broken_object_does_not_hide_the_rest() {
+        let project = project_with_engine();
+        let mut host = self::host(project.path());
+        wait(&mut host);
+        let root: PrefabGameObjectRaw = serde_yaml::from_str(
+            "name: Root\nchildren:\n\
+             - {name: Near, components: [{type: Transform3D, fields: ['position: (0,0,2)']}, {type: Card, fields: ['size: 1']}]}\n\
+             - {name: Bad, components: [{type: Transform3D, fields: []}, {type: Card, fields: ['size: big']}]}\n\
+             - {name: Far, components: [{type: Transform3D, fields: ['position: (0,0,5)']}, {type: Card, fields: ['size: 4']}, {type: Other, fields: []}]}\n",
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let scene = host.draw(composition_objects(&root), None);
+            assert_eq!(scene.meshes.len(), 2);
+            assert_eq!(scene.facets, ["Card"]);
+            assert_eq!(scene.errors.len(), 1, "{:?}", scene.errors);
+            assert!(scene.errors[0].starts_with("Shout could not draw Bad: "), "{:?}", scene.errors);
+            assert_eq!(scene.pick(Vec3::ZERO, Vec3::Z), Some(vec![0]));
+            assert_eq!(scene.pick(Vec3::new(1.5, 0.0, 0.0), Vec3::Z), Some(vec![2]));
+        }
+
+        let preview = host.preview(".Card").unwrap();
+        let scene = host.draw(vec![asset_object(&preview, "assets/a.card")], None);
+        assert_eq!(scene.bounds(), Some((Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 0.0))));
     }
 
     #[test]

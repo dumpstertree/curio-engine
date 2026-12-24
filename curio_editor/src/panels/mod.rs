@@ -13,6 +13,7 @@ pub mod object_tree;
 pub mod placeholder;
 pub mod plugin_tab;
 pub mod plugins_dialog;
+pub mod plugins_window;
 pub mod prefab_tab;
 pub mod profiler;
 pub mod start_screen;

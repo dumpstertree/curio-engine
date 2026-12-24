@@ -14,11 +14,11 @@ use crate::git::GitState;
 use crate::leave::Leave;
 use crate::log_level::LogLevel;
 use crate::log_line::LogLine;
+use crate::new_project::engine_root;
 use crate::pane::Pane;
 use crate::panels::text_view::TextView;
 use crate::plugins::PluginHost;
 use crate::png_viewer::PngPreview;
-use crate::prefab_picker::PrefabPicker;
 use crate::prefab_state::PrefabState;
 use crate::preview::{PreviewScene, PreviewView, PREVIEW_LOG, PREVIEW_REPORT, PREVIEW_REQUEST};
 use crate::runner::capture::{Frame, CAPTURE_HEIGHT, CAPTURE_WIDTH};
@@ -27,6 +27,8 @@ use crate::screenshot;
 use crate::start_state::StartState;
 use crate::text::TextFiles;
 use crate::theme;
+
+use egui_wgpu::RenderState;
 
 use curio_core::{EditTarget, EditableField, FieldEdit, FrameProfile, GpuProfile, ObjectState, PluginGroupState, Project, Severity};
 
@@ -194,24 +196,27 @@ pub struct EditorState {
     pub png_preview: Option<PngPreview>,
     pub png_preview_error: Option<String>,
 
-    /// `.glb`, `.anim` and `.comp` previews, drawn by the preview engine on the runner thread
+    /// The 3D view of assets and compositions, drawn from what plugins make of them or by the preview engine on the runner thread
     pub preview: PreviewView,
+    /// The file a plugin last showed in 3D, with how many meshes and triangles it has.
+    pub drawn_asset: Option<(String, usize, usize)>,
     /// the `.anim` being previewed and the animation picked for it (empty: its first)
     pub spine_animation: (String, String),
 
     pub prefab: PrefabState,
-    pub prefab_picker: PrefabPicker,
+    /// What the editor draws its window with; None when it runs without a GPU.
+    gpu: Option<RenderState>,
 }
 
 impl EditorState {
-    pub fn new(project: Project) -> Self {
+    pub fn new(project: Project, gpu: Option<RenderState>) -> Self {
         let project_path = project.project_path.clone();
         let input = crate::input_state::InputState::new(&project_path);
         let git = GitState::new(&project_path);
         let keys = curio_core::File::join_path(&curio_core::File::get_editor_path(), "design_keys.yaml");
         let design = DesignState::new(&project_path, Path::new(&keys));
-        let trusted = curio_core::File::join_path(&curio_core::File::get_editor_path(), "trusted_projects.yaml");
-        let plugins = PluginHost::new(&project_path, Path::new(&trusted));
+        let settings = curio_core::File::get_editor_path();
+        let plugins = PluginHost::new(&project_path, engine_root().ok(), Path::new(&settings), gpu.clone());
         Self {
             active_tab: TopTab::Play,
             mode: EditorMode::Stopped,
@@ -264,10 +269,11 @@ impl EditorState {
             sent_modifiers: eframe::egui::Modifiers::NONE,
             png_preview: None,
             png_preview_error: None,
-            preview: PreviewView::new(),
+            preview: PreviewView::new(gpu.clone()),
+            drawn_asset: None,
             spine_animation: (String::new(), String::new()),
             prefab: PrefabState::new(),
-            prefab_picker: PrefabPicker::new(),
+            gpu,
         }
     }
 
@@ -319,7 +325,7 @@ impl EditorState {
     /// Starts over with nothing of the last project left, keeping only the runner thread, which owns the GPU and lives as long as the editor.
     fn replace_project(&mut self, project: Project) {
         self.stop();
-        let mut fresh = EditorState::new(project.clone());
+        let mut fresh = EditorState::new(project.clone(), self.gpu.clone());
         std::mem::swap(&mut fresh.game_tx, &mut self.game_tx);
         std::mem::swap(&mut fresh.game_thread, &mut self.game_thread);
         std::mem::swap(&mut fresh.runner_started, &mut self.runner_started);
@@ -350,7 +356,7 @@ impl EditorState {
     fn reload_project(&mut self) {
         let git = std::mem::take(&mut self.git);
         let files = std::mem::take(&mut self.files);
-        let plugins = std::mem::replace(&mut self.plugins, PluginHost::new("", Path::new("")));
+        let plugins = std::mem::replace(&mut self.plugins, PluginHost::new("", None, Path::new(""), None));
         let export = std::mem::take(&mut self.export);
         let window_open = self.design.window_open;
         let selected = self
@@ -377,16 +383,24 @@ impl EditorState {
 
     pub fn tick_plugins(&mut self, ctx: &eframe::egui::Context) {
         let built = self.plugins.tick();
+        for (plugin, severity, text) in self.plugins.drain_logs() {
+            let (level, name) = if severity == Severity::Error { (LogLevel::Error, "ERROR") } else { (LogLevel::Warn, "WARN") };
+            self.push_entry(level, format!("[{name}]: {plugin}: {text}"));
+        }
         if self.plugins.is_building() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         if !built {
             return;
         }
-        for (plugin, error) in self.plugins.failed.clone() {
+        let failed = self.plugins.failed();
+        for (plugin, error) in &failed {
             self.push_entry(LogLevel::Error, format!("[ERROR]: editor plugin {plugin}: {error}"));
         }
-        self.notice = Some(match self.plugins.failed.len() {
+        if failed.is_empty() && self.plugins.names().is_empty() {
+            return;
+        }
+        self.notice = Some(match failed.len() {
             0 => (format!("Plugins loaded: {}", self.plugins.names().join(", ")), theme::ACCENT, Instant::now()),
             1 => ("An editor plugin could not be loaded: see the console".to_string(), theme::RED, Instant::now()),
             n => (format!("{n} editor plugins could not be loaded: see the console"), theme::RED, Instant::now()),
@@ -433,7 +447,7 @@ impl EditorState {
         self.asset.refresh_all(&project);
         self.png_preview = None;
         self.prefab.reload(&project);
-        self.prefab_picker.clear_cache();
+        self.plugins.forget_assets();
     }
 
     // ── Export ───────────────────────────────────────────────────────────────
@@ -526,11 +540,11 @@ impl EditorState {
         }));
     }
 
-    /// Is the preview engine showing `path` (a `.glb` or `.anim`) as of its last report?
+    /// Is the preview engine showing `path` (an `.anim`) as of its last report?
     pub fn preview_is_showing(&self, path: &str) -> bool {
         let request = PREVIEW_REQUEST.lock();
         let uri = match &request.scene {
-            PreviewScene::Model { uri } | PreviewScene::Spine { uri, .. } => uri,
+            PreviewScene::Spine { uri, .. } => uri,
             _ => return false,
         };
         path.ends_with(&format!("/{uri}")) && PREVIEW_REPORT.lock().generation == request.generation

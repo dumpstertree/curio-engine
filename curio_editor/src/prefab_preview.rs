@@ -8,16 +8,46 @@ use std::collections::HashMap;
 
 /// `full` is the fully resolved tree (every inherited field in place), so its `base:` lines are dropped. The editor
 /// stores asset fields as manifest ids while the renderer facets look assets up by name, so ids become manifest uris.
-pub fn composition_scene(project_root: &str, full: &PrefabGameObjectRaw) -> PreviewScene {
+pub fn with_asset_paths(project_root: &str, full: &PrefabGameObjectRaw) -> PrefabGameObjectRaw {
     let id_to_uri: HashMap<String, String> = fs_ops::read_manifest(project_root)
         .into_iter()
         .map(|e| (e.id.to_string(), e.uri))
         .collect();
     let mut tree = full.clone();
     prepare(&mut tree, &id_to_uri);
+    tree
+}
+
+/// The preview engine still draws whole compositions that have one of these, until plugins draw them all.
+const DRAWN_BY_PREVIEW: &[&str] = &["RendererDynamic", "RendererImage", "RendererText", "UiNode"];
+
+/// Whether `node` has something only the preview engine draws. Ui needs no transform, so this looks at every facet.
+pub fn needs_preview(node: &PrefabGameObjectRaw, plugin_facets: &[String]) -> bool {
+    let is_old = |kind: &String| DRAWN_BY_PREVIEW.contains(&kind.as_str()) && !plugin_facets.contains(kind);
+    node.enabled
+        && (node.components.iter().any(|x| is_old(&x.kind))
+            || node
+                .children
+                .iter()
+                .any(|x| needs_preview(x, plugin_facets)))
+}
+
+/// `tree` as `with_asset_paths` gives it. Models are left out unless a plugin draws them, so switching that plugin off
+/// hides them here too.
+pub fn composition_scene(mut tree: PrefabGameObjectRaw, plugin_facets: &[String]) -> PreviewScene {
+    if !plugin_facets.iter().any(|x| x == "RendererStatic") {
+        remove_facet(&mut tree, "RendererStatic");
+    }
     match prefab_resolver::dump_raw(&tree) {
         Ok(yaml) => PreviewScene::Composition { yaml },
         Err(_) => PreviewScene::Empty,
+    }
+}
+
+fn remove_facet(node: &mut PrefabGameObjectRaw, kind: &str) {
+    node.components.retain(|x| x.kind != kind);
+    for child in &mut node.children {
+        remove_facet(child, kind);
     }
 }
 

@@ -5,6 +5,8 @@
 //! curio_editor_api::editor_plugin!(EditorPlugin::new("Cards").asset_editor(CardEditor::default()));
 //! ```
 //!
+//! A `FacetRenderer` draws facets in the composition editor the same way, and shows files in 3D.
+//!
 //! A project lists its plugins' folders in its `.proj` file, and the editor builds and loads them:
 //!
 //! ```yaml
@@ -13,17 +15,35 @@
 //! ```
 mod asset;
 mod asset_editor;
+mod asset_preview;
 mod build_check;
+mod drawn_mesh;
 mod editor_plugin;
+mod engine_link;
+mod facet_renderer;
+mod gpu_texture;
 mod guarded;
+mod guarded_renderer;
+mod mesh_data;
+mod scene_object;
+mod vertex;
 
 pub use asset::Asset;
 pub use asset_editor::AssetEditor;
+pub use asset_preview::AssetPreview;
 pub use build_check::{stamp, EGUI_BUILD};
+pub use drawn_mesh::DrawnMesh;
 pub use editor_plugin::{start, EditorPlugin};
 /// Draw with this one, never with an egui of the plugin's own.
 pub use egui;
+pub use engine_link::EngineLink;
+pub use facet_renderer::FacetRenderer;
+pub use gpu_texture::GpuTexture;
 pub use guarded::Guarded;
+pub use guarded_renderer::GuardedRenderer;
+pub use mesh_data::MeshData;
+pub use scene_object::SceneObject;
+pub use vertex::Vertex;
 
 /// Names what the editor finds in this library. Once per plugin.
 #[macro_export]

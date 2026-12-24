@@ -9,7 +9,7 @@
 //! for the currently-selected object and how to convert a gizmo drag (in
 //! world space) back into that object's own parent-local transform fields.
 
-use crate::fs_ops;
+use crate::asset_manifest::{assets_root, read_manifest};
 use crate::prefab_types::{euler_deg_to_quat, is_renderer, is_transform, read_renderer_asset, read_transform_fields, PrefabGameObjectRaw};
 use glam::{Mat4, Quat, Vec3};
 
@@ -60,7 +60,7 @@ pub fn world_matrices_for_path(root: &PrefabGameObjectRaw, path: &[usize]) -> (M
 /// absolute paths via the manifest (same ID→URI lookup the asset dropdown
 /// and prefab resolver use).
 pub fn collect_render_entries(project_root: &str, root: &PrefabGameObjectRaw) -> Vec<RenderEntry> {
-    let manifest = fs_ops::read_manifest(project_root);
+    let manifest = read_manifest(project_root);
     let id_to_uri: std::collections::HashMap<String, String> = manifest
         .into_iter()
         .map(|e| (e.id.to_string(), e.uri))
@@ -93,7 +93,7 @@ fn walk(project_root: &str, node: &PrefabGameObjectRaw, parent_matrix: Mat4, pat
             format!("{project_root}/{uri}")
         } else {
             // Legacy path format — relative to assets/
-            format!("{}/{trimmed}", fs_ops::assets_root(project_root))
+            format!("{}/{trimmed}", assets_root(project_root))
         };
 
         out.push(RenderEntry {

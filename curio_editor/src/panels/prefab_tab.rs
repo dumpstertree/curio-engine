@@ -1,4 +1,4 @@
-//! The composition editor: a viewport the preview engine draws (`crate::preview`), with the move/rotate/scale
+//! The composition editor: a viewport drawn from what plugins make of the facets (`crate::scene`), with the move/rotate/scale
 //! gizmo (`prefab_gizmo.rs`), grid and selection drawn over it, and the tree + component/field inspector.
 
 use crate::design::AssetLink;
@@ -13,6 +13,7 @@ use crate::prefab_state::{GizmoMode, GizmoSpace, PrefabAction};
 use crate::prefab_transforms::{self, RendererKind};
 use crate::prefab_types::{self, EntryType, FieldDescriptor, PrefabComponentRaw, PrefabGameObjectRaw};
 use crate::preview::PREVIEW_REPORT;
+use crate::scene::composition_objects;
 use crate::state::EditorState;
 use crate::theme;
 use eframe::egui::{self, Key, Modifiers, RichText, Ui};
@@ -141,12 +142,14 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
         .is_some_and(|n| n.components.iter().any(|c| c.kind == "UiNode"));
 
     let entries = prefab_transforms::collect_render_entries(&project_root, &preview_raw);
-    state.prefab_picker.sync(&entries);
+    let tree = prefab_preview::with_asset_paths(&project_root, &preview_raw);
+    let drawn = state.plugins.draw(composition_objects(&tree), None);
+    let old_preview = prefab_preview::needs_preview(&tree, &drawn.facets);
+    let plugins_ready = !state.plugins.is_building();
     if state.prefab.camera_reset_requested {
         state.preview.reset_camera();
         state.prefab.camera_reset_requested = false;
     }
-    let scene = prefab_preview::composition_scene(&project_root, &preview_raw);
 
     // Collected inside the closure below and applied to `state.prefab` after it
     // ends, so the closure only borrows the preview and the picker.
@@ -158,7 +161,6 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
     let focused = state.focused == Pane::Center;
     let link = state.prefab.link.clone();
     let preview = &mut state.preview;
-    let picker = &state.prefab_picker;
 
     ui.vertical(|ui| {
         widgets::header(ui, focused, |ui| {
@@ -200,14 +202,20 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
             });
         });
 
-        let (rect, response) = preview.show(ui, &project_root, scene, path, false);
+        let (rect, response) = if old_preview {
+            preview.show(ui, &project_root, prefab_preview::composition_scene(tree, &drawn.facets), path, false)
+        } else {
+            preview.show_drawn(ui, &drawn, path, plugins_ready)
+        };
         let view_proj = preview.view_proj(rect);
         let camera_eye = preview.camera.eye();
         draw_grid(ui, rect, view_proj);
 
-        let (ui_boxes, ui_viewport) = {
+        let (ui_boxes, ui_viewport) = if old_preview {
             let report = PREVIEW_REPORT.lock();
             (report.ui_boxes.clone(), report.viewport)
+        } else {
+            (vec![], [0.0; 2])
         };
         let ui_to_screen = |p: [f32; 2]| egui::pos2(rect.min.x + p[0] / ui_viewport[0].max(1.0) * rect.width(), rect.min.y + p[1] / ui_viewport[1].max(1.0) * rect.height());
         if let Some(selected) = &selected_path {
@@ -280,7 +288,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
                     if let Some(path) = ui_hit {
                         pending_select = Some(Some(path));
                     } else if let Some((origin, dir)) = screen_to_ray(local, rect.size(), view_proj) {
-                        pending_select = Some(picker.pick(origin, dir));
+                        pending_select = Some(drawn.pick(origin, dir));
                     }
                 }
             }
@@ -289,7 +297,7 @@ pub fn show_viewport(ui: &mut Ui, state: &mut EditorState, path: &str) {
 
     if reload_assets {
         state.preview.reload_assets();
-        state.prefab_picker.clear_cache();
+        state.plugins.forget_assets();
     }
     state.prefab.gizmo_mode = gizmo_mode;
     state.prefab.gizmo_space = gizmo_space;

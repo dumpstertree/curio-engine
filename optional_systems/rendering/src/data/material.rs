@@ -136,6 +136,27 @@ impl Material {
     }
 
     //=========================================
+    // Getters
+    //=========================================
+    pub fn color(&self, label: &str) -> Option<Color> {
+        let index = self
+            .shader_desc
+            .colors
+            .iter()
+            .position(|x| x.label == label)?;
+        self.colors.get(index).copied()
+    }
+
+    pub fn texture(&self, label: &str) -> Option<&Arc<TextureAsset>> {
+        let index = self
+            .shader_desc
+            .textures
+            .iter()
+            .position(|x| x.label == label)?;
+        self.textures.get(index)?.as_ref()
+    }
+
+    //=========================================
     // Helpers
     //=========================================
     fn upload_color_buffer(&mut self, index: usize) {
