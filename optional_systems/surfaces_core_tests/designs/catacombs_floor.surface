@@ -1,0 +1,22 @@
+format: 1
+name: Catacombs floor
+age: 1
+base: { colours: ["a8684a", "c07c58"] }
+pattern:
+  kind: slabs
+  size: [1.5, 1.0]
+  gap: 0.12
+  turn: 0
+  colours: ["b89078", "a6826c", "c49c80"]
+  chequer: false
+  vary: 0.1
+  edge: 0.22
+  joint: "68483a"
+  veins: 0
+  vein: "ffffff"
+  border: 0
+  border_colour: "8c8880"
+layers:
+  - { id: cracks, type: crack, amount: 0.25, strength: 0.4 }
+  - { id: grime, type: stain, amount: 0.7, size: 1.6, strength: 0.4, colours: ["68483a"] }
+  - { id: gone, type: missing, amount: 0.72, size: 5, single: 0.08 }

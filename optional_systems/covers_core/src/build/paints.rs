@@ -2,6 +2,7 @@ use crate::build::cards::shape;
 use crate::build::layer_paint::{CARD_HUES, CARD_SHADES, HUES, LayerPaint, SHADES};
 use crate::build::look::Look;
 use crate::build::mean::Mean;
+use crate::ground::soil::Soil;
 use crate::{Colour, CoverFile, CoverOptions, ElementType, MADE_PICTURES, PartFile, Picture, Setting};
 
 const ROWS: u32 = 16;
@@ -19,14 +20,18 @@ pub struct Paints {
 }
 
 impl Paints {
-    pub fn new(file: &CoverFile, options: &CoverOptions) -> Paints {
+    pub fn new(file: &CoverFile, options: &CoverOptions, soil: Option<&Soil>) -> Paints {
         let mut out = Paints { picture: Picture::new(WIDTH, 16), ..Default::default() };
         for layer in &file.layers {
+            // only where its foot shows it
+            let soil = soil.filter(|_| layer.number("ground_blend") > 0.0);
+            let few: Vec<Option<Colour>> = soil.map_or(vec![None], |x| x.few.iter().copied().map(Some).collect());
+            let all: Vec<Option<Colour>> = soil.map_or(vec![None], |x| x.colours.iter().copied().map(Some).collect());
             let paint = match layer.element().filter(|_| layer.on) {
                 None => LayerPaint::default(),
-                Some(ElementType::Card) => out.cards(file, layer, options),
+                Some(ElementType::Card) => out.cards(file, layer, options, &few),
                 Some(ElementType::Model) => out.models(file, layer, options),
-                Some(_) => out.bands(file, layer, options),
+                Some(_) => out.bands(file, layer, options, &all),
             };
             out.layers.push(paint);
         }
@@ -71,13 +76,16 @@ impl Paints {
         [x as f32 + 1.0, y as f32 + 1.0, (x + 1 + w) as f32, (y + 1 + h) as f32]
     }
 
-    fn bands(&mut self, file: &CoverFile, layer: &PartFile, options: &CoverOptions) -> LayerPaint {
-        let look = Look::new(file, layer, options);
+    fn bands(&mut self, file: &CoverFile, layer: &PartFile, options: &CoverOptions, grounds: &[Option<Colour>]) -> LayerPaint {
+        let looks: Vec<Look> = grounds
+            .iter()
+            .map(|x| Look::new(file, layer, options, *x))
+            .collect();
         // a strand is wider at its root, so there is more of that end; a chip is as wide all along
         let taper = if layer.element() == Some(ElementType::Strand) { layer.number("taper") } else { 0.0 };
-        let mut out = LayerPaint::default();
+        let mut out = LayerPaint { grounds: grounds.len(), ..Default::default() };
         let mut means: Vec<Mean> = (0..HUES).map(|_| Mean::default()).collect();
-        for shade in 0..SHADES {
+        for (look, shade) in looks.iter().flat_map(|x| (0..SHADES).map(move |s| (x, s))) {
             let (x, y) = self.room(HUES as u32 + 2, ROWS);
             for i in 0..HUES as u32 + 2 {
                 let column = i.clamp(1, HUES as u32) - 1;
@@ -100,8 +108,11 @@ impl Paints {
         out
     }
 
-    fn cards(&mut self, file: &CoverFile, layer: &PartFile, options: &CoverOptions) -> LayerPaint {
-        let look = Look::new(file, layer, options);
+    fn cards(&mut self, file: &CoverFile, layer: &PartFile, options: &CoverOptions, grounds: &[Option<Colour>]) -> LayerPaint {
+        let looks: Vec<Look> = grounds
+            .iter()
+            .map(|x| Look::new(file, layer, options, *x))
+            .collect();
         let name = layer.text("picture");
         let own = options
             .pictures
@@ -109,9 +120,12 @@ impl Paints {
             .find(|x| x.0 == name && x.1.width > 0 && x.1.height > 0)
             .map(|x| &x.1);
         let lobes = layer.number("lobes") as usize;
-        let mut out = LayerPaint::default();
+        let mut out = LayerPaint { grounds: grounds.len(), ..Default::default() };
         let mut means: Vec<Mean> = (0..CARD_HUES).map(|_| Mean::default()).collect();
-        for shade in 0..CARD_SHADES {
+        for (look, shade) in looks
+            .iter()
+            .flat_map(|x| (0..CARD_SHADES).map(move |s| (x, s)))
+        {
             let mut cells = vec![];
             for (hue, mean) in means.iter_mut().enumerate() {
                 let shade = shade as f32 / (CARD_SHADES - 1) as f32;
@@ -152,7 +166,7 @@ impl Paints {
             under_dark: 0.0,
             glow: 0.0,
             ground: None,
-            ..Look::new(file, layer, options)
+            ..Look::new(file, layer, options, None)
         };
         let mut out = LayerPaint::default();
         let mut mean = Mean::default();

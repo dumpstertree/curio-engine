@@ -3,13 +3,14 @@ use crate::build::layer_paint::HUES;
 use crate::build::mean::from_linear;
 use crate::build::paints::{Paints, is_made};
 use crate::ground::land::Land;
+use crate::ground::soil::Soil;
 use crate::grow::grower::Grower;
 use crate::grow::layer_plan::LayerPlan;
 use crate::grow::pattern_plan::PatternPlan;
-use crate::{Colour, Cost, CoverAt, CoverFile, CoverMesh, CoverOptions, ElementType, Fix, Followed, Ground, NearFar, Picture, Sprig, Stain};
+use crate::{Colour, Cost, CoverAt, CoverFile, CoverMesh, CoverOptions, ElementType, Fix, Followed, Ground, GroundColour, NearFar, Picture, Sprig, Stain};
+use design_core::share::each;
 use placement_core::Placed;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// How long a tile's side is, in metres.
 pub const TILE: i32 = 4;
@@ -19,6 +20,7 @@ pub const TILE: i32 = 4;
 pub struct Cover {
     grower: Grower,
     paints: Paints,
+    ground_colour: Option<GroundColour>,
     models: Vec<(String, crate::ModelMesh)>,
     layer_count: usize,
     pub near_far: NearFar,
@@ -64,9 +66,16 @@ impl Cover {
                 fixes.push(Fix::new(&format!("layers/{}/picture", layer.id), format!("there is no picture `{name}`; made round")));
             }
         }
+        // asked only where a foot would show it
+        let soil = ground
+            .colour
+            .as_ref()
+            .filter(|_| layers.iter().any(|x| x.blends))
+            .map(|x| Soil::new(x, land.space.as_ref()));
         Cover {
-            grower: Grower { land, patterns, layers },
-            paints: Paints::new(file, options),
+            paints: Paints::new(file, options, soil.as_ref()),
+            grower: Grower { land, soil, patterns, layers },
+            ground_colour: ground.colour.clone(),
             models: options.models.clone(),
             layer_count: file.layers.len(),
             near_far: NearFar::new(file, options),
@@ -90,6 +99,11 @@ impl Cover {
     /// How high the ground is.
     pub fn ground_at(&self, at: [f32; 2]) -> f32 {
         self.grower.land.height(at)
+    }
+
+    /// The ground's own colour there; none when nothing was given to ask.
+    pub fn ground_colour(&self, at: [f32; 2]) -> Option<Colour> {
+        self.ground_colour.as_ref().map(|x| x.at(at))
     }
 
     /// The way the ground faces.
@@ -342,32 +356,4 @@ impl Cover {
             placed.traces.insert(name, values);
         }
     }
-}
-
-// `make` for each of `list`, in its order, shared out between the machine's cores
-fn each<T: Sync, R: Send>(list: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let cores = std::thread::available_parallelism()
-        .map_or(1, |x| x.get())
-        .min(8)
-        .min(list.len());
-    if cores <= 1 {
-        return list.iter().map(make).collect();
-    }
-    let next = AtomicUsize::new(0);
-    let mut out: Vec<(usize, R)> = std::thread::scope(|scope| {
-        let work = || {
-            let mut own = vec![];
-            while let Some((i, x)) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|i| Some((i, list.get(i)?))) {
-                own.push((i, make(x)));
-            }
-            own
-        };
-        let threads: Vec<_> = (0..cores).map(|_| scope.spawn(work)).collect();
-        threads
-            .into_iter()
-            .flat_map(|x| x.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
-    });
-    out.sort_by_key(|x| x.0);
-    out.into_iter().map(|x| x.1).collect()
 }

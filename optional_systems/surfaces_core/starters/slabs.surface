@@ -1,0 +1,20 @@
+format: 1
+name: Slabs
+age: 0.6
+base: { colours: ["585044", "70665a"] }
+pattern:
+  kind: slabs
+  size: [2.0, 1.15]
+  gap: 0.09
+  colours: ["66767e", "707e84", "5c6a74", "6c7876"]
+  vary: 0.1
+  joint: "343c3a"
+  edge: 0.24
+layers:
+  - { id: gone, type: missing, amount: 0.35, size: 2.6, single: 0.06 }
+  - { id: cracks, type: crack, amount: 0.4 }
+  - { id: chips, type: chip, amount: 0.3 }
+  - { id: grime, type: stain, amount: 0.6, size: 1.6, strength: 0.4, colours: ["343c3a"] }
+  - { id: damp, type: stain, amount: 0.9, size: 1.5, strength: 0.5, colours: ["22282a"], needs: { up: [0, 0.35] }, likes: { foot: { at: 1, weight: 0.7 } } }
+  - { id: rain, type: run, amount: 0.45, length: 2.2, strength: 0.4, colours: ["2c3234"] }
+  - { id: moss, type: growth, amount: 0.55, size: 1.7, follows: joints, colours: ["34503f", "6c8a70"], likes: { foot: { at: 1, weight: 0.5 } } }

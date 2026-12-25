@@ -1,0 +1,19 @@
+format: 1
+name: Planks
+age: 0.4
+base: { colours: ["1c1612", "2a221c"], grit: 0 }
+pattern:
+  kind: planks
+  size: [2.6, 0.24]
+  gap: 0.02
+  colours: ["8a6a48", "7c5e40", "96764f", "705438"]
+  vary: 0.14
+  grain: 0.5
+  edge: 0.18
+  joint: "2a2018"
+layers:
+  - { id: gone, type: missing, amount: 0.12, size: 2.5, single: 0.04, spill: 0 }
+  - { id: splits, type: crack, amount: 0.25, forks: 0.1, strength: 0.5 }
+  - { id: ends, type: chip, amount: 0.25, size: 0.05 }
+  - { id: worn, type: worn, amount: 0.5, size: 2.4, strength: 0.35, colours: ["b89c78"] }
+  - { id: damp, type: stain, amount: 0.4, size: 1.2, colours: ["2a221c"], likes: { corner: { at: 1, weight: 0.5 } } }

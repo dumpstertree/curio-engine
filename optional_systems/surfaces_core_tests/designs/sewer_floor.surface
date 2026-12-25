@@ -1,0 +1,22 @@
+format: 1
+name: Sewer floor
+age: 1
+base: { colours: ["6e7058", "8c8a6a"] }
+pattern:
+  kind: bricks
+  size: [0.8, 0.4]
+  gap: 0.06
+  turn: 0
+  colours: ["88967e", "7a8a7c", "949a80", "808c84"]
+  chequer: false
+  vary: 0.12
+  edge: 0.22
+  joint: "3e4e3c"
+  veins: 0
+  vein: "ffffff"
+  border: 0
+  border_colour: "8c8880"
+layers:
+  - { id: cracks, type: crack, amount: 0.04, strength: 0.4 }
+  - { id: grime, type: stain, amount: 0.7, size: 1.6, strength: 0.5, colours: ["3e4e3c"] }
+  - { id: gone, type: missing, amount: 0.25, size: 5, single: 0.04 }

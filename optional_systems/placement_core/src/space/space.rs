@@ -120,6 +120,23 @@ impl Space {
         lerp(lerp(get(u0, v0), get(u1, v0), s), lerp(get(u0, v1), get(u1, v1), s), t)
     }
 
+    /// The value at `at` of a map of this space, smooth between the squares' middles.
+    #[inline]
+    pub fn sample(&self, map: &[f32], at: [f32; 2]) -> f32 {
+        if self.squares() == 0 {
+            return 0.0;
+        }
+        let axis = |i: usize, count: usize| {
+            let x = ((at[i] - self.origin[i]) / self.square - 0.5).clamp(0.0, (count - 1) as f32);
+            let low = x as usize;
+            (low, (low + 1).min(count - 1), x - low as f32)
+        };
+        let ((u0, u1, s), (v0, v1, t)) = (axis(0, self.width), axis(1, self.depth));
+        let get = |u: usize, v: usize| map.get(v * self.width + u).copied().unwrap_or(0.0);
+        let row = |v: usize| get(u0, v) + (get(u1, v) - get(u0, v)) * s;
+        row(v0) + (row(v1) - row(v0)) * t
+    }
+
     /// How much the height rises for each unit along x and z.
     pub fn rise(&self, index: usize) -> [f32; 2] {
         let Some(height) = &self.height else { return [0.0; 2] };

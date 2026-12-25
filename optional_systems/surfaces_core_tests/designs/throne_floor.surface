@@ -1,0 +1,22 @@
+format: 1
+name: Throne floor
+age: 1
+base: { colours: ["a06c40", "b98450"] }
+pattern:
+  kind: tiles
+  size: [2, 2]
+  gap: 0.06
+  turn: 0
+  colours: ["8e7c62", "847258", "988668"]
+  chequer: false
+  vary: 0.05
+  edge: 0.16
+  joint: "60442e"
+  veins: 0.45
+  vein: "7c5c34"
+  border: 0.7
+  border_colour: "6c342e"
+layers:
+  - { id: cracks, type: crack, amount: 0.2, strength: 0.4 }
+  - { id: grime, type: stain, amount: 0.7, size: 1.6, strength: 0.22, colours: ["60442e"] }
+  - { id: gone, type: missing, amount: 0.28, size: 6, single: 0.03 }

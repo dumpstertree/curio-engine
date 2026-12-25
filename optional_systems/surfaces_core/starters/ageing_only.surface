@@ -1,0 +1,11 @@
+format: 1
+name: Ageing only
+note: For a wall that has a mesh of its own. Set the base's colour to that of the mesh, which everything fades into
+age: 0.6
+base: { colours: ["8787ae"], grit: 0 }
+layers:
+  - { id: damp, type: stain, amount: 1, size: 1.5, strength: 0.55, colours: ["30303e"], needs: { up: [0, 0.35] }, likes: { foot: { at: 1, weight: 0.8 } } }
+  - { id: rain, type: run, amount: 0.5, length: 4, strength: 0.45, colours: ["3c3c4e"] }
+  - { id: cracks, type: crack, amount: 0.3, follows: none, size: 2.4, strength: 0.75, colours: ["20202a"] }
+  - { id: soot, type: run, at: lamp, rises: true, amount: 0.7, length: 1.8, size: 0.4, strength: 0.75, colours: ["1a1618"] }
+  - { id: moss, type: growth, amount: 0.6, size: 1.3, colours: ["3c5030", "70844c"], needs: { up: [0, 0.6] }, likes: { foot: { at: 1, weight: 0.5 } } }

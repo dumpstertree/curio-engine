@@ -5450,6 +5450,58 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
+name = "surfaces"
+version = "0.1.0"
+dependencies = [
+ "ctor",
+ "curio_core",
+ "design_assets",
+ "ext_rendering",
+ "facet",
+ "gameplay",
+ "habit",
+ "placement",
+ "serde",
+ "surfaces_core",
+]
+
+[[package]]
+name = "surfaces_core"
+version = "0.1.0"
+dependencies = [
+ "design_core",
+ "placement_core",
+ "serde_yaml",
+]
+
+[[package]]
+name = "surfaces_core_tests"
+version = "0.1.0"
+dependencies = [
+ "covers_core",
+ "placement_core",
+ "surfaces_core",
+]
+
+[[package]]
+name = "surfaces_tests"
+version = "0.1.0"
+dependencies = [
+ "camera",
+ "curio_core",
+ "egui-wgpu",
+ "ext_rendering",
+ "gameplay",
+ "hecs",
+ "lighting",
+ "placement",
+ "pollster 0.3.0",
+ "rendering",
+ "surfaces",
+ "surfaces_core",
+]
+
+[[package]]
 name = "symphonia"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

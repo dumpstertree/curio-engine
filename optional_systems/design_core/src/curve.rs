@@ -19,6 +19,7 @@ impl Curve {
         self.points.iter().all(|p| p[1] == 1.0)
     }
 
+    #[inline]
     pub fn at(&self, t: f32) -> f32 {
         let Some(first) = self.points.first() else { return 1.0 };
         if t <= first[0] {

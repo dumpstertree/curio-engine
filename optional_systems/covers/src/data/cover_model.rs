@@ -35,12 +35,28 @@ fn material(picture: &Picture) -> Arc<Material> {
 
 impl CoverModel {
     /// `stain`, in pixels to a metre, lays the cover's stain over the ground; 0 leaves the ground alone. It is mixed with
-    /// `ground`, the ground's own colour, or broken up into pixels where that is not known.
+    /// `ground`, the ground's own colour, or with what the cover's ground says it is, or broken up into pixels where that is not known.
     pub fn new(cover: Arc<Cover>, stain: f32, ground: Option<Colour>) -> CoverModel {
         let sheet = cover.bounds().filter(|_| stain > 0.0).and_then(|(lo, hi)| {
             let stain = cover.stain(lo, hi, stain);
             let there = stain.picture.rgba.chunks(4).any(|x| x[3] > 0);
             let picture = match ground {
+                _ if cover.ground_colour(lo).is_some() => {
+                    let mut solid = stain.picture.clone();
+                    let (w, h) = (solid.width, solid.height);
+                    for (i, p) in solid.rgba.chunks_mut(4).enumerate().filter(|x| x.1[3] > 0) {
+                        let uv = [(i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5];
+                        let at = [lo[0] + (hi[0] - lo[0]) * uv[0] / w as f32, lo[1] + (hi[1] - lo[1]) * uv[1] / h as f32];
+                        let own = Colour::new(p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0);
+                        let mixed = cover
+                            .ground_colour(at)
+                            .unwrap_or(own)
+                            .mix(own, p[3] as f32 / 255.0);
+                        p[..3].copy_from_slice(&mixed.bytes());
+                        p[3] = 255;
+                    }
+                    solid
+                }
                 Some(ground) => {
                     // solid wherever anything grows, and the ground itself where nothing does
                     let mut solid = stain.over(ground);

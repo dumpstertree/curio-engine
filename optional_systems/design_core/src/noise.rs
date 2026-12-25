@@ -2,11 +2,11 @@
 use crate::maths::V3;
 use crate::rng::Rng;
 
-fn corner(x: i32, y: i32, z: i32, seed: u64) -> f32 {
+pub(crate) fn corner(x: i32, y: i32, z: i32, seed: u64) -> f32 {
     Rng::new(&[seed, x as u32 as u64, y as u32 as u64, z as u32 as u64]).signed()
 }
 
-fn smooth(t: f32) -> f32 {
+pub(crate) fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 

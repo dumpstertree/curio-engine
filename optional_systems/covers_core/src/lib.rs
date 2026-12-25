@@ -31,11 +31,14 @@ use format::{read, write};
 mod ground {
     #[allow(clippy::module_inception)]
     pub mod ground;
+    pub mod ground_colour;
     pub mod land;
     pub mod reach;
+    pub mod soil;
 }
 
 pub use ground::ground::Ground;
+pub use ground::ground_colour::GroundColour;
 
 mod grow {
     pub mod cover_at;

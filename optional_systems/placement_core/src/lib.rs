@@ -32,6 +32,7 @@ pub mod space {
     pub(crate) mod shape;
     #[allow(clippy::module_inception)]
     pub(crate) mod space;
+    pub(crate) mod space_maps;
     pub(crate) mod write_space;
 }
 pub mod place {
@@ -103,6 +104,7 @@ pub use place::stop::Stop;
 pub use serde_yaml::Value as DataValue;
 pub use space::shape::Shape;
 pub use space::space::Space;
+pub use space::space_maps::SpaceMaps;
 pub use starters::sample_spaces::{EMPTY_SPACE, sample_space, sample_spaces};
 pub use starters::starting_points::STARTING_POINTS;
 

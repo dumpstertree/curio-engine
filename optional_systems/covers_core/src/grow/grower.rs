@@ -1,6 +1,7 @@
 //! Growing the elements of a square metre from its place, the layers and the seed, and nothing else.
 use crate::build::layer_paint::{HUES, SHADES};
 use crate::ground::land::Land;
+use crate::ground::soil::Soil;
 use crate::grow::followed::Followed;
 use crate::grow::layer_plan::LayerPlan;
 use crate::grow::number_plan::NumberPlan;
@@ -26,6 +27,8 @@ const SEEN_ACROSS: f32 = 2.5;
 #[derive(Debug, Clone)]
 pub struct Grower {
     pub land: Land,
+    /// The ground's own colours, where something was given to ask.
+    pub soil: Option<Soil>,
     pub patterns: Vec<PatternPlan>,
     pub layers: Vec<LayerPlan>,
 }
@@ -182,6 +185,10 @@ impl Grower {
             form,
             hue,
             shade,
+            ground: match &self.soil {
+                Some(soil) if layer.blends => soil.nearest(at),
+                _ => [0; 2],
+            },
             rank,
             phase: rng.unit(),
             stiffness: layer.stiffness,

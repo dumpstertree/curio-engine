@@ -1,0 +1,10 @@
+[package]
+name = "surfaces_core"
+version = "0.1.0"
+description = "The .surface format, checking it, and making the look of floors and walls as pictures and flat meshes. No engine or GPU"
+edition = "2024"
+
+[dependencies]
+design_core = { workspace = true }
+placement_core = { workspace = true }
+serde_yaml = "0.9.34"

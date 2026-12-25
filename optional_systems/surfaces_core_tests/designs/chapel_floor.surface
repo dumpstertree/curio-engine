@@ -1,0 +1,22 @@
+format: 1
+name: Chapel floor
+age: 1
+base: { colours: ["907054", "b08c68"] }
+pattern:
+  kind: tiles
+  size: [0.9, 0.9]
+  gap: 0.05
+  turn: 45
+  colours: ["a69680", "8a5646"]
+  chequer: true
+  vary: 0.07
+  edge: 0.14
+  joint: "6e5a4c"
+  veins: 0
+  vein: "ffffff"
+  border: 0.55
+  border_colour: "988c82"
+layers:
+  - { id: cracks, type: crack, amount: 0.08, strength: 0.4 }
+  - { id: grime, type: stain, amount: 0.7, size: 1.6, strength: 0.25, colours: ["6e5a4c"] }
+  - { id: gone, type: missing, amount: 0.22, size: 5.5, single: 0.03 }

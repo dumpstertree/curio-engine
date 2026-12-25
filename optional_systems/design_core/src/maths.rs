@@ -4,22 +4,34 @@ pub type V3 = [f32; 3];
 pub const UP: V3 = [0.0, 1.0, 0.0];
 pub const DOWN: V3 = [0.0, -1.0, 0.0];
 
+/// The whole number at or below `x`, in less time than the standard library takes where the machine has no order for it.
+#[inline]
+pub fn floor(x: f32) -> i32 {
+    let whole = x as i32;
+    whole - ((whole as f32) > x) as i32
+}
+
+#[inline]
 pub fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
+#[inline]
 pub fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+#[inline]
 pub fn mul(a: V3, s: f32) -> V3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
+#[inline]
 pub fn dot(a: V3, b: V3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+#[inline]
 pub fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }

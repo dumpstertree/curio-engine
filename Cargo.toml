@@ -79,6 +79,10 @@ members = [
     "optional_systems/covers_tests",
     "optional_systems/covers_editor",
     "optional_systems/covers_editor_tests",
+    "optional_systems/surfaces_core",
+    "optional_systems/surfaces_core_tests",
+    "optional_systems/surfaces",
+    "optional_systems/surfaces_tests",
 
 ]
 
@@ -135,6 +139,8 @@ piles_editor = { path = "optional_systems/piles_editor" }
 covers_core = { path = "optional_systems/covers_core" }
 covers = { path = "optional_systems/covers" }
 covers_editor = { path = "optional_systems/covers_editor" }
+surfaces_core = { path = "optional_systems/surfaces_core" }
+surfaces = { path = "optional_systems/surfaces" }
 curio_editor = { path = "curio_editor" }
 curio_editor_api = { path = "curio_editor_api" }
 
