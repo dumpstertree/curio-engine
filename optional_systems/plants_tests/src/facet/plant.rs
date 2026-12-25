@@ -168,6 +168,24 @@ mod tests {
         assert!(far < full, "{far} is not fewer than {full}");
         render_and_read(&mut graphics, &mut ledgers, device, queue).unwrap();
 
+        // between the two it fades from one to the other, and one of them casts the shadow
+        let mut fading = Plant::new(oak.clone());
+        let model = fading.model(&at(0.0, 9.0)).unwrap();
+        let (from, over) = (model.levels[1].from, model.grown.level_fade);
+        assert_eq!(model.levels_at(from - 0.1), vec![(0, 1.0)]);
+        assert_eq!(model.levels_at(from + over), vec![(1, 1.0)]);
+        let half = model.levels_at(from + over * 0.5);
+        assert!(half.len() == 2 && half[0].0 == 0 && half[1].0 == 1);
+        assert!((half[0].1 - 0.5).abs() < 1e-3 && (half[1].1 + 0.5).abs() < 1e-3, "{half:?}");
+        let calls = fading.draw_calls(&at(0.0, 9.0), from + over * 0.5);
+        assert_eq!(
+            calls
+                .iter()
+                .map(|x| (x.fade > 0.0, x.cast_shadow))
+                .collect::<Vec<_>>(),
+            [(true, false), (true, false), (false, true), (false, true)]
+        );
+
         // and it stays that plant when it moves
         let mut moving = Plant::new(oak.clone());
         let first = moving.model(&at(0.0, 9.0)).unwrap();

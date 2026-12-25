@@ -7,7 +7,8 @@ use plants_core::{Colour, GrowOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-/// Draws one plant grown from a `.plant` design, at the detail level its distance from the camera calls for.
+/// Draws one plant grown from a `.plant` design, at the detail level its distance from the camera calls for,
+/// fading from one to the next.
 #[facet]
 pub struct Plant {
     pub plant: Option<Arc<PlantAsset>>,
@@ -116,7 +117,7 @@ impl Plant {
     /// What it looks like at `world`, `distance` metres from the camera.
     pub fn draw_calls(&mut self, world: &Matrix4x4, distance: f32) -> Vec<DrawCall> {
         let Some(model) = self.model(world) else { return vec![] };
-        model.draw_calls(world, model.level_at(distance), Color::white(), self.cast_shadows)
+        model.draw_calls_from(world, distance, Color::white(), self.cast_shadows)
     }
 }
 

@@ -8,6 +8,8 @@ use design_core::maths::{V3, add, cross, dot, lerp, mul, norm_or, rotate, sub};
 
 // so what lies flat is not lost in the ground
 const LIFT: f32 = 0.004;
+// how far a tip trembles, as a share of its element's length
+const TREMBLES: f32 = 0.3;
 
 /// Adds elements to a tile's mesh.
 pub struct Elements<'a> {
@@ -18,6 +20,9 @@ pub struct Elements<'a> {
     pub step: Step,
     /// The tile's corner.
     pub origin: V3,
+    /// Of the element being added: how far it stands and does not lie, and how far its tip trembles, in metres.
+    pub stands: f32,
+    pub trembles: f32,
 }
 
 impl Elements<'_> {
@@ -33,47 +38,34 @@ impl Elements<'_> {
             position: sub(position, self.origin),
             normal,
             uv,
-            sway: [up, sprig.stiffness, sprig.phase, sprig.layer as f32],
             root: sub(sprig.root.place, self.origin),
+            up,
+            lean: up * self.stands,
+            flutter: up * up * self.trembles,
+            phase: sprig.phase,
+            inner: (1.0 - up) * self.stands,
+            layer: sprig.layer,
         });
         self.mesh.vertices.len() as u32 - 1
     }
 
-    // two sides that are lit alike share their corners
-    fn alike(&self) -> bool {
-        self.layer.lit_as_ground >= 0.999
-    }
-
-    // a flat fan seen from the side `face` points to, and from the other when `both`
-    fn sheet(&mut self, sprig: &Sprig, corners: &[(V3, [f32; 2], f32)], face: V3, both: bool) {
-        let fan = |first: u32, turned: bool, out: &mut Vec<u32>| {
-            for k in 1..corners.len() as u32 - 1 {
-                out.extend(if turned { [first, first + k + 1, first + k] } else { [first, first + k, first + k + 1] });
-            }
-        };
+    // a flat fan, its front to the side `face` points to
+    fn sheet(&mut self, sprig: &Sprig, corners: &[(V3, [f32; 2], f32)], face: V3) {
         let first = self.mesh.vertices.len() as u32;
         for (p, uv, t) in corners {
             self.vertex(sprig, *p, face, *uv, *t);
         }
-        fan(first, false, &mut self.mesh.indices);
-        if both {
-            let mut back = first;
-            if !self.alike() {
-                back = self.mesh.vertices.len() as u32;
-                for (p, uv, t) in corners {
-                    self.vertex(sprig, *p, mul(face, -1.0), *uv, *t);
-                }
-            }
-            fan(back, true, &mut self.mesh.indices);
+        for k in 1..corners.len() as u32 - 1 {
+            self.mesh.indices.extend([first, first + k, first + k + 1]);
         }
     }
 
     // a sheet whose front is the side away from the ground
-    fn lying(&mut self, sprig: &Sprig, mut corners: Vec<(V3, [f32; 2], f32)>, both: bool) {
+    fn lying(&mut self, sprig: &Sprig, mut corners: Vec<(V3, [f32; 2], f32)>) {
         if dot(fan_normal(&corners), sprig.root.normal) < 0.0 {
             corners.reverse();
         }
-        self.sheet(sprig, &corners, fan_normal(&corners), both);
+        self.sheet(sprig, &corners, fan_normal(&corners));
     }
 
     /// Adds `sprig` as it is seen at this step. False when nothing of it is left.
@@ -83,6 +75,12 @@ impl Elements<'_> {
             return false;
         }
         let before = self.mesh.triangles();
+        (self.stands, self.trembles) = match sprig.form {
+            Form::Strand { height, .. } => (1.0, height * left * TREMBLES),
+            Form::Card { size, upright } => ((upright * std::f32::consts::FRAC_PI_2).sin(), size * left * TREMBLES),
+            Form::Chip { size, .. } => (0.0, size * left * TREMBLES),
+            Form::Model { .. } => (1.0, 0.0),
+        };
         match sprig.form {
             Form::Strand { height, width, bend, curl, facing } => self.strand(sprig, height * left, (width * self.step.wider).max(self.step.thinnest), bend, curl, facing),
             Form::Card { size, upright } => self.card(sprig, self.wide(size, left), upright),
@@ -129,36 +127,24 @@ impl Elements<'_> {
         }
         let rows = &rows[..=segments as usize];
         let pointed = taper >= 0.98;
-        for back in [false, true] {
-            let first = self.mesh.vertices.len() as u32;
-            if !back || !self.alike() {
-                for (p, along, t) in rows {
-                    let face = norm_or(cross(side, *along), root.normal);
-                    let face = if back { mul(face, -1.0) } else { face };
-                    let uv = [foot[0] + (tip[0] - foot[0]) * t, foot[1] + (tip[1] - foot[1]) * t];
-                    let half = mul(side, width * 0.5 * (1.0 - taper * t));
-                    if pointed && *t >= 1.0 {
-                        self.vertex(sprig, *p, face, uv, *t);
-                    } else {
-                        self.vertex(sprig, sub(*p, half), face, uv, *t);
-                        self.vertex(sprig, add(*p, half), face, uv, *t);
-                    }
-                }
+        let first = self.mesh.vertices.len() as u32;
+        for (p, along, t) in rows {
+            let face = norm_or(cross(side, *along), root.normal);
+            let uv = [foot[0] + (tip[0] - foot[0]) * t, foot[1] + (tip[1] - foot[1]) * t];
+            let half = mul(side, width * 0.5 * (1.0 - taper * t));
+            if pointed && *t >= 1.0 {
+                self.vertex(sprig, *p, face, uv, *t);
+            } else {
+                self.vertex(sprig, sub(*p, half), face, uv, *t);
+                self.vertex(sprig, add(*p, half), face, uv, *t);
             }
-            let first = if back && self.alike() { first - (rows.len() as u32 * 2 - pointed as u32) } else { first };
-            let mut tri = |a: u32, b: u32, c: u32| {
-                self.mesh
-                    .indices
-                    .extend(if back { [a, c, b] } else { [a, b, c] })
-            };
-            for k in 0..segments {
-                let (a, b) = (first + 2 * k, first + 2 * k + 1);
-                if pointed && k + 1 == segments {
-                    tri(a, b, a + 2);
-                } else {
-                    tri(a, b, b + 2);
-                    tri(a, b + 2, a + 2);
-                }
+        }
+        for k in 0..segments {
+            let (a, b) = (first + 2 * k, first + 2 * k + 1);
+            if pointed && k + 1 == segments {
+                self.mesh.indices.extend([a, b, a + 2]);
+            } else {
+                self.mesh.indices.extend([a, b, b + 2, a, b + 2, a + 2]);
             }
         }
     }
@@ -176,8 +162,7 @@ impl Elements<'_> {
         let foot = add(root.place, mul(root.normal, LIFT * (0.5 + sprig.phase)));
         let tip = add(foot, mul(way, size));
         let corners = [(sub(foot, half), [l, b], 0.0), (add(foot, half), [r, b], 0.0), (add(tip, half), [r, t], 1.0), (sub(tip, half), [l, t], 1.0)];
-        // lying, only its top is ever seen
-        self.lying(sprig, corners.to_vec(), s > 0.3);
+        self.lying(sprig, corners.to_vec());
     }
 
     fn chip(&mut self, sprig: &Sprig, size: f32, long: f32, thick: f32, tilt: f32) {
@@ -213,7 +198,7 @@ impl Elements<'_> {
                 .map(|k| corner(k, 0.0, 1.0))
                 .map(|(p, t)| (p, uv(t), t))
                 .collect();
-            return self.lying(sprig, corners, tilt > 0.35);
+            return self.lying(sprig, corners);
         }
         let top: Vec<_> = (0..sides)
             .map(|k| corner(k, tall, 0.72))
@@ -241,9 +226,9 @@ impl Elements<'_> {
     fn solid_face(&mut self, sprig: &Sprig, corners: &[(V3, [f32; 2], f32)], face: V3) {
         if dot(fan_normal(corners), face) < 0.0 {
             let turned: Vec<_> = corners.iter().rev().copied().collect();
-            return self.sheet(sprig, &turned, face, false);
+            return self.sheet(sprig, &turned, face);
         }
-        self.sheet(sprig, corners, face, false);
+        self.sheet(sprig, corners, face);
     }
 
     fn model(&mut self, sprig: &Sprig, size: f32, tilt: f32, which: usize) {

@@ -108,6 +108,7 @@ fn drawn(object: usize, mesh: Arc<MeshData>, colour: [f32; 3], texture: Option<G
         tint: [colour[0], colour[1], colour[2], 1.0],
         texture,
         lit: true,
+        vegetation: None,
     }
 }
 

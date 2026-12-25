@@ -7,7 +7,7 @@ use crate::ground::soil::Soil;
 use crate::grow::grower::Grower;
 use crate::grow::layer_plan::LayerPlan;
 use crate::grow::pattern_plan::PatternPlan;
-use crate::{Colour, Cost, CoverAt, CoverFile, CoverMesh, CoverOptions, ElementType, Fix, Followed, Ground, GroundColour, NearFar, Picture, Sprig, Stain};
+use crate::{Colour, Cost, CoverAt, CoverFile, CoverMesh, CoverOptions, ElementType, Fix, Foliage, Followed, Ground, GroundColour, NearFar, PartFile, Picture, Setting, Sprig, Stain};
 use design_core::share::each;
 use placement_core::Placed;
 use std::sync::Arc;
@@ -23,6 +23,8 @@ pub struct Cover {
     ground_colour: Option<GroundColour>,
     models: Vec<(String, crate::ModelMesh)>,
     layer_count: usize,
+    /// How each layer of the file takes light and wind.
+    pub foliage: Vec<Foliage>,
     pub near_far: NearFar,
     /// The trace it leaves, by the file's `leaves`; empty for none.
     pub leaves: String,
@@ -78,9 +80,30 @@ impl Cover {
             ground_colour: ground.colour.clone(),
             models: options.models.clone(),
             layer_count: file.layers.len(),
+            foliage: file.layers.iter().map(foliage).collect(),
             near_far: NearFar::new(file, options),
             leaves: file.text("leaves"),
             fixes,
+        }
+    }
+
+    /// How the stain takes light: as the layers over it do on the whole, so near and far are as bright. It lies still.
+    pub fn stain_foliage(&self) -> Foliage {
+        let on: Vec<&Foliage> = self
+            .grower
+            .layers
+            .iter()
+            .map(|x| &self.foliage[x.index])
+            .collect();
+        let mean = |of: fn(&Foliage) -> f32| on.iter().map(|x| of(x)).sum::<f32>() / on.len().max(1) as f32;
+        Foliage {
+            through: 0.0,
+            wrap: mean(|x| x.wrap),
+            inner_dark: 0.0,
+            variation: mean(|x| x.variation),
+            variation_size: mean(|x| x.variation_size).max(0.1),
+            wind: 0.0,
+            ..Default::default()
         }
     }
 
@@ -224,6 +247,8 @@ impl Cover {
                 models: &self.models,
                 step,
                 origin,
+                stands: 0.0,
+                trembles: 0.0,
             };
             for sprig in sprigs.iter().filter(|x| x.layer as usize == layer.index) {
                 elements.add(sprig);
@@ -355,5 +380,25 @@ impl Cover {
         if let Some((name, values)) = self.trace() {
             placed.traces.insert(name, values);
         }
+    }
+}
+
+fn foliage(layer: &PartFile) -> Foliage {
+    let own = Foliage::default();
+    Foliage {
+        through: layer.number("through"),
+        through_tint: match layer.get("through_tint") {
+            Setting::Colour(Some(x)) => x,
+            _ => own.through_tint,
+        },
+        wrap: layer.number("wrap"),
+        sheen: layer.number("sheen"),
+        inner_dark: layer.number("inner_dark"),
+        variation: layer.number("variation"),
+        variation_size: layer.number("variation_size"),
+        wind: layer.number("wind"),
+        stiffness: layer.number("stiffness"),
+        soft_normals: layer.number("lit_as_ground"),
+        two_sided: true,
     }
 }

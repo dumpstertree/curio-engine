@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use curio_core::Shaders;
     use egui_wgpu::wgpu::{
         util::{BufferInitDescriptor, DeviceExt},
         Backends, BindGroupDescriptor, BindGroupEntry, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor, ComputePipelineDescriptor, Device, DeviceDescriptor, ErrorFilter, Features, Instance, InstanceDescriptor, Limits, Maintain, MapMode, PowerPreference, Queue,
@@ -7,8 +8,6 @@ mod tests {
     };
     use pollster::FutureExt;
     use std::convert::TryInto;
-
-    const LIT: &str = include_str!("../../../assets/built_in/shader_module/lit.wgsl");
 
     // Runs the lit shader's lighting for one surface point with the sun shadow off (out[0]) and full (out[1]).
     const PROBE: &str = "
@@ -82,7 +81,7 @@ fn probe_main() {
         device.push_error_scope(ErrorFilter::Validation);
         let module = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("lit probe"),
-            source: ShaderSource::Wgsl(format!("{}\n{}", LIT, PROBE).into()),
+            source: ShaderSource::Wgsl(format!("{}\n{}", Shaders::lit_source(), PROBE).into()),
         });
         let pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
             label: Some("lit probe"),

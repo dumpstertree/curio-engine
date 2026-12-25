@@ -18,6 +18,8 @@ lighting = { workspace = true }
 skybox = { workspace = true }
 ui_overlay = { workspace = true }
 ext_particles = { workspace = true }
+# the wind blows by the game's clock
+time = { workspace = true }
 
 
 egui = "0.31.1"

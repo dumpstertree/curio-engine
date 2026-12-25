@@ -21,6 +21,7 @@ mod build_check;
 mod description;
 mod drawing;
 mod drawn_mesh;
+mod drawn_vegetation;
 mod editor_plugin;
 mod engine_link;
 mod facet_renderer;
@@ -41,6 +42,7 @@ pub use build_check::{stamp, EGUI_BUILD};
 pub use description::Description;
 pub use drawing::Drawing;
 pub use drawn_mesh::DrawnMesh;
+pub use drawn_vegetation::DrawnVegetation;
 pub use editor_plugin::{start, EditorPlugin};
 /// Draw with this one, never with an egui of the plugin's own.
 pub use egui;

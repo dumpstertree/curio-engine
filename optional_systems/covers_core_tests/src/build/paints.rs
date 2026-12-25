@@ -10,7 +10,7 @@ mod tests {
             let grown = cover(&text.replace("BLEND", blend), &Ground::endless());
             for v in grown.tile([0, 0], 0).vertices {
                 let [r, g, b, a] = grown.picture().sample(v.uv);
-                match v.sway[0] {
+                match v.up {
                     0.0 => assert_eq!([r, g, b, a], [foot[0], foot[1], foot[2], 255]),
                     1.0 => assert_eq!([r, g, b, a], [0, 0xc0, 0, 255]),
                     _ => {}

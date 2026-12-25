@@ -1,7 +1,7 @@
 //! Covers for Curio: the `.cover` format, checking it, and growing a continuous surface of small elements over any ground.
 //! Every element is worked out from its square metre, its layer and the seed alone, so any piece of ground built by itself
 //! is the same as in the whole. Nothing here needs the engine or a GPU; `covers` draws it, and `covers_editor` designs it.
-pub use design_core::{Colour, Curve, FieldDefault, Fix, ModelMesh, ModelVertex, Picture, Setting, Value};
+pub use design_core::{Colour, Curve, FieldDefault, Fix, Foliage, ModelMesh, ModelVertex, Picture, Setting, Value};
 pub use placement_core;
 
 mod format {

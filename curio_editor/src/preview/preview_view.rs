@@ -156,6 +156,13 @@ impl PreviewView {
         }
     }
 
+    /// The wind what plugins drew sways in, as `ViewOptions::wind`.
+    pub fn set_wind(&mut self, wind: [[f32; 4]; 2]) {
+        if let Some(scenes) = &mut self.scenes {
+            scenes.set_wind(wind);
+        }
+    }
+
     /// Stands the camera at `eye` for what `frame_key` names, instead of framing it.
     pub fn look_from(&mut self, frame_key: &str, eye: Vec3, target: Vec3) {
         self.look_at(frame_key, false);

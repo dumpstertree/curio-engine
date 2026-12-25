@@ -15,6 +15,8 @@ pub struct ViewOptions {
     pub look: Option<([f32; 3], [f32; 3])>,
     /// The way to the light and its colour; the editor's own light without.
     pub light: Option<([f32; 3], [f32; 3])>,
+    /// The wind vegetation sways in, as `ext_rendering::WindClock::uniform` gives it; zeros are still air.
+    pub wind: [[f32; 4]; 2],
     /// Draws the edges of every triangle over the frame.
     pub wireframe: bool,
     /// Takes no mouse input, as a small view in a strip.
@@ -31,6 +33,7 @@ impl ViewOptions {
             distance: None,
             look: None,
             light: None,
+            wind: [[0.0; 4]; 2],
             wireframe: false,
             still: false,
         }

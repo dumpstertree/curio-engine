@@ -8,6 +8,7 @@ use covers_core::placement_core::Space;
 use covers_core::{Colour, Cover, CoverFile, CoverOptions, Fix, Ground, ModelMesh, PartFile, Picture, STARTING_POINTS, Setting, TILE};
 use curio_editor_api::egui::{self, Key, Modifiers, Ui};
 use curio_editor_api::{Asset, AssetEditor};
+use ext_rendering::{WindClock, WindSettings};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::rc::Rc;
@@ -37,6 +38,8 @@ pub struct CoverEditor {
     pub(crate) over_field: bool,
     pub(crate) sun: [f32; 3],
     pub(crate) light_colour: [f32; 3],
+    pub(crate) wind: WindSettings,
+    pub(crate) blown: WindClock,
     pub(crate) cache: GrownCache,
     pub(crate) known: Known,
     last_change: f64,
@@ -77,6 +80,8 @@ impl Default for CoverEditor {
             over_field: false,
             sun: [0.4, 0.8, 0.45],
             light_colour: [1.0, 0.97, 0.9],
+            wind: WindSettings::default(),
+            blown: WindClock::default(),
             cache: GrownCache::default(),
             known: Known::default(),
             last_change: -10.0,

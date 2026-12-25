@@ -191,7 +191,6 @@ impl Grower {
             },
             rank,
             phase: rng.unit(),
-            stiffness: layer.stiffness,
         }
     }
 

@@ -1,8 +1,9 @@
 use crate::PlantModelLevel;
-use curio_core::{ASSET_UID_SHADER_LIT, Assets, Color, Matrix4x4, TextureAsset};
-use ext_rendering::data::{material::ShaderDesc, mesh::Vertex};
-use ext_rendering::{DrawCall, Material, Mesh};
-use plants_core::{Grown, GrownMesh};
+use curio_core::{ASSET_UID_SHADER_VEGETATION, Assets, Color, Matrix4x4, TextureAsset};
+use design_assets::foliage_settings;
+use ext_rendering::data::material::ShaderDesc;
+use ext_rendering::{DrawCall, Material, Mesh, VegetationSettings, VegetationVertex};
+use plants_core::{Foliage, Grown, GrownMesh, PlantVertex};
 use rendering_static::ModelAsset;
 use std::sync::Arc;
 
@@ -27,10 +28,24 @@ impl PlantModel {
         } else {
             TextureAsset::new_from_buffer(Some("plant"), 1, 1, &[255; 4])
         });
-        let material = |cutout: bool| {
-            let mut material = Material::new("plant", Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_LIT), false);
+        // layers alike share a place among the material's settings
+        let mut leaf_settings = vec![];
+        let slots: Vec<u8> = grown
+            .foliage
+            .iter()
+            .map(|x| VegetationSettings::slot(&mut leaf_settings, foliage_settings(x)))
+            .collect();
+        // a flat picture is of all the layers together and has no one's own
+        let flat = grown
+            .levels
+            .iter()
+            .any(|x| x.flat)
+            .then(|| VegetationSettings::slot(&mut leaf_settings, foliage_settings(&flat_foliage(&grown))));
+        let material = |cutout: bool, settings: &[VegetationSettings]| {
+            let mut material = Material::new("plant", Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_VEGETATION), false);
             material.set_texture_with_label(Some(texture.clone()), "diffuse");
             material.cutout_shadows = cutout;
+            material.set_vegetation(settings);
             material.finalize();
             Arc::new(material)
         };
@@ -41,8 +56,11 @@ impl PlantModel {
             .map(|(i, level)| PlantModelLevel {
                 from: level.from,
                 casts_shadows: level.casts_shadows,
-                bark: mesh(&format!("plant bark {i}"), &level.bark),
-                leaves: mesh(&format!("plant leaves {i}"), &level.leaves),
+                bark: mesh(&format!("plant bark {i}"), &level.bark, |_| 0),
+                leaves: mesh(&format!("plant leaves {i}"), &level.leaves, |layer| match flat {
+                    Some(slot) if level.flat => slot,
+                    _ => slots.get(layer as usize).copied().unwrap_or(0),
+                }),
             })
             .collect();
         let models = grown
@@ -58,8 +76,8 @@ impl PlantModel {
             .collect();
         PlantModel {
             levels,
-            bark: material(false),
-            leaves: material(true),
+            bark: material(false, &[foliage_settings(&grown.bark)]),
+            leaves: material(true, &leaf_settings),
             models,
             grown,
         }
@@ -71,6 +89,42 @@ impl PlantModel {
             .iter()
             .rposition(|x| distance >= x.from)
             .unwrap_or(0)
+    }
+
+    /// The levels drawn `distance` metres from the camera, each with how far it is faded in as `DrawCall::fade` has it. The
+    /// one that casts shadows is last: two only while one fades into the next.
+    pub fn levels_at(&self, distance: f32) -> Vec<(usize, f32)> {
+        let level = self.level_at(distance);
+        let Some(from) = self.levels.get(level).map(|x| x.from) else { return vec![] };
+        // over before the next begins
+        let room = self
+            .levels
+            .get(level + 1)
+            .map_or(f32::MAX, |x| x.from - from);
+        let over = self.grown.level_fade.min(room);
+        if level == 0 || distance - from >= over {
+            return vec![(level, 1.0)];
+        }
+        let share = ((distance - from) / over).clamp(0.05, 1.0);
+        vec![(level - 1, 1.0 - share), (level, -share)]
+    }
+
+    /// What it looks like at `matrix` from `distance` metres, fading from one detail level to the next.
+    pub fn draw_calls_from(&self, matrix: &Matrix4x4, distance: f32, tint: Color, cast_shadows: bool) -> Vec<DrawCall> {
+        let levels = self.levels_at(distance);
+        let last = levels.len().saturating_sub(1);
+        let mut out = vec![];
+        for (i, (level, fade)) in levels.into_iter().enumerate() {
+            let calls = self.draw_calls(matrix, level, tint, cast_shadows && i == last);
+            // the models hung on it are no level's own
+            let own = if i == last { calls.len() } else { calls.len() - self.model_parts() };
+            out.extend(calls.into_iter().take(own).map(|x| x.faded(fade)));
+        }
+        out
+    }
+
+    fn model_parts(&self) -> usize {
+        self.models.iter().map(|x| x.0.parts().count()).sum()
     }
 
     /// What it looks like at `matrix` and detail level `level`: a draw call per material, and its models'.
@@ -96,15 +150,54 @@ impl PlantModel {
     }
 }
 
-// wind weights go in the vertex colour, which the lit shader does not read yet, and the layer in the second uv
-fn mesh(name: &str, grown: &GrownMesh) -> Option<Arc<Mesh>> {
+/// How a level that is a flat picture takes light and wind: as the leaves it has the most of, seen from both sides
+pub fn flat_foliage(grown: &Grown) -> Foliage {
+    let full = grown.levels.first().map(|x| &x.stats.layer_triangles);
+    let most = full.and_then(|x| {
+        let leaves = |i: usize| {
+            grown.levels[0]
+                .leaves
+                .vertices
+                .iter()
+                .any(|v| v.layer as usize == i)
+        };
+        (0..x.len()).filter(|i| leaves(*i)).max_by_key(|i| x[*i])
+    });
+    Foliage {
+        two_sided: true,
+        ..most
+            .and_then(|i| grown.foliage.get(i))
+            .copied()
+            .unwrap_or(grown.bark)
+    }
+}
+
+/// A grown corner as the vegetation shader takes it, with its settings at `slot` in its material.
+pub fn vegetation_vertex(v: &PlantVertex, slot: u8) -> VegetationVertex {
+    let [lean, branch, flutter, phase] = v.wind;
+    VegetationVertex {
+        position: v.position,
+        normal: v.normal,
+        uv: v.uv,
+        root: [0.0; 3],
+        lean,
+        branch,
+        flutter,
+        phase,
+        inner: v.inner,
+        layer: slot,
+    }
+}
+
+// `slot` gives a layer's place among its material's settings
+fn mesh(name: &str, grown: &GrownMesh, slot: impl Fn(u16) -> u8) -> Option<Arc<Mesh>> {
     if grown.is_empty() {
         return None;
     }
     let vertices = grown
         .vertices
         .iter()
-        .map(|v| Vertex::new(v.position, v.normal, v.wind, v.uv, [v.layer as f32, 0.0]))
+        .map(|v| vegetation_vertex(v, slot(v.layer)).vertex())
         .collect();
     Some(Arc::new(Mesh::new(name.to_string(), vertices, grown.indices.clone(), Matrix4x4::default())))
 }

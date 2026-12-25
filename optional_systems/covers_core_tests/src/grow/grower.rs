@@ -32,7 +32,7 @@ mod tests {
                         .iter()
                         .chain(&x.normal)
                         .chain(&x.uv)
-                        .chain(&x.sway)
+                        .chain(&[x.up, x.lean, x.flutter, x.phase, x.inner, x.layer as f32])
                         .chain(&x.root)
                         .map(|x| x.to_bits())
                         .collect()
@@ -250,13 +250,11 @@ layers: [{ id: low, element: chip, density: 90, needs: { side: [0, 0.4] } }, { i
         }
         assert_eq!((a.picture(), a.at(1.0, 1.0)), (b.picture(), b.at(1.0, 1.0)));
         assert_eq!(file(&text(", burns: 1")).layers[0].number("burns"), 1.0);
-        // every corner says where its element is rooted, how stiff it is and what its phase is
-        let mesh = cover(&text(", stiffness: 0.7"), &Ground::endless()).tile([0, 0], 0);
-        assert!(
-            mesh.vertices
-                .iter()
-                .all(|v| v.sway[1] == 0.7 && (0.0..=1.0).contains(&v.sway[2]))
-        );
-        assert!(mesh.vertices.iter().any(|v| v.sway[0] == 0.0) && mesh.vertices.iter().any(|v| v.sway[0] == 1.0));
+        // every corner says where its element is rooted, how far along it it is and what its phase is
+        let stiff = cover(&text(", stiffness: 0.7"), &Ground::endless());
+        assert_eq!(stiff.foliage[0].stiffness, 0.7);
+        let mesh = stiff.tile([0, 0], 0);
+        assert!(mesh.vertices.iter().all(|v| (0.0..=1.0).contains(&v.phase)));
+        assert!(mesh.vertices.iter().any(|v| v.up == 0.0) && mesh.vertices.iter().any(|v| v.up == 1.0));
     }
 }

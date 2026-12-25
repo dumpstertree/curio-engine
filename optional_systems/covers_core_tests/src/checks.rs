@@ -28,7 +28,7 @@ pub struct Seen {
     pub height: f32,
     pub low: [f32; 3],
     pub high: [f32; 3],
-    /// Half the area of all its triangles: both sides of a sheet are drawn.
+    /// The area of all its triangles: a sheet is drawn once for both its sides.
     pub area: f32,
     /// Its colour, by area, in linear light.
     pub colour: [f32; 3],
@@ -43,10 +43,10 @@ pub fn seen(cover: &Cover, mesh: &CoverMesh, origin: [f32; 3]) -> Vec<Seen> {
     let mut out: BTreeMap<([u32; 3], u32, u32), Seen> = BTreeMap::new();
     for t in mesh.indices.chunks(3) {
         let v = [0, 1, 2].map(|i| mesh.vertices[t[i] as usize]);
-        let key = (v[0].root.map(f32::to_bits), v[0].sway[2].to_bits(), v[0].sway[3] as u32);
+        let key = (v[0].root.map(f32::to_bits), v[0].phase.to_bits(), v[0].layer as u32);
         let root = [0, 1, 2].map(|i| v[0].root[i] + origin[i]);
         let e = out.entry(key).or_insert(Seen {
-            layer: v[0].sway[3] as usize,
+            layer: v[0].layer as usize,
             root,
             height: 0.0,
             low: [f32::MAX; 3],
@@ -64,7 +64,7 @@ pub fn seen(cover: &Cover, mesh: &CoverMesh, origin: [f32; 3]) -> Vec<Seen> {
         e.height = e.high[1] - root[1];
         let (a, b) = ([0, 1, 2].map(|i| p[1][i] - p[0][i]), [0, 1, 2].map(|i| p[2][i] - p[0][i]));
         let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-        let area = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() * 0.25;
+        let area = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() * 0.5;
         // points spread over the triangle, leaving out what is cut away
         const N: usize = 6;
         for i in 0..N {

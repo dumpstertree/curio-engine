@@ -57,6 +57,7 @@ impl AssetView for PluginViews {
             ui.ctx().request_repaint();
         }
         view.set_light(options.light);
+        view.set_wind(options.wind);
         let (rect, response) = view.show_drawn_sized(ui, &scene, &options.key, false, true, size, options.lines);
         let mut picked = None;
         if !options.still {

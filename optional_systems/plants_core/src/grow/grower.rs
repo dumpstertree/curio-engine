@@ -1,7 +1,7 @@
 use crate::grow::maths::{DOWN, UP, V3, add, cross, dot, flatten, len, lerp, mul, norm, norm_or, perpendicular, rotate, sub};
 use crate::grow::noise::{noise, noise3};
 use crate::grow::rng::{Rng, hash};
-use crate::{Colour, Crown, Fix, GrowOptions, LayerFile, LayerType, MarkedPoint, ModelPlacement, Obstacle, PlantFile, Ribbon, Setting, Skeleton, Sprite, SpriteForm, Stem, StemPoint, Surface};
+use crate::{Colour, Crown, Fix, GrowOptions, Hold, LayerFile, LayerType, MarkedPoint, ModelPlacement, Obstacle, PlantFile, Ribbon, Setting, Skeleton, Sprite, SpriteForm, Stem, StemPoint, Surface, Value};
 
 const MAX_STEMS: usize = 20_000;
 const MAX_SPRITES: usize = 120_000;
@@ -31,6 +31,7 @@ pub struct Grower<'a> {
     pub skeleton: Skeleton,
     pub fixes: Vec<Fix>,
     max_depth: usize,
+    branch_sway: Value,
 }
 
 impl<'a> Grower<'a> {
@@ -100,6 +101,7 @@ impl<'a> Grower<'a> {
             skeleton: Skeleton::default(),
             fixes,
             max_depth,
+            branch_sway: plant.value("branch_sway"),
         }
     }
 
@@ -157,6 +159,7 @@ impl<'a> Grower<'a> {
             side: [1.0, 0.0, 0.0],
             radius: 0.05,
             t,
+            swing: 0.0,
             facing: None,
         };
         Stem {
@@ -167,6 +170,7 @@ impl<'a> Grower<'a> {
             key: Rng::new(&[self.seed, hash("foot")]).next(),
             broken: None,
             grounded: true,
+            hold: Hold::default(),
         }
     }
 
@@ -203,13 +207,13 @@ impl<'a> Grower<'a> {
             let dir = norm(add(add(UP, mul(out, lean)), mul([r.signed(), 0.0, r.signed()], 0.04)));
             let each = if stems > 1 { width / (stems as f32).sqrt() } else { width };
             let long = length * if stems > 1 { 1.0 + r.signed() * 0.12 } else { 1.0 };
-            self.grow_stem(li, 0, start, dir, perpendicular(dir), long, each, 0.0, key, forks, 1.0, true);
+            self.grow_stem(li, 0, start, dir, perpendicular(dir), long, each, 0.0, key, forks, 1.0, true, Hold { leans: true, ..Default::default() });
         }
     }
 
     /// Grows one stem of layer `li` and everything on it.
     #[allow(clippy::too_many_arguments)]
-    pub fn grow_stem(&mut self, li: usize, depth: usize, start: V3, dir: V3, side: V3, length: f32, radius: f32, parent_t: f32, key: u64, forks_left: usize, share: f32, grounded: bool) {
+    pub fn grow_stem(&mut self, li: usize, depth: usize, start: V3, dir: V3, side: V3, length: f32, radius: f32, parent_t: f32, key: u64, forks_left: usize, share: f32, grounded: bool, hold: Hold) {
         if self.skeleton.stems.len() >= MAX_STEMS {
             if !self.fixes.iter().any(|x| x.what.contains("stems")) {
                 self.fixes
@@ -254,6 +258,16 @@ impl<'a> Grower<'a> {
         if points.len() < 2 {
             return;
         }
+        let mut hold = hold;
+        if depth > 0 {
+            hold.bough = hold.bough.or(Some(key));
+        }
+        let still = depth == 0 || layer.kind == LayerType::Root;
+        for p in &mut points {
+            // from nothing at its foot, so it never slides on what it grows on
+            let own = if still { 0.0 } else { self.branch_sway.at(0.0, false, p.t) * p.t };
+            p.swing = (hold.swing + own).min(1.0);
+        }
         let stem = Stem {
             layer: li,
             depth,
@@ -262,6 +276,7 @@ impl<'a> Grower<'a> {
             broken: broken.then(|| layer.number("break_rough")),
             grounded,
             points,
+            hold,
         };
         let tip = *stem.points.last().unwrap();
         self.skeleton.points.push(MarkedPoint {
@@ -270,6 +285,7 @@ impl<'a> Grower<'a> {
             position: tip.position,
             direction: tip.direction,
         });
+        let tip_hold = stem.hold_at(&tip);
         self.skeleton.stems.push(stem);
         let index = self.skeleton.stems.len() - 1;
         if layer.kind == LayerType::Frond {
@@ -281,7 +297,21 @@ impl<'a> Grower<'a> {
                 let d = rotate(tip.direction, axis, sign * fork_angle * 0.5);
                 let child_key = Rng::new(&[key, 13, n]).next();
                 let width = tip.radius.max(radius * 0.1) * 0.9;
-                self.grow_stem(li, depth, tip.position, d, norm_or(flatten(tip.side, d), perpendicular(d)), length * (1.0 - fork_t), width, parent_t, child_key, forks_left - 1, share * (1.0 - fork_t), grounded);
+                self.grow_stem(
+                    li,
+                    depth,
+                    tip.position,
+                    d,
+                    norm_or(flatten(tip.side, d), perpendicular(d)),
+                    length * (1.0 - fork_t),
+                    width,
+                    parent_t,
+                    child_key,
+                    forks_left - 1,
+                    share * (1.0 - fork_t),
+                    grounded,
+                    tip_hold,
+                );
             }
         }
         self.grow_children(index, share * piece);
@@ -314,6 +344,7 @@ impl<'a> Grower<'a> {
                 side,
                 radius: r,
                 t,
+                swing: 0.0,
                 facing: None,
             });
             if i == n {
@@ -383,6 +414,7 @@ impl<'a> Grower<'a> {
                         side,
                         radius: r,
                         t: (i + 1) as f32 / n as f32,
+                        swing: 0.0,
                         facing: None,
                     });
                     break;
@@ -501,7 +533,9 @@ impl<'a> Grower<'a> {
                 let side = norm_or(flatten(point.direction, dir), perpendicular(dir));
                 let forks = layer.number("fork_levels") as usize;
                 let start = add(point.position, mul(dir, point.radius * 0.3));
-                self.grow_stem(li, depth, start, dir, side, length, width, t, key, forks, 1.0, stem.grounded && layer.kind == LayerType::Root);
+                let mut hold = stem.hold_at(&point);
+                hold.leans &= layer.kind != LayerType::Root;
+                self.grow_stem(li, depth, start, dir, side, length, width, t, key, forks, 1.0, stem.grounded && layer.kind == LayerType::Root, hold);
             }
             LayerType::Mesh => {
                 let angle = layer.value("angle").at(r.signed(), true, t);
@@ -516,13 +550,13 @@ impl<'a> Grower<'a> {
                     axes: [mul(across, scale), mul(dir, scale), mul(normal, scale)],
                 });
             }
-            LayerType::Leaf | LayerType::Cluster | LayerType::Bloom => self.attach_sprite(li, depth, point, around, t, key, r, tilt),
+            LayerType::Leaf | LayerType::Cluster | LayerType::Bloom => self.attach_sprite(li, depth, point, around, t, key, r, tilt, stem.hold_at(&point)),
             LayerType::Trunk | LayerType::Climber => {}
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn attach_sprite(&mut self, li: usize, depth: usize, point: StemPoint, around: V3, t: f32, key: u64, r: &mut Rng, tilt: impl Fn(f32) -> V3) {
+    fn attach_sprite(&mut self, li: usize, depth: usize, point: StemPoint, around: V3, t: f32, key: u64, r: &mut Rng, tilt: impl Fn(f32) -> V3, hold: Hold) {
         if self.skeleton.sprites.len() >= MAX_SPRITES {
             if !self.fixes.iter().any(|x| x.what.contains("leaves")) {
                 self.fixes
@@ -624,6 +658,7 @@ impl<'a> Grower<'a> {
             two_sided: layer.toggle("two_sided"),
             key,
             depth,
+            hold,
         });
     }
 
@@ -674,7 +709,7 @@ impl<'a> Grower<'a> {
             let points = stem
                 .points
                 .iter()
-                .map(|p| (p.position, norm_or(cross(p.direction, up(p)), p.side), width.at(wr, false, p.t) * 0.5 * (1.0 - p.t.powi(6)), p.t))
+                .map(|p| (p.position, norm_or(cross(p.direction, up(p)), p.side), width.at(wr, false, p.t) * 0.5 * (1.0 - p.t.powi(6)), p.t, p.swing))
                 .collect();
             let tears = (0..(layer.number("split") * 14.0).round() as usize)
                 .map(|_| r.range(0.1, 0.95))
@@ -686,6 +721,7 @@ impl<'a> Grower<'a> {
                 colours,
                 two_sided,
                 key: stem.key,
+                hold: stem.hold,
             });
             return;
         }
@@ -723,6 +759,7 @@ impl<'a> Grower<'a> {
                     two_sided,
                     key,
                     depth: stem.depth + 1,
+                    hold: stem.hold_at(&p),
                 };
                 self.skeleton.sprites.push(sprite);
             }
@@ -752,6 +789,10 @@ impl<'a> Grower<'a> {
             (mul(add(lo, hi), 0.5), [0, 1, 2].map(|a| ((hi[a] - lo[a]) * 0.5).max(0.05)))
         };
         let plant = self.plant;
+        // a climber lies on its wall and has no inside
+        if plant.layers.iter().all(|x| x.kind != LayerType::Climber) {
+            self.skeleton.crown = Some((centre, radii));
+        }
         let (dark, top, vary, hollow, gaps) = (plant.number("leaf.inside_dark"), plant.number("leaf.top_light"), plant.number("leaf.vary"), self.crown.hollow, self.crown.gaps);
         let gap_size = radii.iter().cloned().fold(0.0, f32::max) * 0.45;
         let seed = self.seed;

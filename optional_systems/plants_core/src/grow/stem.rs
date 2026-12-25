@@ -1,5 +1,5 @@
-use crate::StemPoint;
 use crate::grow::maths::{V3, lerp, norm};
+use crate::{Hold, StemPoint};
 
 /// A trunk, branch, root, frond or climber stem as it grew.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,6 +16,8 @@ pub struct Stem {
     pub broken: Option<f32>,
     /// Its foot is at the ground, so it may flare.
     pub grounded: bool,
+    /// How it is carried at its base.
+    pub hold: Hold,
 }
 
 impl Stem {
@@ -41,8 +43,14 @@ impl Stem {
             side: norm(lerp(a.side, b.side, f)),
             radius: a.radius + (b.radius - a.radius) * f,
             t,
+            swing: a.swing + (b.swing - a.swing) * f,
             facing: a.facing.or(b.facing),
         }
+    }
+
+    /// How what grows at a point of it is carried.
+    pub fn hold_at(&self, point: &StemPoint) -> Hold {
+        Hold { swing: point.swing, ..self.hold }
     }
 
     pub fn tip(&self) -> V3 {

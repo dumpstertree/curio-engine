@@ -1,4 +1,4 @@
-use crate::MaterialShader;
+use crate::{MaterialShader, VegetationSettings};
 use core::panic;
 use curio_core::{AssetCommon, Color, Random, Services, Shaders, TextureAsset};
 use egui_wgpu::wgpu::{BindGroup, BindGroupLayout, Buffer, ShaderModule, util::DeviceExt};
@@ -22,6 +22,9 @@ pub struct Material {
     cache: Option<Arc<(BindGroup, BindGroupLayout)>>,
     /// Shadows of meshes drawn with it follow the see-through parts of its diffuse texture, as a leaf card's do.
     pub cutout_shadows: bool,
+    // for the vegetation shader alone: what `VegetationVertex::layer` picks from, and the same on the GPU
+    vegetation: Vec<VegetationSettings>,
+    vegetation_buffer: Option<Buffer>,
 }
 impl Eq for Material {}
 impl Hash for Material {
@@ -61,10 +64,13 @@ impl Material {
             none: Arc::new(TextureAsset::none()),
             cache: None, // shader,
             cutout_shadows: false,
+            vegetation: vec![VegetationSettings::default()],
+            vegetation_buffer: None,
         };
 
         m.initialize_vec_lengths();
         m.upload_color_buffer(0);
+        m.make_vegetation_buffer();
 
         if finalize {
             m.finalize();
@@ -76,6 +82,7 @@ impl Material {
         match self.shader {
             MaterialShader::Lit => Shaders::lit(),
             MaterialShader::Unlit => Shaders::unlit(),
+            MaterialShader::Vegetation => Shaders::vegetation(),
             MaterialShader::Unknown => panic!("Unknown shader type"),
         }
     }
@@ -83,7 +90,7 @@ impl Material {
         self.shader
     }
     pub fn instantiate(&self, name: &str) -> Material {
-        Material {
+        let mut material = Material {
             name: name.to_string(),
             instance_id: Random::range_int(-9999999, 9999999),
             // shader: self.shader.clone(),
@@ -95,7 +102,11 @@ impl Material {
             none: self.none.clone(),
             cache: None,
             cutout_shadows: self.cutout_shadows,
-        }
+            vegetation: self.vegetation.clone(),
+            vegetation_buffer: None,
+        };
+        material.make_vegetation_buffer();
+        material
     }
 
     fn initialize_vec_lengths(&mut self) {
@@ -139,6 +150,19 @@ impl Material {
         }
     }
 
+    /// The settings vertices pick theirs from by their layer; a mesh without layers takes the first. Up to
+    /// `VegetationSettings::MAX_LAYERS`, and only the vegetation shader reads them.
+    pub fn set_vegetation(&mut self, layers: &[VegetationSettings]) {
+        self.vegetation = layers[..layers.len().min(VegetationSettings::MAX_LAYERS)].to_vec();
+        if let Some(buffer) = &self.vegetation_buffer {
+            let uniforms = VegetationSettings::uniforms(&self.vegetation);
+            Services::get()
+                .gpu
+                .queue()
+                .write_buffer(buffer, 0, bytemuck::cast_slice(&uniforms));
+        }
+    }
+
     //=========================================
     // Getters
     //=========================================
@@ -160,9 +184,26 @@ impl Material {
         self.textures.get(index)?.as_ref()
     }
 
+    pub fn vegetation(&self) -> &[VegetationSettings] {
+        &self.vegetation
+    }
+
     //=========================================
     // Helpers
     //=========================================
+    // one of its own for each material, so setting one does not change another
+    fn make_vegetation_buffer(&mut self) {
+        if self.shader != MaterialShader::Vegetation {
+            return;
+        }
+        let device = Services::get().gpu.device();
+        self.vegetation_buffer = Some(device.create_buffer_init(&egui_wgpu::wgpu::util::BufferInitDescriptor {
+            label: Some("Vegetation Buffer"),
+            contents: bytemuck::cast_slice(&VegetationSettings::uniforms(&self.vegetation)),
+            usage: egui_wgpu::wgpu::BufferUsages::UNIFORM | egui_wgpu::wgpu::BufferUsages::COPY_DST,
+        }));
+    }
+
     fn upload_color_buffer(&mut self, index: usize) {
         let device = Services::get().gpu.device();
         let c = self.colors[index];
@@ -236,6 +277,24 @@ impl Material {
                 count: None,
             });
             binding_index += 1;
+        }
+
+        // ---- Vegetation settings, which the vertex stage sways by ----
+        if let Some(buffer) = &self.vegetation_buffer {
+            entries.push(egui_wgpu::wgpu::BindGroupEntry {
+                binding: binding_index,
+                resource: buffer.as_entire_binding(),
+            });
+            layouts.push(egui_wgpu::wgpu::BindGroupLayoutEntry {
+                binding: binding_index,
+                visibility: egui_wgpu::wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: egui_wgpu::wgpu::BindingType::Buffer {
+                    ty: egui_wgpu::wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            });
         }
 
         // ---- Create Layout + Group ----

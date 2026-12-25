@@ -7,6 +7,7 @@ edition = "2024"
 [dependencies]
 design_core = { workspace = true }
 curio_core = { workspace = true }
+ext_rendering = { workspace = true }
 gltf = "1.4.1"
 
 [dependencies.image]

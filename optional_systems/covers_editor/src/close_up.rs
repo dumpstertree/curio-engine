@@ -46,7 +46,6 @@ fn usual(layer: &PartFile, index: usize) -> Sprig {
         shade: 2,
         rank: 0.0,
         phase: 0.5,
-        stiffness: 0.5,
     }
 }
 
@@ -80,11 +79,11 @@ impl CoverEditor {
         let sprig = usual(layer, 0);
         let size = sprig.form.size().max(1e-3);
         // the middle of its highest corners
-        let top = mesh.vertices.iter().map(|v| v.sway[0]).fold(0.0, f32::max);
+        let top = mesh.vertices.iter().map(|v| v.up).fold(0.0, f32::max);
         let tips: Vec<_> = mesh
             .vertices
             .iter()
-            .filter(|v| v.sway[0] >= top - 1e-4)
+            .filter(|v| v.up >= top - 1e-4)
             .collect();
         let tip = [0, 1, 2].map(|i| tips.iter().map(|v| v.position[i]).sum::<f32>() / tips.len().max(1) as f32);
         let mut changed = false;

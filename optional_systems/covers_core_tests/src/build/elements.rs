@@ -89,31 +89,53 @@ mod tests {
     }
 
     #[test]
-    fn a_strand_is_seen_from_both_sides_and_costs_what_its_fields_say() {
-        for (segments, taper, wanted) in [(1, 1.0, 2), (2, 1.0, 6), (3, 1.0, 10), (2, 0.5, 8)] {
+    fn a_strand_is_one_sheet_and_costs_what_its_fields_say() {
+        for (segments, taper, wanted) in [(1, 1.0, 1), (2, 1.0, 3), (3, 1.0, 5), (2, 0.5, 4)] {
             for lit in [0.0, 1.0] {
                 let grown = cover(&format!("layers: [{{ id: a, element: strand, density: 40, segments: {segments}, taper: {taper}, lit_as_ground: {lit} }}]"), &Ground::endless());
                 let mesh = grown.tile([0, 0], 0);
                 assert_eq!(mesh.triangles(), mesh.layers[0].elements * wanted);
-                // the sides of a sheet look away from each other, so its triangles' areas cancel out
-                for strand in mesh.indices.chunks(wanted * 3) {
-                    let mut sum = [0.0f32; 3];
-                    for t in strand.chunks(3) {
-                        let p = [0, 1, 2].map(|i| mesh.vertices[t[i] as usize].position);
-                        let (a, b) = ([0, 1, 2].map(|i| p[1][i] - p[0][i]), [0, 1, 2].map(|i| p[2][i] - p[0][i]));
-                        let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-                        (0..3).for_each(|i| sum[i] += n[i]);
-                        if lit == 0.0 {
-                            let normal = mesh.vertices[t[0] as usize].normal;
-                            assert!((0..3).map(|i| n[i] * normal[i]).sum::<f32>() > 0.0, "a side is lit from behind");
-                        }
-                    }
-                    assert!(sum.iter().all(|x| x.abs() < 1e-5), "{sum:?}");
+                for t in mesh.indices.chunks(3) {
+                    let p = [0, 1, 2].map(|i| mesh.vertices[t[i] as usize].position);
+                    let (a, b) = ([0, 1, 2].map(|i| p[1][i] - p[0][i]), [0, 1, 2].map(|i| p[2][i] - p[0][i]));
+                    let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+                    let normal = mesh.vertices[t[0] as usize].normal;
+                    assert!(lit > 0.0 || (0..3).map(|i| n[i] * normal[i]).sum::<f32>() > 0.0, "its front is lit from behind");
                 }
                 // lit as the ground is, it never goes black on one side
                 assert!(lit == 0.0 || mesh.vertices.iter().all(|v| v.normal == [0.0, 1.0, 0.0]));
             }
         }
+    }
+
+    #[test]
+    fn what_stands_leans_from_its_root_and_what_lies_is_still() {
+        let mesh = with_model().tile([0, 0], 0);
+        let of = |layer: u16| mesh.vertices.iter().filter(move |v| v.layer == layer);
+        for v in of(0) {
+            assert_eq!(v.lean, v.up);
+            assert!((v.inner - (1.0 - v.up)).abs() < 1e-6);
+            // nothing moves where it is rooted
+            assert!(v.up > 0.0 || (v.lean, v.flutter) == (0.0, 0.0));
+        }
+        assert!(of(0).any(|v| v.lean == 1.0 && v.flutter > 0.0));
+        assert!(of(2).chain(of(3)).all(|v| v.lean == 0.0));
+    }
+
+    #[test]
+    fn each_layer_says_how_it_takes_light_and_wind() {
+        let grown = cover(
+            "layers: [{ id: a, element: strand, through: 0.8, wrap: 0.1, sheen: 0.3, inner_dark: 0.2, variation: 0.4, variation_size: 9, wind: 1.5, stiffness: 0.9, through_tint: \"ff0000\" }, { id: b, element: chip }]",
+            &Ground::endless(),
+        );
+        let a = grown.foliage[0];
+        assert_eq!([a.through, a.wrap, a.sheen, a.inner_dark, a.variation, a.variation_size, a.wind, a.stiffness, a.soft_normals], [0.8, 0.1, 0.3, 0.2, 0.4, 9.0, 1.5, 0.9, 1.0]);
+        assert_eq!(a.through_tint.hex(), "ff0000");
+        // stones are neither thin nor moved
+        assert_eq!((grown.foliage[1].through, grown.foliage[1].wind), (0.0, 0.0));
+        // far off the ground takes light as the layers do on the whole, and lies still
+        let stain = grown.stain_foliage();
+        assert_eq!((stain.wrap, stain.wind, stain.through), (0.05, 0.0, 0.0));
     }
 
     #[test]
@@ -133,7 +155,7 @@ mod tests {
         );
         for t in mesh.indices.chunks(3) {
             let v = [0, 1, 2].map(|i| mesh.vertices[t[i] as usize]);
-            if v[0].sway[3] == 2.0 {
+            if v[0].layer == 2 {
                 let (a, b) = ([0, 1, 2].map(|i| v[1].position[i] - v[0].position[i]), [0, 1, 2].map(|i| v[2].position[i] - v[0].position[i]));
                 assert!(a[2] * b[0] - a[0] * b[2] > 0.0, "a card lies face down");
             }

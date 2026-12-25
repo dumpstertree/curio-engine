@@ -21,14 +21,22 @@ pub struct RenderFeatureDrawMesh {
     tints: Vec<InstanceTint>,
 }
 
-// one rgba tint per instance, beside the matrix buffer; the material shaders read it at location 9
-type InstanceTint = [f32; 4];
+// one rgba tint per instance, beside the matrix buffer, which the material shaders read at location 9, then how far it is
+// faded in, which only the vegetation shader reads, at 10
+type InstanceTint = [f32; 5];
 
-const INSTANCE_TINT_ATTRIBUTES: [VertexAttribute; 1] = [VertexAttribute {
-    offset: 0,
-    shader_location: 9,
-    format: VertexFormat::Float32x4,
-}];
+const INSTANCE_TINT_ATTRIBUTES: [VertexAttribute; 2] = [
+    VertexAttribute {
+        offset: 0,
+        shader_location: 9,
+        format: VertexFormat::Float32x4,
+    },
+    VertexAttribute {
+        offset: 16,
+        shader_location: 10,
+        format: VertexFormat::Float32,
+    },
+];
 
 fn instance_tint_desc() -> VertexBufferLayout<'static> {
     VertexBufferLayout {
@@ -36,6 +44,22 @@ fn instance_tint_desc() -> VertexBufferLayout<'static> {
         step_mode: VertexStepMode::Instance,
         attributes: &INSTANCE_TINT_ATTRIBUTES,
     }
+}
+
+// a mesh's box let out by how far wind may move it. It moves as far whichever way it goes, so a side that `matrix` makes
+// shorter is let out by more
+fn swayed_bounds((min, max): (Vector3, Vector3), sway: f32, matrix: &Matrix4x4) -> (Vector3, Vector3) {
+    if sway <= 0.0 {
+        return (min, max);
+    }
+    let size = [0, 1, 2].map(|i| {
+        let [x, y, z, _] = matrix.model[i];
+        (x * x + y * y + z * z).sqrt()
+    });
+    let largest = size[0].max(size[1]).max(size[2]);
+    let [x, y, z] = size.map(|x| sway * largest / x.max(1e-6));
+    let out = Vector3::new(x, y, z);
+    (min - out, max + out)
 }
 
 #[derive(Hash, PartialEq, Eq)]
@@ -76,10 +100,12 @@ impl RenderFeatureDrawMesh {
         let visible = &mut self.visible;
         // appends the draw call's visible matrices to `visible`: (start, count, squared distance of the nearest)
         let mut cull = |draw_call: &DrawCall| -> (usize, usize, f32) {
-            let (bounds_min, bounds_max) = draw_call.mesh.bounds();
+            let bounds = draw_call.mesh.bounds();
+            let sway = if draw_call.materials.shader_kind() == MaterialShader::Vegetation { draw_call.mesh.sway_reach() } else { 0.0 };
             let start = visible.len();
             let mut nearest = f32::INFINITY;
             for m in &draw_call.matrix {
+                let (bounds_min, bounds_max) = swayed_bounds(bounds, sway, m);
                 if frustrum
                     .as_ref()
                     .is_some_and(|frustrum| !frustrum.intersects_aabb(bounds_min, bounds_max, m))
@@ -94,7 +120,7 @@ impl RenderFeatureDrawMesh {
             culled_instances += draw_call.matrix.len() - count;
             (start, count, nearest)
         };
-        let tint_of = |draw_call: &DrawCall| -> InstanceTint { [draw_call.tint.as_r_01(), draw_call.tint.as_g_01(), draw_call.tint.as_b_01(), draw_call.tint.as_a_01()] };
+        let tint_of = |draw_call: &DrawCall| -> InstanceTint { [draw_call.tint.as_r_01(), draw_call.tint.as_g_01(), draw_call.tint.as_b_01(), draw_call.tint.as_a_01(), draw_call.fade] };
         let new_batch = |draw_call: &DrawCall, nearest: f32| MeshBatch {
             mesh: draw_call.mesh.clone(),
             material: draw_call.materials.clone(),
@@ -166,7 +192,7 @@ impl RenderFeatureDrawMesh {
         self.matrices.clear();
         self.matrices.resize(total_instances, Matrix4x4::default());
         self.tints.clear();
-        self.tints.resize(total_instances, [0.0; 4]);
+        self.tints.resize(total_instances, [0.0; 5]);
         for &(start, count, index, tint) in &self.segments {
             let batch = &mut self.batches[index];
             let at = batch.first + batch.filled;
@@ -209,6 +235,7 @@ impl RenderFeatureDrawMesh {
                             shadow_system_bind_group_layout,
                             device,
                             material.shader(),
+                            shader,
                             false,
                         )
                     });
@@ -267,6 +294,7 @@ impl RenderFeatureDrawMesh {
         // config: &SurfaceConfiguration,
         device: &Device,
         shader: Arc<ShaderModule>,
+        kind: MaterialShader,
         wireframe: bool,
     ) -> RenderPipeline {
         let pipeline_layout = device.create_pipeline_layout(&egui_wgpu::wgpu::PipelineLayoutDescriptor {
@@ -304,7 +332,8 @@ impl RenderFeatureDrawMesh {
                 topology: egui_wgpu::wgpu::PrimitiveTopology::TriangleList,
                 strip_index_format: None,
                 front_face: egui_wgpu::wgpu::FrontFace::Ccw,
-                cull_mode: Some(Face::Back), // this was NONE, was there a reason?
+                // both faces of a leaf are drawn from one set of triangles
+                cull_mode: (kind != MaterialShader::Vegetation).then_some(Face::Back),
                 polygon_mode: if wireframe { egui_wgpu::wgpu::PolygonMode::Line } else { egui_wgpu::wgpu::PolygonMode::Fill },
                 unclipped_depth: false,
                 conservative: false,

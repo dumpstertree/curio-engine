@@ -27,6 +27,7 @@ fn drawn(object: usize, mesh: Arc<MeshData>, matrix: [[f32; 4]; 4], colour: Colo
         tint: Rgba::from(colour).to_array(),
         texture: None,
         lit,
+        vegetation: None,
     }
 }
 

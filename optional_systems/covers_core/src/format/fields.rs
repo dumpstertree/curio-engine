@@ -9,7 +9,9 @@ const STRAND: u16 = Owner::Layer(ElementType::Strand).bit();
 const CARD: u16 = Owner::Layer(ElementType::Card).bit();
 const CHIP: u16 = Owner::Layer(ElementType::Chip).bit();
 const MODEL: u16 = Owner::Layer(ElementType::Model).bit();
-const LAYER: u16 = STRAND | CARD | CHIP | MODEL;
+const BLADES: u16 = STRAND | CARD;
+const SOLIDS: u16 = CHIP | MODEL;
+const LAYER: u16 = BLADES | SOLIDS;
 
 const MUCH: &str = "How much";
 const WHERE: &str = "Where";
@@ -88,7 +90,7 @@ pub const FIELDS: &[Field] = &[
     row("width", SHAPE, Varying, plain(0.02), [0.0005, 2.0], "m", STRAND, "How wide it is at its foot"),
     row("bend", SHAPE, Varying, V(0.3, 0.3, &[]), [0.0, 1.0], "", STRAND, "How far it bends over: 0 straight up, 1 hanging down. By a field that turns, it bends that way too"),
     row("curl", SHAPE, Varying, plain(0.0), [0.0, 1.0], "", STRAND, "How far its tip curls over by itself"),
-    row("segments", SHAPE, Whole, N(2.0), [1.0, 6.0], "", STRAND, "How many pieces it bends in. The first costs 2 triangles and each more another 4"),
+    row("segments", SHAPE, Whole, N(2.0), [1.0, 6.0], "", STRAND, "How many pieces it bends in. The first costs 1 triangle and each more another 2"),
     row("taper", SHAPE, Number, N(1.0), [0.0, 1.0], "", STRAND, "1 narrows to a point, 0 stays as wide"),
     row("size", SHAPE, Varying, V(0.1, 0.2, &[]), [0.002, 10.0], "m", CARD, "How large it is"),
     row(
@@ -120,21 +122,24 @@ pub const FIELDS: &[Field] = &[
     row("tint_amount", "Colour", Number, N(0.0), [0.0, 1.0], "share", LAYER, "How far it leans to `tint`"),
     row("under_dark", "Colour", Number, N(0.35), [0.0, 1.0], "share", LAYER, "How much darker it gets toward the root, where others stand round it"),
     // light
-    row(
-        "lit_as_ground",
-        "Light",
-        Number,
-        N(1.0),
-        [0.0, 1.0],
-        "share",
-        LAYER,
-        "1 takes the light the ground takes, so it never goes black on one side; 0 is lit by its own shape, and costs more corners",
-    ),
-    row("glow_through", "Light", Number, N(0.2), [0.0, 1.0], "share", LAYER, "How much paler its thin end is, as if light came through it"),
+    row("lit_as_ground", "Light", Number, N(1.0), [0.0, 1.0], "share", LAYER, "1 takes the light the ground takes, so it never goes black on one side; 0 is lit by its own shape"),
+    row("glow_through", "Light", Number, N(0.2), [0.0, 1.0], "share", LAYER, "How much paler its thin end is painted, whatever the light"),
+    row("through", "Light", Number, N(0.5), [0.0, 1.0], "share", BLADES, "How much light passes through it, so it glows with the light behind it"),
+    row("through", "Light", Number, N(0.0), [0.0, 1.0], "share", SOLIDS, "How much light passes through it: none for stones, some for fallen leaves"),
+    row("through_tint", "Light", OptionalColour, NoColour, [0.0; 2], "", LAYER, "Tints that light, over its own colour"),
+    row("wrap", "Light", Number, N(0.4), [0.0, 1.0], "share", BLADES, "How far light wraps round it. 0 cuts off hard, as on stone"),
+    row("wrap", "Light", Number, N(0.0), [0.0, 1.0], "share", SOLIDS, "How far light wraps round it. 0 cuts off hard, as on stone"),
+    row("sheen", "Light", Number, N(0.0), [0.0, 1.0], "share", LAYER, "A soft highlight, for waxy or wet things"),
+    row("inner_dark", "Light", Number, N(0.5), [0.0, 1.0], "share", LAYER, "How much darker its foot is in the shade. The sun's own light is left alone, unlike with `under_dark`"),
+    row("variation", "Colour", Number, N(0.0), [0.0, 1.0], "share", LAYER, "How far its colour drifts across the world, so a field is not one green"),
+    row("variation_size", "Colour", Number, N(6.0), [0.1, 1000.0], "m", LAYER, "How wide the patches of that drift are"),
     // ground
     row("stain", "Ground", Number, N(0.8), [0.0, 1.0], "share", LAYER, "How far it colours the ground beneath it, which is all that is left of it far off"),
+    // wind
+    row("wind", "Wind", Number, N(1.0), [0.0, 2.0], "×", BLADES, "Scales the scene's wind for this layer"),
+    row("wind", "Wind", Number, N(0.0), [0.0, 2.0], "×", SOLIDS, "Scales the scene's wind for this layer. Stones stand still; a mushroom may nod"),
+    row("stiffness", "Wind", Number, N(0.5), [0.0, 1.0], "", LAYER, "How hard it is to move: stiffer answers a gust less and slower"),
     // read by later systems
-    row("stiffness", LATER, Number, N(0.5), [0.0, 1.0], "", LAYER, "How hard it is to move. It is given to the mesh with each root, and moves nothing yet"),
     row("presses", LATER, Number, N(1.0), [0.0, 1.0], "share", LAYER, "How flat a foot can press it. Nothing presses it yet"),
     row("rises", LATER, Number, N(6.0), [0.0, 100_000.0], "s", LAYER, "How long it takes to rise again. Nothing presses it yet"),
     row("cuts", LATER, Toggle, B(true), [0.0; 2], "", LAYER, "Whether it can be cut. Nothing cuts it yet"),

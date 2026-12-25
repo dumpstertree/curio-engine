@@ -879,6 +879,7 @@ dependencies = [
  "design_assets",
  "design_core",
  "editor_meshes",
+ "ext_rendering",
  "gameplay",
  "placement_core",
 ]
@@ -1154,6 +1155,7 @@ dependencies = [
  "libloading",
  "lighting",
  "networking",
+ "pollster 0.3.0",
  "rendering",
  "rendering_static",
  "serde",
@@ -1337,6 +1339,7 @@ version = "0.1.0"
 dependencies = [
  "curio_core",
  "design_core",
+ "ext_rendering",
  "gltf",
  "image 0.24.9",
 ]
@@ -4220,6 +4223,7 @@ dependencies = [
  "curio_core",
  "curio_editor_api",
  "editor_meshes",
+ "ext_rendering",
  "gameplay",
  "plants",
  "plants_core",
@@ -4597,6 +4601,7 @@ dependencies = [
  "ext_rendering",
  "lighting",
  "skybox",
+ "time 0.1.0",
  "ui_overlay",
  "winit",
 ]
@@ -4617,6 +4622,7 @@ dependencies = [
  "rendering",
  "rendering_static",
  "skybox",
+ "time 0.1.0",
  "ui_overlay",
 ]
 

@@ -5,8 +5,8 @@ mod tests {
     use ext_rendering::MaterialShader;
     use ext_rendering::{
         AmbientOcclusionSettings, AntiAliasingSettings, BloomSettings, ColorDepthSettings, ColorGradingSettings, FogScatteringResolution, FogScatteringSettings, FogSettings, GlobalIlluminationSettings, OutlineSettings, RenderSizeSettings, SunShaftsSettings, SysRecordAmbientOcclusion,
-        SysRecordAntiAliasing, SysRecordBloom, SysRecordColorDepth, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering, SysRecordGlobalIllumination, SysRecordOutline, SysRecordRenderSize, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette,
-        SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, UpscaleFilter, VignetteSettings, WorldCurvatureSettings,
+        SysRecordAntiAliasing, SysRecordBloom, SysRecordColorDepth, SysRecordColorGrading, SysRecordFog, SysRecordFogScattering, SysRecordGlobalIllumination, SysRecordOutline, SysRecordRenderSize, SysRecordRendering, SysRecordSunShafts, SysRecordToneMapping, SysRecordVignette, SysRecordWind,
+        SysRecordWorldCurvature, ToneMappingOperator, ToneMappingSettings, UpscaleFilter, VegetationSettings, VegetationVertex, VignetteSettings, WindClock, WindSettings, WorldCurvatureSettings,
     };
 
     fn state<'a>(fields: &'a [FieldState], name: &str) -> &'a serde_json::Value {
@@ -41,6 +41,7 @@ mod tests {
     fn material_shader_from_path_resolves_built_in_shaders() {
         assert_eq!(MaterialShader::from_path("shader_module_lit"), MaterialShader::Lit);
         assert_eq!(MaterialShader::from_path("shader_module_unlit"), MaterialShader::Unlit);
+        assert_eq!(MaterialShader::from_path("shader_module_vegetation"), MaterialShader::Vegetation);
         assert_eq!(MaterialShader::from_path("shader_module_nope"), MaterialShader::Unknown);
     }
 
@@ -791,5 +792,118 @@ mod tests {
         record.set_state("unknown", "1");
         assert!(record.enabled);
         assert_eq!(record.settings.strength_x, 0.25);
+    }
+
+    // ---------- wind and vegetation ----------
+
+    #[test]
+    fn wind_has_defaults_and_round_trips_its_fields() {
+        let mut record = SysRecordWind::default();
+        assert_eq!(record.settings, WindSettings::default());
+        for (field, value) in [("direction", "120"), ("strength", "0.8"), ("speed", "7"), ("gust_size", "3"), ("gust_strength", "0.25")] {
+            record.set_state(field, value);
+            assert_eq!(state(&record.get_state(), field).as_f64().unwrap() as f32, value.parse::<f32>().unwrap(), "{field}");
+        }
+        let before = record.settings;
+        for (field, value) in [("strength", "strong"), ("speed", "NaN"), ("nonsense", "1")] {
+            record.set_state(field, value);
+        }
+        assert_eq!(record.settings, before);
+    }
+
+    #[test]
+    fn a_wind_blows_on_from_where_it_was_when_it_changes() {
+        let mut wind = WindSettings {
+            direction: 90.0,
+            speed: 4.0,
+            gust_size: 8.0,
+            ..Default::default()
+        };
+        let mut clock = WindClock::default();
+        // it begins when it is first asked, however late that is
+        clock.advance(1000.0, &wind);
+        assert_eq!(clock.uniform(&wind)[1][..2], [0.0, 0.0]);
+        for i in 1..=10 {
+            clock.advance(1000.0 + i as f64 * 0.1, &wind);
+        }
+        // half a gust toward +x in a second
+        let [[x, z, strength, swayed], [far, aside, scale, _]] = clock.uniform(&wind);
+        assert!((x - 1.0).abs() < 1e-6 && z.abs() < 1e-6 && strength == wind.strength && scale == 0.125);
+        assert!((swayed - 1.0).abs() < 1e-4 && (far - 0.5).abs() < 1e-4 && aside.abs() < 1e-4);
+        // a faster one goes on from there, and a pause or a clock set back does not move it far
+        wind.speed = 40.0;
+        assert_eq!(clock.uniform(&wind)[1][0], far);
+        clock.advance(900.0, &wind);
+        assert_eq!(clock.uniform(&wind)[1][0], far);
+        clock.advance(5000.0, &wind);
+        assert!(clock.uniform(&wind)[0][3] < 2.0);
+        // nonsense is still air
+        wind.strength = f32::NAN;
+        assert_eq!(clock.uniform(&wind)[0][2], 0.0);
+    }
+
+    #[test]
+    fn a_vegetation_vertex_keeps_what_is_packed_in_it() {
+        let whole = VegetationVertex {
+            position: [1.0, 2.0, 3.0],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.25, 0.75],
+            root: [0.5, -1.5, 2.5],
+            lean: 0.37,
+            branch: 0.61,
+            flutter: 0.043,
+            phase: 0.8,
+            inner: 0.2,
+            layer: 31,
+        };
+        let read = VegetationVertex::read(&whole.vertex());
+        assert_eq!((read.position, read.normal, read.uv, read.root, read.lean, read.layer), (whole.position, whole.normal, whole.uv, whole.root, whole.lean, whole.layer));
+        assert!((read.branch - whole.branch).abs() < 2e-4 && (read.flutter - whole.flutter).abs() < 2e-4);
+        assert!((read.phase - whole.phase).abs() < 3e-3 && (read.inner - whole.inner).abs() < 3e-3);
+        // the ends of every range, all at once
+        let full = VegetationVertex {
+            lean: 1.0,
+            branch: 1.0,
+            flutter: 1.0,
+            phase: 1.0,
+            inner: 1.0,
+            layer: 255,
+            ..whole
+        };
+        assert_eq!(VegetationVertex::read(&full.vertex()), full);
+        // a mesh with nothing in its colours is still
+        assert_eq!(VegetationVertex::read(&VegetationVertex::default().vertex()).sway_reach(), 0.0);
+    }
+
+    #[test]
+    fn vegetation_settings_have_the_documented_defaults_and_stay_in_range() {
+        let settings = VegetationSettings::default();
+        assert_eq!([settings.through, settings.wrap, settings.sheen, settings.inner_dark, settings.variation, settings.variation_size, settings.wind], [0.5, 0.4, 0.0, 0.5, 0.0, 6.0, 1.0]);
+        let wild = VegetationSettings {
+            through: 9.0,
+            wrap: -1.0,
+            sheen: f32::NAN,
+            wind: 5.0,
+            variation_size: 0.0,
+            ..settings
+        };
+        let [first, second, third, _] = wild.uniform();
+        assert_eq!((first[3], second[0], second[1], third[1]), (1.0, 0.0, 0.0, 2.0));
+        assert!(third[0].is_finite());
+    }
+
+    #[test]
+    fn layers_alike_share_a_slot_and_there_are_only_so_many() {
+        let mut layers = vec![];
+        let of = |x: usize| VegetationSettings { variation_size: x as f32 + 1.0, ..Default::default() };
+        let slots: Vec<u8> = (0..40)
+            .map(|i| VegetationSettings::slot(&mut layers, of(i / 2)))
+            .collect();
+        assert_eq!((slots[0], slots[1], slots[39], layers.len()), (0, 0, 19, 20));
+        (20..50).for_each(|i| {
+            VegetationSettings::slot(&mut layers, of(i));
+        });
+        assert_eq!(layers.len(), VegetationSettings::MAX_LAYERS);
+        assert_eq!(VegetationSettings::uniforms(&layers[..2]).len(), VegetationSettings::MAX_LAYERS);
     }
 }

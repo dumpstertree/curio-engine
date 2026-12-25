@@ -1,3 +1,4 @@
+use crate::build::foliage;
 use crate::grow::maths::{V3, add, mul};
 use crate::{Builder, Fix, GrowOptions, Grower, Grown, GrownLevel, LayerType, Level, PlantFile, Setting};
 use std::time::Instant;
@@ -42,6 +43,7 @@ pub fn grow(plant: &PlantFile, options: &GrowOptions) -> Grown {
             .chain(level.leaves.vertices.iter_mut())
         {
             v.position = scaled(v.position);
+            v.wind[2] = (v.wind[2] * scale).min(1.0);
             v.uv[1] = builder.atlas.finish_v(v.uv[1]);
         }
     }
@@ -111,6 +113,9 @@ pub fn grow(plant: &PlantFile, options: &GrowOptions) -> Grown {
         models,
         fixes,
         layers: layers.iter().map(|x| x.id.clone()).collect(),
+        foliage: layers.iter().map(|x| foliage::leaves(plant, x)).collect(),
+        bark: foliage::bark(plant),
+        level_fade: plant.number("level_fade"),
         seconds: started.elapsed().as_secs_f32(),
     }
 }
@@ -163,6 +168,7 @@ fn fit(levels: &mut [GrownLevel], points: &mut [crate::MarkedPoint], models: &mu
             .chain(level.leaves.vertices.iter_mut())
         {
             v.position = clamp(mul(v.position, factor));
+            v.wind[2] *= factor;
         }
     }
     for p in points {

@@ -32,6 +32,7 @@ pub mod engine {
 
 pub mod graphics {
     pub mod shaders;
+    pub mod wind;
 }
 
 pub mod input {
