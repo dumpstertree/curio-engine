@@ -1,4 +1,145 @@
--->
+# Surfaces
+
+The look of floors and walls (f-8bmw). A `.surface` file says what a surface is laid with, how it has aged and what marks are
+on it. The game says what each place is like, so one design looks different in every room. The same file, place and seed
+always give the same surface.
+
+The engine offers patterns and effects, not subjects: "crypt floor" is only a design.
+
+| Package | What it owns |
+| --- | --- |
+| `optional_systems/surfaces_core` | The `.surface` format, checking it, making pictures and meshes, and `at`. No engine or GPU. |
+| `optional_systems/surfaces` | The `Surface` facet, the `SurfaceAsset`, and the materials. |
+| `optional_systems/surfaces_editor` | The editor plugin: the designer, and `Surface` facets drawn in compositions. |
+
+Colours, curves, noise and seeded choices are in `optional_systems/design_core`; reading pictures and `.glb` files is in
+`optional_systems/design_assets`; the ground, its maps and shapes are [placement](placement.md)'s own. A game that does not
+link `surfaces` pays nothing for it.
+
+Which one to use: if it stands up, it is a [plant](plants.md), a [pile](piles.md) or a [cover](covers.md). If it is flat, it
+is a surface. It paints and does not carve: a crack is a colour, not a groove.
+
+## Making a floor, start to finish
+
+1.  **Start a file.** In the Asset tab pick **New Surface**, then a starting point: Empty, Slabs, Chequered tiles, Cobbles,
+    Bricks, Planks, Metal plates, Bare earth, or Ageing only (for a wall that has a mesh of its own).
+2.  **Lay it.** Choose **PATTERN** and set its `kind`, `size`, `gap` and `colours`. **BASE** is what shows where pieces are gone.
+3.  **Add layers.** **+ Add layer** puts one on top. The list is in the order they lie: drag to reorder, untick to hide,
+    right-click to show one alone.
+4.  **Say how it treats the pieces.** While the `follows` menu is open, the pieces, joints or edges it means light up.
+5.  **Say where.** `needs`, `likes` and `clear` name maps and shapes. **Map** lays any map over the view.
+6.  **Age it.** The **Age** slider runs from newly laid to ruin. The strip shows five ages; click one to take it.
+7.  **Paint marks.** Drag a picture from the Asset tab onto the view, then drag its handles to move, size and turn it.
+8.  **Try it elsewhere.** **Place** has a dry room, one by water, one lit by a lamp, a doorway, and every `.space` of the
+    project. **On** shows only a floor, wall or column, or lays the layers over a `.glb` that looks along +z.
+9.  **Look for repeats.** **Repeat check** shows a floor 48 metres wide from high up.
+
+A click in the view chooses the topmost layer there, or the pattern, with the piece outlined. F goes back to eye height.
+Delete, Ctrl+D, Ctrl+C and Ctrl+V work on the chosen layer. The line under the view says what it costs.
+
+## How a surface is described
+
+```yaml
+format: 1
+name: Old slabs
+age: 0.6                                   # 0 newly laid, 1 a ruin
+base: { colours: ["585044", "70665a"] }
+pattern:
+  kind: slabs
+  size: [2.0, 1.15]                        # metres
+  gap: 0.09
+  colours: ["66767e", "707e84"]            # each piece picks one
+layers:                                    # from the bottom up
+  - { id: gone,   type: missing, amount: 0.3, size: 6 }
+  - { id: cracks, type: crack, amount: 0.22, follows: piece }
+  - { id: sign,   type: mark, picture: marks/sun.png, at: shrine, size: 1.2 }
+  - { id: moss,   type: growth, amount: 0.5, follows: joints, needs: { damp: [0.3, 1] } }
+```
+
+A layer's `id` is fixed: its random choices are drawn from it. Renaming in the editor sets `name` and leaves the `id`.
+
+**What goes with a piece.** Cracks, chips, wear and marks are gone where their piece is missing, whatever the order. A layer
+that follows `joints` can grow anywhere a piece is gone.
+
+**Age.** A layer has `amount` times its `with_age` curve. Growing older only adds: a curve that falls is kept at its highest.
+Only a `mark` may fade. `age_by` names a map that gives each place its own age, and a game can set one age in the options.
+
+**Names for `needs` and `likes`.** The ground's maps (the file's own `maps`, its `placement`'s, the space's, then traces), and
+these, which every wall and column has:
+
+| Name | On a wall | On a floor |
+| --- | --- | --- |
+| `up` | 0 at the foot, 1 at the top | 0 |
+| `foot` | 1 at the foot, 0 at `near` metres up | 1 at a wall or column |
+| `top` | 1 at the top | 0 |
+| `corner` | 1 at an inside corner | 1 at a wall |
+| `faces_up` | How far its own mesh faces up there | 1 |
+| `shade` | What the face says | 0 |
+
+A map of the floor is read in front of the wall's foot, so damp by a pond climbs the wall beside it.
+
+## Using it in a game
+
+Put a `Surface` facet beside a `Transform3D`:
+
+| Field | What it does |
+| --- | --- |
+| `surface` | The `.surface` asset |
+| `width`, `depth` | The piece's size in metres. `depth` is a wall's height |
+| `upright` | A wall that stands on the form and looks along its +z, not a floor |
+| `space`, `walls` | A `.space` to cover instead, and how high the walls round it are |
+| `seed`, `approved_only` | Which one. All of one seed run on from each other, so 0 is the same as 1 |
+| `aged`, `age` | `aged` takes `age` in place of the file's |
+| `texels` | Texels to a metre; 0 takes 16 |
+| `over`, `lift` | Only the layers, see-through elsewhere, and how far they stand off |
+| `tint`, `cast_shadows` | A colour it leans to, as far as its alpha says; off unless asked for |
+
+Or take the plain data. A `Place` lists floors, faces and columns:
+
+```rust
+let place = Place { floors, faces, columns, ..Place::of_space(space, 0.0) };
+let surface = asset.lay(&place, &SurfaceOptions { texels: 16.0, ..SurfaceOptions::seed(7) });
+for sheet in surface.make_all().sheets { /* sheet.picture, sheet.vertices, sheet.indices */ }
+```
+
+`make` takes some of the parts; they are the same as in the whole. `Face::round_space` finds the walls round open ground. A
+face's `ends` say what it meets, so pieces go round corners.
+
+**Over a mesh.** Set `over`, `lift` and `own` (the mesh's own colour, which layers fade into), and give each face a `Skin`: the
+front of its mesh, and the outlines of its bricks if `follows` should go by them.
+
+### What others can ask
+
+```rust
+let here = surface.at([x, y, z]); // colour, base, piece, broken, height, and how much of each layer
+surface.leave_in(&mut placed);    // `paved`, `broken` and every layer's `leaves`, as traces
+surface.add_to(&mut space);       // the same as maps of the space
+```
+
+A cover takes the colour of its feet from the surface under it. Give its layers `ground_blend`, and no colour of the ground:
+
+```rust
+let ask = surface.clone(); // an Arc
+let ground = Ground { colour: Some(GroundColour::new(move |at| ask.floor_at(at).colour)), ..Ground::new(space) };
+```
+
+`Place::stains` (spots with a colour and a reach) and `stain_sheets` (a cover's own stain) colour the surface under what
+stands on it. They lie over the last `missing` layer and under the layers above it.
+
+## Gotchas
+
+*   A broken or out of range file never panics: it falls back and says what it changed (`SurfaceAsset::fixes`, `Surface::fixes`).
+*   The editor rewrites the file, so YAML comments are lost; keep notes in `note`.
+*   Pieces go round square corners, at any angle of the building. At other corners they are cut. Soft patterns run on anywhere.
+*   Where two walls laid in opposite ways meet, pieces are mirrored at the corner.
+*   A crack that follows `none` can be cut at a corner.
+*   A turned pattern has a cut down one side of a column.
+*   Feet of a cover take the nearest of 32 colours of the ground, and of 8 for cards.
+*   `height` is worked out for every texel and nothing draws it yet.
+
+## Every field
+
+<!-- fields: made by surfaces_core::reference(); `cargo run --release -p surfaces_core_tests --example reference` prints it -->
 #### Surface
 
 | Field | Takes | Default | Range | Units | On | What it does |
