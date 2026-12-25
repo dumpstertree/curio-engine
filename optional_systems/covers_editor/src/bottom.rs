@@ -104,7 +104,7 @@ impl CoverEditor {
         }
     }
 
-    pub(crate) fn strip(&mut self, ui: &mut Ui, asset: &mut Asset, file: &mut CoverFile, text: u64, dragging: bool) -> bool {
+    pub(crate) fn strip(&mut self, ui: &mut Ui, asset: &mut Asset, file: &mut CoverFile, view: &GrownView, text: u64, dragging: bool) -> bool {
         let mut changed = false;
         if !dragging {
             self.strip_text = text;
@@ -124,7 +124,10 @@ impl CoverEditor {
         seeds.truncate(8);
         // the same few tiles for each, seen from over them
         let target = self.camera.1;
-        let look = ([target[0] - 3.2, target[1] + 2.6, target[2] - 3.2], target);
+        let from = [target[0] - 3.2, target[2] - 3.2];
+        // over a slope too
+        let up = (target[1] + 2.6).max(view.cover.ground_at(from) + 1.8);
+        let look = ([from[0], up, from[1]], target);
         // one new one a frame, so a change does not stop the editor for all of them
         let mut grew = false;
         ui.horizontal(|ui| {
@@ -138,7 +141,7 @@ impl CoverEditor {
                         grew |= !kept;
                         let view = self.grown(file, self.strip_text, *seed);
                         let mut tiles = view.cover.in_reach(look.0);
-                        tiles.retain(|x| view.cover.distance(x.0, [target[0], look.0[1], target[2]]) < 1.5);
+                        tiles.retain(|x| view.cover.distance(x.0, target) < 1.5);
                         tiles.iter_mut().for_each(|x| x.1 = 0);
                         let mut meshes = view.meshes(&tiles, None, |_, _| None);
                         meshes.extend(view.ground(GroundLook::Stained));

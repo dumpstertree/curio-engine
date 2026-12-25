@@ -338,7 +338,15 @@ impl AssetEditor for CoverEditor {
         let dragging = ui.input(|i| i.pointer.any_down()) && now - self.last_change < 0.6;
         let view = self.grown(&file, text, self.seed);
         if std::mem::take(&mut self.frame_next) {
-            self.place = Some(if self.close_up.is_some() { self.close_look(&file) } else { self.first_look(&view.cover) });
+            let look = self.first_look(&view.cover);
+            self.place = Some(match self.close_up {
+                Some(_) => {
+                    // the seeds and the cost are still of the ground
+                    self.camera = look;
+                    self.close_look(&file)
+                }
+                None => look,
+            });
         }
         // worked out once, for the view and for what it costs
         let (tiles, cut) = self.tiles(&file, &view, dragging);
@@ -358,7 +366,7 @@ impl AssetEditor for CoverEditor {
                     .auto_shrink(false)
                     .show(ui, |ui| {
                         ui.horizontal_top(|ui| {
-                            changed |= self.strip(ui, asset, &mut file, text, dragging);
+                            changed |= self.strip(ui, asset, &mut file, &view, text, dragging);
                             ui.separator();
                             ui.vertical(|ui| self.readouts(ui, &file, &tiles, &built, &view.cover.fixes, &fixes));
                         });

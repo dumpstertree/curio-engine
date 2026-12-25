@@ -45,6 +45,18 @@ mod tests {
             // over the ground it stands on, which on a hill is not at the height of what it looks at
             assert!(space == "Hills" || (eye[1] - 1.65).abs() < 0.01, "{space}: {eye:?}");
             assert!(desk.triangles() > 10_000, "{space}");
+            for _ in 0..8 {
+                desk.frame(vec![]);
+            }
+            // and so is every seed, on a slope as well
+            let strip: Vec<_> = desk.view.drawn.iter().filter(|(_, o)| o.still).collect();
+            assert!(strip.len() >= 6, "{space}");
+            assert!(
+                strip
+                    .iter()
+                    .all(|(d, _)| d.meshes.iter().any(|m| m.object < 1_000_000)),
+                "{space}"
+            );
         }
     }
 

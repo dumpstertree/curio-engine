@@ -190,9 +190,16 @@ impl CoverEditor {
         // past the side of the view a shorter line stands for it
         let length = size.min(l * 0.8);
         let (Some(from), Some(to)) = (on(target[0], target[2]), on(target[0] + right[0] * length, target[2] + right[1] * length)) else { return false };
+        // dark behind, as a heat map can be as pale as the line
+        let dark = Color32::from_black_alpha(190);
+        painter.line_segment([from, to], Stroke::new(5.0_f32, dark));
+        painter.circle_filled(to, 8.0, dark);
         painter.line_segment([from, to], Stroke::new(2.0_f32, HANDLE));
         painter.circle_filled(from, 3.5, HANDLE);
-        painter.text(from.lerp(to, 0.5) - Vec2::new(0.0, 8.0), Align2::CENTER_BOTTOM, format!("{size:.2} m"), FontId::proportional(12.0), HANDLE);
+        let label = painter.layout_no_wrap(format!("{size:.2} m"), FontId::proportional(12.0), HANDLE);
+        let at = from.lerp(to, 0.5) - Vec2::new(label.size().x * 0.5, label.size().y + 9.0);
+        painter.rect_filled(Rect::from_min_size(at, label.size()).expand(3.0), 2.0, dark);
+        painter.galley(at, label, HANDLE);
         let Some(moved) = dot(ui, "field size", to, false, "How far apart its highs and lows are") else { return false };
         let by = 1.0 + moved.dot(to - from) / (to - from).length_sq().max(16.0);
         let size = ((size * by.clamp(0.2, 5.0)) * 100.0).round() / 100.0;
