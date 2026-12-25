@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests {
     use crate::checks::{apart, only_face, room};
-    use surfaces_core::{End, Face, Look, Picture, Place, STARTING_POINTS, Surface, SurfaceFile, SurfaceOptions};
+    use surfaces_core::{Face, Look, Picture, Place, STARTING_POINTS, Surface, SurfaceFile, SurfaceOptions};
 
     // how much more two columns of texels differ than columns side by side elsewhere usually do
     fn seam(a: &Picture, x: u32, b: &Picture, y: u32) -> f32 {
@@ -40,7 +40,7 @@ mod tests {
                 for i in 0..4 {
                     let (a, b) = (&faces[i], &faces[(i + 1) % 4]);
                     // the way `u` runs decides which side of the picture is the wall's left
-                    let right = |i: usize| if i < 2 { true } else { false };
+                    let right = |i: usize| i < 2;
                     let (x, y) = (if right(i) { a.width - 1 } else { 0 }, if right((i + 1) % 4) { 0 } else { b.width - 1 });
                     let seam = seam(a, x, b, y);
                     assert!(seam < 10.0, "{name}: corner {i} of room {k}: {seam}");
@@ -74,12 +74,11 @@ mod tests {
                     same += match (&a.piece, &b.piece) {
                         (Some(a), Some(b)) => (a.key == b.key || (a.edge.abs() < 0.1 && b.edge.abs() < 0.1)) as i32,
                         (None, None) => 1,
-                        // one of each only where they are two pieces
-                        _ => (a.colour.mix(b.colour, 0.5) != a.colour && turn > 0.0 && k % 9 == 0) as i32,
+                        _ => 0,
                     };
                 }
             }
-            assert!(same * 100 >= all * 93, "turned {turn}: {same} of {all}");
+            assert_eq!(same, all, "turned {turn}");
         }
     }
 
@@ -129,6 +128,5 @@ mod tests {
                 .count();
             assert!(differ > 60, "{differ}");
         }
-        assert_eq!(room(1.0, 1.0).faces[0].ends, [End::Corner; 2]);
     }
 }

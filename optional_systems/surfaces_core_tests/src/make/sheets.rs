@@ -43,10 +43,9 @@ mod tests {
     }
 
     #[test]
-    fn uvs_stay_half_a_texel_inside_what_was_made() {
+    fn uvs_stay_inside_the_picture() {
         let s = Surface::new(&starter("Bricks"), &room(3.3, 2.1), &SurfaceOptions::default());
-        for (i, t) in triangles(&s.make_all()) {
-            let _ = i;
+        for (_, t) in triangles(&s.make_all()) {
             assert!(
                 t.iter()
                     .all(|x| x.2.iter().all(|v| (0.0..=1.0).contains(v)))
