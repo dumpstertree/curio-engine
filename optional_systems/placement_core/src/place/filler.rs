@@ -73,11 +73,11 @@ impl Filler {
             let mut keys = vec![key, hash(&format!("{plan:?}"))];
             keys.extend(plan.maps().iter().map(|x| self.maps.key(&context, x)));
             key = join(&keys);
-            if taken.is_none() {
-                if let Some(step) = run.steps.get(n).filter(|x| x.key == key) {
-                    traces = step.traces.clone();
-                    continue;
-                }
+            if taken.is_none()
+                && let Some(step) = run.steps.get(n).filter(|x| x.key == key)
+            {
+                traces = step.traces.clone();
+                continue;
             }
             // the first rule that is different: go on from the one before it
             let taken = taken.get_or_insert_with(|| {

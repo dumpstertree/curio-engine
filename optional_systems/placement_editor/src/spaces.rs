@@ -120,10 +120,10 @@ fn find(folder: &Path, project: &Path, depth: usize, out: &mut Vec<String>) {
         let Ok(kind) = entry.file_type() else { continue };
         if kind.is_dir() && depth < DEEPEST {
             find(&path, project, depth + 1, out);
-        } else if path.extension().is_some_and(|x| x == "space") {
-            if let Ok(x) = path.strip_prefix(project) {
-                out.push(x.to_string_lossy().replace('\\', "/"));
-            }
+        } else if path.extension().is_some_and(|x| x == "space")
+            && let Ok(x) = path.strip_prefix(project)
+        {
+            out.push(x.to_string_lossy().replace('\\', "/"));
         }
     }
 }

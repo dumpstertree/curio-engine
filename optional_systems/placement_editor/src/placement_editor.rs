@@ -1,6 +1,6 @@
 use crate::known::BARS;
-use crate::lists_panel::{self, ListState, RowInfo};
-use crate::{ColourBy, Job, Known, ListAction, Look, Models, News, Outcome, PlanView, Selection, Spaces, ViewSettings, Worker, colours};
+use crate::lists_panel;
+use crate::{ColourBy, Job, Known, ListAction, ListState, Look, Models, News, Outcome, PlanView, RowInfo, Selection, Spaces, ViewSettings, Worker, colours};
 use curio_editor_api::egui::{self, Color32, Key, Modifiers, Ui};
 use curio_editor_api::{Asset, AssetEditor, DrawnMesh};
 use placement_core::{Fix, Item, ListKind, MapType, NameKind, Owner, Piece, PlacementFile, RuleReport, STARTING_POINTS, Setting, Space, Stop};

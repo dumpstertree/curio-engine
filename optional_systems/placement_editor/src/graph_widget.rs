@@ -160,6 +160,8 @@ pub fn peak(ui: &mut Ui, bars: Option<&Vec<u32>>, like: &mut Like) -> bool {
                 .speed(0.005)
                 .range(0.0..=1.0),
         );
+    });
+    ui.horizontal(|ui| {
         ui.label(RichText::new("weight").small().weak());
         ui.add(egui::Slider::new(&mut like.weight, 0.0..=1.0))
             .on_hover_text("How much it cares: 0 not at all, 1 leaves nothing where the map is as far off as it can be");

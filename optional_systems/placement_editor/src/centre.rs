@@ -157,7 +157,7 @@ impl PlacementEditor {
                 None => return false,
             }
         } else {
-            self.from_above(ui, size, &outcome)
+            self.plan_from_above(ui, size, &outcome)
         };
         self.key(ui, rect, &outcome);
         if self.is_working() && outcome.seconds > 0.25 {
@@ -198,7 +198,7 @@ impl PlacementEditor {
         changed
     }
 
-    fn from_above(&mut self, ui: &mut Ui, size: Vec2, outcome: &Outcome) -> Rect {
+    fn plan_from_above(&mut self, ui: &mut Ui, size: Vec2, outcome: &Outcome) -> Rect {
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_gray(16));
@@ -253,11 +253,14 @@ impl PlacementEditor {
         }
         self.plan = plan;
         if let Some(pointer) = response.hover_pos() {
-            let at = self.plan.from_screen(rect, pointer);
+            let at = self.plan.to_space(rect, pointer);
             if response.clicked() {
                 self.click(at);
             }
-            if let Some(square) = space.square_at(at).filter(|_| !response.dragged()) {
+            if let Some(square) = space
+                .square_at(at)
+                .filter(|_| !response.dragged() && !outcome.file.rules.is_empty())
+            {
                 let text = self.square_text(outcome, square);
                 response.on_hover_text_at_pointer(text);
             }
@@ -312,6 +315,8 @@ impl PlacementEditor {
             }
             self.scenery = (key, meshes);
         }
+        let shrink = space_meshes::shrink(space);
+        let over = |at: [f32; 2]| [at[0], space.height_at(at), at[1]].map(|x| x * shrink);
         let mut meshes = self.scenery.1.clone();
         let colouring = self.colouring(outcome);
         let mut models = std::mem::take(&mut self.models);
@@ -323,7 +328,7 @@ impl PlacementEditor {
             }
             let (look, colour) = colouring(item);
             let colour = if self.item == Some(item.seed) { Color32::WHITE } else { colour };
-            meshes.push(space_meshes::thing(item, index, models.get(asset.project, &look.model), look.size, colour));
+            meshes.push(space_meshes::thing(item, index, models.get(asset.project, &look.model), look.size, colour, shrink));
         }
         self.models = models;
         let mut options = ViewOptions::new(&asset.path.to_string_lossy());
@@ -340,21 +345,17 @@ impl PlacementEditor {
                 let pointer = shown.response.interact_pointer_pos().unwrap_or(Pos2::ZERO);
                 self.item = None;
                 self.square = (0..space.squares())
-                    .filter_map(|i| {
-                        let at = space.centre(i);
-                        (shown.to_screen)([at[0], space.height_at(at), at[1]]).map(|p| (i, p.distance(pointer)))
-                    })
+                    .filter_map(|i| (shown.to_screen)(over(space.centre(i))).map(|p| (i, p.distance(pointer))))
                     .min_by(|a, b| a.1.total_cmp(&b.1))
                     .map(|x| x.0);
             }
             None => {}
         }
-        if let Some(square) = self.square.filter(|x| *x < space.squares()) {
-            let at = space.centre(square);
-            if let Some(p) = (shown.to_screen)([at[0], space.height_at(at), at[1]]) {
-                ui.painter_at(rect)
-                    .circle_stroke(p, 6.0, (2.0, Color32::WHITE));
-            }
+        if let Some(square) = self.square.filter(|x| *x < space.squares())
+            && let Some(p) = (shown.to_screen)(over(space.centre(square)))
+        {
+            ui.painter_at(rect)
+                .circle_stroke(p, 6.0, (2.0, Color32::WHITE));
         }
         if left_out > 0 {
             ui.painter_at(rect)

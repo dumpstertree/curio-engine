@@ -1,160 +1,13 @@
 #[cfg(test)]
 mod tests {
-    use curio_editor_api::egui::{self, Ui, Vec2};
-    use curio_editor_api::{Asset, AssetEditor, AssetView, Drawing, ViewOptions, ViewResponse};
-    use placement_core::{FIELDS, ListKind, MapType, NameKind, Owner, PlacementFile, STARTING_POINTS, Setting, Stop, sample_space};
+    use crate::desk::Desk;
+    use crate::view::View;
+    use curio_editor_api::egui;
+    use curio_editor_api::{Asset, AssetEditor};
+    use placement_core::{FIELDS, ListKind, MapType, NameKind, Owner, STARTING_POINTS, Setting, Stop, sample_space};
     use placement_editor::{ListAction, PlacementEditor, Selection};
-    use std::path::Path;
+
     use std::time::{Duration, Instant};
-
-    // the editor's 3D view, keeping what it was asked to draw and clicking where it is told
-    #[derive(Default)]
-    struct View {
-        drawn: Vec<Drawing>,
-        click: Option<usize>,
-    }
-
-    impl AssetView for View {
-        fn show(&mut self, ui: &mut Ui, size: Vec2, drawing: &Drawing, _: &ViewOptions) -> ViewResponse {
-            let (_, response) = ui.allocate_exact_size(size, egui::Sense::click());
-            self.drawn.push(drawing.clone());
-            ViewResponse {
-                response,
-                picked: self.click.take(),
-                to_screen: Box::new(|p| Some(egui::pos2(p[0], p[2]))),
-            }
-        }
-    }
-
-    struct Desk {
-        ctx: egui::Context,
-        editor: PlacementEditor,
-        text: String,
-        view: View,
-        time: f64,
-        tick: f64,
-        lowest: f32,
-    }
-
-    impl Desk {
-        fn new(text: &str) -> Desk {
-            Desk {
-                ctx: egui::Context::default(),
-                editor: PlacementEditor::default(),
-                text: text.to_string(),
-                view: View::default(),
-                time: 0.0,
-                tick: 1.0,
-                lowest: 0.0,
-            }
-        }
-
-        fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
-            self.time += self.tick;
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))),
-                time: Some(self.time),
-                events,
-                ..Default::default()
-            };
-            let (editor, text, view) = (&mut self.editor, &mut self.text, &mut self.view);
-            let mut lowest = 0.0;
-            let output = self.ctx.run(input, |ctx| {
-                egui::SidePanel::right("inspector")
-                    .exact_width(300.0)
-                    .show(ctx, |ui| {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            let mut asset = Asset {
-                                path: Path::new("assets/woods.placement"),
-                                project: Path::new("."),
-                                text,
-                                view: None,
-                            };
-                            editor.show_inspector(ui, &mut asset);
-                        });
-                    });
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut asset = Asset {
-                        path: Path::new("assets/woods.placement"),
-                        project: Path::new("."),
-                        text,
-                        view: Some(view),
-                    };
-                    editor.show(ui, &mut asset);
-                    lowest = ui.min_rect().bottom();
-                });
-            });
-            self.lowest = lowest;
-            output
-        }
-
-        // draws until the space is filled for the file as it stands
-        fn settle(&mut self) {
-            let start = Instant::now();
-            self.frame(vec![]);
-            while self.editor.is_working() {
-                assert!(start.elapsed() < Duration::from_secs(30), "the space was never filled");
-                std::thread::sleep(Duration::from_millis(2));
-                self.frame(vec![]);
-            }
-            self.frame(vec![]);
-        }
-
-        fn act(&mut self, action: ListAction) {
-            let mut asset = Asset {
-                path: Path::new("assets/woods.placement"),
-                project: Path::new("."),
-                text: &mut self.text,
-                view: None,
-            };
-            self.editor.act(&mut asset, action);
-        }
-
-        fn file(&self) -> PlacementFile {
-            let (file, fixes) = PlacementFile::read(&self.text);
-            assert!(fixes.is_empty(), "{fixes:?}");
-            file
-        }
-
-        fn change(&mut self, rule: &str, field: &str, setting: Setting) {
-            let mut file = self.file();
-            file.rules
-                .iter_mut()
-                .find(|x| x.id == rule)
-                .unwrap()
-                .set(field, setting);
-            self.text = file.write();
-        }
-
-        fn placed(&self) -> usize {
-            self.editor.outcome().unwrap().placed.items.len()
-        }
-
-        // every text on the screen, and where
-        fn texts(&mut self) -> Vec<(String, egui::Pos2)> {
-            fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
-                match shape {
-                    egui::Shape::Text(x) => out.push((x.galley.text().to_string(), x.pos)),
-                    egui::Shape::Vec(list) => list.iter().for_each(|x| collect(x, out)),
-                    _ => {}
-                }
-            }
-            let mut out = vec![];
-            for clipped in self.frame(vec![]).shapes {
-                collect(&clipped.shape, &mut out);
-            }
-            out
-        }
-
-        fn words(&mut self) -> String {
-            let texts: Vec<String> = self.texts().into_iter().map(|x| x.0).collect();
-            texts.join("\n")
-        }
-
-        fn find(&mut self, text: &str) -> Option<egui::Pos2> {
-            self.texts().into_iter().find(|x| x.0 == text).map(|x| x.1)
-        }
-    }
 
     fn layered() -> Desk {
         Desk::new(STARTING_POINTS[3].1)
@@ -434,6 +287,51 @@ mod tests {
         desk.editor.view_settings().alone = Some("tall".to_string());
         desk.frame(vec![]);
         assert!(things(&desk.view) < items);
+    }
+
+    #[test]
+    fn a_thing_is_shown_as_the_glb_its_look_names() {
+        let folder = std::env::temp_dir().join(format!("placement_glb_{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("assets")).unwrap();
+        // one triangle, 4 wide: three corners of three floats, as base64
+        let corners = "AAAAwAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAABA";
+        let model = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-2,0,0],"max":[2,0,2]}}],"bufferViews":[{{"buffer":0,"byteLength":36}}],"buffers":[{{"byteLength":36,"uri":"data:application/octet-stream;base64,{corners}"}}]}}"#
+        );
+        std::fs::write(folder.join("assets/flat.glb"), model).unwrap();
+        let mut text = "rules: [ { id: a, things: { a: 1, b: 1 } } ]\npreview: { things: { a: { model: assets/flat.glb, size: 3 }, b: { model: assets/gone.glb } } }\n".to_string();
+        let (ctx, mut editor, mut view) = (egui::Context::default(), PlacementEditor::default(), View::default());
+        editor.view_settings().in_3d = true;
+        let start = Instant::now();
+        while view.drawn.is_empty() || editor.is_working() {
+            assert!(start.elapsed() < Duration::from_secs(30));
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut asset = Asset {
+                        path: &folder.join("assets/a.placement"),
+                        project: &folder,
+                        text: &mut text,
+                        view: Some(&mut view),
+                    };
+                    editor.show(ui, &mut asset);
+                });
+            });
+        }
+        let items = &editor.outcome().unwrap().placed.items;
+        for mesh in view
+            .drawn
+            .last()
+            .unwrap()
+            .meshes
+            .iter()
+            .filter(|x| x.object < items.len())
+        {
+            let xs = mesh.mesh.vertices.iter().map(|x| x.position[0]);
+            let (low, high) = xs.fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+            assert!((high - low - 1.0).abs() < 1e-5, "one unit wide");
+            assert_eq!(mesh.mesh.vertices.len() == 3, items[mesh.object].thing == "a");
+        }
+        std::fs::remove_dir_all(folder).ok();
     }
 
     #[test]

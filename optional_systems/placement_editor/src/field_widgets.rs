@@ -59,7 +59,7 @@ pub fn fields(ui: &mut Ui, piece: &mut Piece, inherited: Option<&Piece>, known: 
             .filter(|x| x.takes(owner) && x.group == group)
             .collect();
         let used = list.iter().any(|f| piece.settings.contains_key(f.name));
-        egui::CollapsingHeader::new(RichText::new(group).strong())
+        egui::CollapsingHeader::new(colours::heading(group))
             .id_salt(("placement_group", owner.word(), group))
             .default_open(used || i == 0)
             .show(ui, |ui| {
@@ -135,7 +135,7 @@ pub fn name(ui: &mut Ui, salt: &str, kind: NameKind, text: &mut String, known: &
         *text = x.trim().to_string();
         changed = true;
     }
-    ui.menu_button("▾", |ui| {
+    ui.menu_button("⏷", |ui| {
         let list = known.of(kind);
         if list.is_empty() {
             ui.label(RichText::new(format!("There is no {} yet", kind.word())).weak());
@@ -197,7 +197,7 @@ fn named_rows<T: Clone>(ui: &mut Ui, kind: NameKind, list: &mut Vec<(String, T)>
                     *key = text;
                     changed = true;
                 }
-                if ui.small_button("✕").clicked() {
+                if ui.small_button("✖").clicked() {
                     remove = Some(i);
                 }
             });
@@ -297,11 +297,11 @@ fn widget(ui: &mut Ui, field: &'static Field, setting: &mut Setting, known: &Kno
                             }
                         }
                     });
-                if let (Turn::Toward(x) | Turn::Away(x), false) = (&mut *turn, changed) {
-                    if name(ui, "shape", NameKind::Shape, &mut shape, known) {
-                        *x = shape;
-                        changed = true;
-                    }
+                if let (Turn::Toward(x) | Turn::Away(x), false) = (&mut *turn, changed)
+                    && name(ui, "shape", NameKind::Shape, &mut shape, known)
+                {
+                    *x = shape;
+                    changed = true;
                 }
             });
         }
@@ -369,7 +369,7 @@ fn around(ui: &mut Ui, list: &mut Vec<Around>, known: &Known) -> bool {
             Around::Named(x) => {
                 ui.horizontal(|ui| {
                     changed |= name(ui, "gathered", NameKind::Gathered, x, known);
-                    if ui.small_button("✕").clicked() {
+                    if ui.small_button("✖").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -383,7 +383,7 @@ fn around(ui: &mut Ui, list: &mut Vec<Around>, known: &Known) -> bool {
                     .collect();
                 ui.horizontal(|ui| {
                     ui.label(format!("its own: {}", things.join(", ")));
-                    if ui.small_button("✕").clicked() {
+                    if ui.small_button("✖").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -435,7 +435,7 @@ fn values(ui: &mut Ui, data: &mut placement_core::Data) -> bool {
                     // text that YAML would read as something broken is kept as text
                     change = Some((key.clone(), Some((key.clone(), read_data(&x).unwrap_or(DataValue::from(x))))));
                 }
-                if ui.small_button("✕").clicked() {
+                if ui.small_button("✖").clicked() {
                     change = Some((key.clone(), None));
                 }
             });

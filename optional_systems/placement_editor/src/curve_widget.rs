@@ -71,11 +71,11 @@ pub fn curve(ui: &mut Ui, curve: &mut Curve) -> bool {
             curve.tidy();
             changed = true;
         }
-        if response.secondary_clicked() {
-            if let Some(i) = nearest.filter(|_| curve.points.len() > 2) {
-                curve.points.remove(i);
-                changed = true;
-            }
+        if response.secondary_clicked()
+            && let Some(i) = nearest.filter(|_| curve.points.len() > 2)
+        {
+            curve.points.remove(i);
+            changed = true;
         }
         if let (Some(i), true) = (held, response.dragged()) {
             // kept between its neighbours, so the points stay in order while one is dragged

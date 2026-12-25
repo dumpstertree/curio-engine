@@ -60,6 +60,7 @@ pub mod place {
     pub(crate) mod step;
     pub(crate) mod stop;
     pub(crate) mod taken;
+    pub(crate) mod taken_grid;
 }
 pub mod starters {
     pub(crate) mod sample_spaces;

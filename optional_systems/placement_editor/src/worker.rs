@@ -87,10 +87,10 @@ fn work(slot: &Slot, quit: &AtomicBool, news: &Sender<News>) {
             }
         };
         let done = catch_unwind(AssertUnwindSafe(|| {
-            if let Some((key, seed)) = job.main {
-                if let Some(x) = fill(&mut filler, &job, key, seed, true, quit) {
-                    news.send(News::Filled(x)).ok();
-                }
+            if let Some((key, seed)) = job.main
+                && let Some(x) = fill(&mut filler, &job, key, seed, true, quit)
+            {
+                news.send(News::Filled(x)).ok();
             }
             for seed in &job.strip {
                 if let Some(x) = fill(&mut filler, &job, job.key, *seed, false, &job.cancel) {

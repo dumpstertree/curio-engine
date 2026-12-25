@@ -90,7 +90,7 @@ fn read(bits: &[u8]) -> Option<MeshData> {
                 Some(x) => x.into_u32().collect(),
                 None => (0..corners.len() as u32).collect(),
             };
-            for t in indices.chunks_exact(3) {
+            for t in indices.as_chunks::<3>().0 {
                 if let (Some(a), Some(b), Some(c)) = (corners.get(t[0] as usize), corners.get(t[1] as usize), corners.get(t[2] as usize)) {
                     add_face(&mut mesh, &[*a, *b, *c]);
                 }

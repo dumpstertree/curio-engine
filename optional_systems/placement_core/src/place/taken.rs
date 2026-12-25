@@ -1,18 +1,11 @@
 use crate::Standing;
 use crate::maths::length;
+use crate::place::taken_grid::TakenGrid;
 use std::collections::HashMap;
-
-// the things of one spacing, by the bucket they stand in
-struct Grid {
-    spacing: f32,
-    bucket: f32,
-    all: Vec<usize>,
-    buckets: HashMap<(i32, i32), Vec<usize>>,
-}
 
 /// Who stands where, for quick spacing checks. One grid for each spacing, so a few large things do not slow down many small.
 pub struct Taken {
-    grids: Vec<Grid>,
+    grids: Vec<TakenGrid>,
     square: f32,
 }
 
@@ -26,7 +19,7 @@ impl Taken {
         let at = match self.grids.iter().position(|x| x.spacing == new.spacing) {
             Some(i) => i,
             None => {
-                self.grids.push(Grid {
+                self.grids.push(TakenGrid {
                     spacing: new.spacing,
                     bucket: new.spacing.max(self.square),
                     all: vec![],

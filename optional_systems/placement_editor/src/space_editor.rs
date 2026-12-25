@@ -285,7 +285,7 @@ impl SpaceEditor {
 
     fn lists(&mut self, ui: &mut Ui, space: &mut Space) -> bool {
         let mut changed = false;
-        ui.label(RichText::new("SHAPES").small().strong());
+        ui.label(colours::heading("SHAPES").small());
         for (i, shape) in space.shapes.iter().enumerate() {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
@@ -315,7 +315,7 @@ impl SpaceEditor {
             changed = true;
         }
         ui.add_space(6.0);
-        ui.label(RichText::new("TAGS").small().strong());
+        ui.label(colours::heading("TAGS").small());
         for (tag, squares) in &space.tags {
             ui.horizontal(|ui| {
                 if ui
@@ -346,7 +346,7 @@ impl SpaceEditor {
         }
         if !space.maps.is_empty() {
             ui.add_space(6.0);
-            ui.label(RichText::new("MAPS OF THE GAME").small().strong());
+            ui.label(colours::heading("MAPS OF THE GAME").small());
             for name in space.maps.keys() {
                 ui.label(name);
             }
@@ -388,7 +388,7 @@ impl SpaceEditor {
         let mut changed = false;
         let primary = egui::PointerButton::Primary;
         if let Some(pointer) = response.interact_pointer_pos().or(response.hover_pos()) {
-            let at = self.plan.from_screen(rect, pointer);
+            let at = self.plan.to_space(rect, pointer);
             let pressed = response.contains_pointer() && ui.input(|i| i.pointer.primary_pressed());
             if pressed && self.stroke.is_none() {
                 let mut now = space.clone();
@@ -410,12 +410,12 @@ impl SpaceEditor {
                 changed |= self.finish(space);
             }
         }
-        if !ui.input(|i| i.pointer.primary_down()) {
-            if let Some(now) = self.stroke.take() {
-                changed |= *space != now;
-                *space = now;
-                self.held = None;
-            }
+        if !ui.input(|i| i.pointer.primary_down())
+            && let Some(now) = self.stroke.take()
+        {
+            changed |= *space != now;
+            *space = now;
+            self.held = None;
         }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_gray(16));
@@ -584,7 +584,7 @@ impl AssetEditor for SpaceEditor {
         self.opened(asset);
         let (mut space, _) = self.space(asset);
         let before = space.clone();
-        ui.label(RichText::new("SPACE").strong());
+        ui.label(colours::heading("SPACE"));
         let (mut width, mut depth) = (space.width, space.depth);
         egui::Grid::new("space_size").show(ui, |ui| {
             ui.label("squares across");
@@ -617,7 +617,7 @@ impl AssetEditor for SpaceEditor {
         if let Some(name) = self.shape.clone() {
             let taken = |space: &Space, x: &str| space.shape(x).is_some();
             if let Some(i) = space.shapes.iter().position(|x| x.name == name) {
-                ui.label(RichText::new(format!("{}   (shape)", name.to_uppercase())).strong());
+                ui.label(colours::heading(format!("{}   (shape)", name.to_uppercase())));
                 ui.horizontal(|ui| {
                     ui.label("name");
                     if let Some(x) = typed(ui, "shape_name", &name, 140.0) {
@@ -659,7 +659,7 @@ impl AssetEditor for SpaceEditor {
             }
         }
         if let Some(tag) = self.tag.clone().filter(|x| space.tags.contains_key(x)) {
-            ui.label(RichText::new(format!("{}   (tag)", tag.to_uppercase())).strong());
+            ui.label(colours::heading(format!("{}   (tag)", tag.to_uppercase())));
             ui.horizontal(|ui| {
                 ui.label("name");
                 if let Some(x) = typed(ui, "tag_name", &tag, 140.0) {

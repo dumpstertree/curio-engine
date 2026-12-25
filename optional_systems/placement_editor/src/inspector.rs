@@ -9,7 +9,7 @@ impl PlacementEditor {
         let mut changed = false;
         match self.selection.clone() {
             Selection::File => {
-                ui.label(RichText::new("PLACEMENT").strong());
+                ui.label(colours::heading("PLACEMENT"));
                 ui.label("note")
                     .on_hover_text("The designer's notes. The editor rewrites the file, so YAML comments would be lost");
                 changed |= ui
@@ -31,16 +31,16 @@ impl PlacementEditor {
                 };
                 let before = file.list(kind)[index].clone();
                 let mut piece = before.clone();
-                ui.label(RichText::new(format!("{}   ({})", piece.title().to_uppercase(), piece.owner.word())).strong());
+                ui.label(colours::heading(format!("{}   ({})", piece.title().to_uppercase(), piece.owner.word())));
                 ui.horizontal(|ui| {
                     ui.label("name");
                     if kind == ListKind::Rules {
                         ui.text_edit_singleline(&mut piece.name);
-                    } else if let Some(x) = field_widgets::typed(ui, "piece_name", &id, 140.0) {
-                        if file.rename(kind.names(), &id, &x) {
-                            self.selection = Selection::Piece(kind, x.trim().to_string());
-                            changed = true;
-                        }
+                    } else if let Some(x) = field_widgets::typed(ui, "piece_name", &id, 140.0)
+                        && file.rename(kind.names(), &id, &x)
+                    {
+                        self.selection = Selection::Piece(kind, x.trim().to_string());
+                        changed = true;
                     }
                 });
                 if changed {
@@ -83,17 +83,17 @@ impl PlacementEditor {
     }
 
     fn look_fields(&mut self, ui: &mut Ui, file: &mut PlacementFile, id: &str, known: &Known) -> bool {
-        ui.label(RichText::new(format!("{}   (thing)", id.to_uppercase())).strong());
+        ui.label(colours::heading(format!("{}   (thing)", id.to_uppercase())));
         let mut renamed = None;
         ui.horizontal(|ui| {
             ui.label("name");
             renamed = field_widgets::typed(ui, "thing_name", id, 140.0);
         });
-        if let Some(x) = renamed {
-            if file.rename(NameKind::Thing, id, &x) {
-                self.selection = Selection::Piece(ListKind::Looks, x.trim().to_string());
-                return true;
-            }
+        if let Some(x) = renamed
+            && file.rename(NameKind::Thing, id, &x)
+        {
+            self.selection = Selection::Piece(ListKind::Looks, x.trim().to_string());
+            return true;
         }
         let users: Vec<String> = file.uses(NameKind::Thing, id).into_iter().collect();
         ui.label(
@@ -156,8 +156,8 @@ impl PlacementEditor {
                 (Stop::Tags, "have the wrong tags"),
                 (Stop::Area, "are in the wrong area"),
                 (Stop::Needs, "do not meet its needs"),
-                (Stop::Chance, "were not tried, by chance"),
-                (Stop::Max, "came after it had placed its most"),
+                (Stop::Chance, "not tried, by chance"),
+                (Stop::Max, "after it had placed its most"),
                 (Stop::Clearance, "too close to a shape"),
                 (Stop::Spacing, "too close to other things"),
                 (Stop::Apart, "too close to its own"),
@@ -185,10 +185,10 @@ impl PlacementEditor {
                     ui.label(RichText::new(format!("+ {count} {text}")).small().weak());
                 }
             }
-            if report.placed() == 0 {
-                if let Some(stop) = report.main_reason() {
-                    ui.label(RichText::new(format!("It placed nothing, mostly because of: {}", stop.name())).color(colours::WARNING));
-                }
+            if report.placed() == 0
+                && let Some(stop) = report.main_reason()
+            {
+                ui.label(RichText::new(format!("It placed nothing, mostly because of: {}", stop.name())).color(colours::WARNING));
             }
         });
     }
@@ -199,14 +199,14 @@ impl PlacementEditor {
             .filter(|x| x.1.rule == report.rule)
         {
             egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.label(RichText::new(&item.thing).strong());
+                ui.label(colours::heading(&item.thing));
                 for line in self.item_text(outcome, item) {
                     ui.label(RichText::new(line).small());
                 }
             });
         } else if let Some(square) = self.square {
             egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.label(RichText::new("The square you clicked").strong());
+                ui.label(colours::heading("The square you clicked"));
                 ui.label(RichText::new(report.why(&outcome.space, square)).small());
             });
         }

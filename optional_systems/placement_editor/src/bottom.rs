@@ -137,7 +137,7 @@ impl PlacementEditor {
                     (true, None) => from = Some(u),
                     (false, Some(x)) => {
                         let low = corner + Vec2::new(x as f32, v as f32) * side;
-                        let size = Vec2::new((u - x) as f32, step as f32) * side;
+                        let size = Vec2::new((u - x) as f32, step as f32) * side + Vec2::splat(0.5);
                         painter.rect_filled(Rect::from_min_size(low, size), 0.0, Color32::from_gray(20));
                         from = None;
                     }

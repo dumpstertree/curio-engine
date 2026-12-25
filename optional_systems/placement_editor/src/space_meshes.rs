@@ -7,7 +7,17 @@ use std::sync::Arc;
 
 // more ground squares than this are drawn as fewer, larger ones
 const MOST_SQUARES: usize = 60_000;
-const IDENTITY: [[f32; 4]; 4] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+// the view shows nothing further than 512, so a larger space is drawn smaller
+const WIDEST: f32 = 200.0;
+
+/// How much smaller than it is a space is drawn.
+pub fn shrink(space: &Space) -> f32 {
+    (WIDEST / space.across().max(1e-3)).min(1.0)
+}
+
+fn sized(by: f32) -> [[f32; 4]; 4] {
+    [[by, 0.0, 0.0, 0.0], [0.0, by, 0.0, 0.0], [0.0, 0.0, by, 0.0], [0.0, 0.0, 0.0, 1.0]]
+}
 
 fn drawn(object: usize, mesh: Arc<MeshData>, matrix: [[f32; 4]; 4], colour: Color32, lit: bool) -> DrawnMesh {
     DrawnMesh {
@@ -52,7 +62,7 @@ pub fn ground(space: &Space, object: usize, colour: &dyn Fn(usize) -> Color32) -
     }
     meshes
         .into_iter()
-        .map(|([r, g, b, _], mesh)| drawn(object, Arc::new(mesh), IDENTITY, Color32::from_rgb(r, g, b), true))
+        .map(|([r, g, b, _], mesh)| drawn(object, Arc::new(mesh), sized(shrink(space)), Color32::from_rgb(r, g, b), true))
         .collect()
 }
 
@@ -91,14 +101,14 @@ pub fn shape(space: &Space, shape: &Shape, object: usize, colour: Color32) -> Dr
     for area in &shape.areas {
         (0..area.len()).for_each(|i| bar(area[i], area[(i + 1) % area.len()]));
     }
-    drawn(object, Arc::new(mesh), IDENTITY, colour, false)
+    drawn(object, Arc::new(mesh), sized(shrink(space)), colour, false)
 }
 
 /// A placed thing as `mesh`, which is one unit wide and faces +z.
-pub fn thing(item: &Item, object: usize, mesh: Arc<MeshData>, size: f32, colour: Color32) -> DrawnMesh {
+pub fn thing(item: &Item, object: usize, mesh: Arc<MeshData>, size: f32, colour: Color32, shrink: f32) -> DrawnMesh {
     let (sin, cos) = item.turn.to_radians().sin_cos();
-    let s = size * item.scale;
-    let [x, y, z] = item.position;
+    let s = size * item.scale * shrink;
+    let [x, y, z] = item.position.map(|x| x * shrink);
     let matrix = [[cos * s, 0.0, -sin * s, 0.0], [0.0, s, 0.0, 0.0], [sin * s, 0.0, cos * s, 0.0], [x, y, z, 1.0]];
     drawn(object, mesh, matrix, colour, true)
 }

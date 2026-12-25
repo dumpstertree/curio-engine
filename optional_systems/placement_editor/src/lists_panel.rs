@@ -1,27 +1,7 @@
 //! The lists on the left: the rules in the order they run, and the maps, areas, gathered pieces and things of the file.
-use crate::{ListAction, Selection, colours};
+use crate::{ListAction, ListState, RowInfo, Selection, colours};
 use curio_editor_api::egui::{self, Color32, RichText, Sense, Ui};
 use placement_core::{ListKind, MapType, NameKind, Owner, Piece, PlacementFile, Setting};
-
-/// What the panel keeps between frames.
-pub struct ListState<'a> {
-    pub selection: &'a mut Selection,
-    pub alone: &'a mut Option<String>,
-    pub renaming: &'a mut Option<(ListKind, String, String)>,
-    /// What is about to be deleted though it is used, and what by.
-    pub deleting: &'a mut Option<(ListKind, String, Vec<String>)>,
-    pub clipboard: &'a mut Option<(ListKind, Piece)>,
-    /// What the pointer is on, for highlighting the rules that use it.
-    pub hovered: &'a mut Option<(ListKind, String)>,
-}
-
-/// What each row shows beside its name.
-pub struct RowInfo {
-    pub count: String,
-    pub colour: Option<Color32>,
-    /// Why it placed nothing.
-    pub warning: Option<String>,
-}
 
 type Row<'a> = (ListKind, &'a str, &'a str, bool);
 
@@ -36,7 +16,7 @@ pub fn show(ui: &mut Ui, file: &mut PlacementFile, mut state: ListState, info: &
     let mut now = None;
 
     if ui
-        .selectable_label(*state.selection == Selection::File, RichText::new("PLACEMENT").small().strong())
+        .selectable_label(*state.selection == Selection::File, colours::heading("PLACEMENT").small())
         .on_hover_text("The file's notes")
         .clicked()
     {
@@ -56,7 +36,7 @@ pub fn show(ui: &mut Ui, file: &mut PlacementFile, mut state: ListState, info: &
     }
     for kind in [ListKind::Rules, ListKind::Maps, ListKind::Areas, ListKind::Gathered, ListKind::Looks] {
         ui.add_space(4.0);
-        ui.label(RichText::new(kind.key().to_uppercase()).small().strong());
+        ui.label(colours::heading(kind.key().to_uppercase()).small());
         let things = file.names(NameKind::Thing);
         let rows: Vec<Row> = if kind == ListKind::Looks {
             things
@@ -94,14 +74,13 @@ pub fn show(ui: &mut Ui, file: &mut PlacementFile, mut state: ListState, info: &
                 {
                     actions.push(ListAction::AddRule);
                 }
-                if let Some((_, piece)) = &*state.clipboard {
-                    if ui
+                if let Some((_, piece)) = &*state.clipboard
+                    && ui
                         .small_button("Paste")
                         .on_hover_text(format!("Paste {}", piece.title()))
                         .clicked()
-                    {
-                        actions.push(ListAction::Paste);
-                    }
+                {
+                    actions.push(ListAction::Paste);
                 }
             }
             ListKind::Maps => {

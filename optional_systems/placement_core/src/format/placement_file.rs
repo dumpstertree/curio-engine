@@ -192,10 +192,10 @@ impl PlacementFile {
                 }
             }
         }
-        if of == NameKind::Map {
-            if let Some(x) = self.stand_ins.remove(old) {
-                self.stand_ins.insert(new.to_string(), x);
-            }
+        if of == NameKind::Map
+            && let Some(x) = self.stand_ins.remove(old)
+        {
+            self.stand_ins.insert(new.to_string(), x);
         }
         true
     }

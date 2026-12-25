@@ -27,7 +27,7 @@ impl PlanView {
         rect.center() + Vec2::new((x - self.centre[0]) * self.zoom, (z - self.centre[1]) * self.zoom)
     }
 
-    pub fn from_screen(&self, rect: Rect, p: Pos2) -> [f32; 2] {
+    pub fn to_space(&self, rect: Rect, p: Pos2) -> [f32; 2] {
         let d = (p - rect.center()) / self.zoom.max(1e-6);
         [self.centre[0] + d.x, self.centre[1] + d.y]
     }
@@ -43,9 +43,9 @@ impl PlanView {
         if let Some(pointer) = response.hover_pos() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
-                let before = self.from_screen(rect, pointer);
+                let before = self.to_space(rect, pointer);
                 self.zoom = (self.zoom * (scroll * 0.003).exp()).clamp(1e-4, 5000.0);
-                let after = self.from_screen(rect, pointer);
+                let after = self.to_space(rect, pointer);
                 self.centre = [self.centre[0] + before[0] - after[0], self.centre[1] + before[1] - after[1]];
             }
         }
@@ -99,13 +99,11 @@ impl PlanView {
         for area in &shape.areas {
             painter.add(Drawn::closed_line(area.iter().map(at).collect(), stroke));
         }
-        if label {
-            if let Some(p) = anchor(shape) {
-                let p = at(&p) + Vec2::new(6.0, -6.0);
-                let font = FontId::proportional(11.0);
-                painter.text(p + Vec2::splat(1.0), Align2::LEFT_BOTTOM, &shape.name, font.clone(), Color32::from_black_alpha(200));
-                painter.text(p, Align2::LEFT_BOTTOM, &shape.name, font, colour);
-            }
+        if label && let Some(p) = anchor(shape) {
+            let p = at(&p) + Vec2::new(6.0, -6.0);
+            let font = FontId::proportional(11.0);
+            painter.text(p + Vec2::splat(1.0), Align2::LEFT_BOTTOM, &shape.name, font.clone(), Color32::from_black_alpha(200));
+            painter.text(p, Align2::LEFT_BOTTOM, &shape.name, font, colour);
         }
     }
 

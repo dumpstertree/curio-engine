@@ -1,5 +1,5 @@
 //! Colours that stay apart for colour-blind users.
-use curio_editor_api::egui::Color32;
+use curio_editor_api::egui::{Color32, RichText};
 use placement_core::Stop;
 
 // Okabe and Ito's palette, without its black
@@ -10,6 +10,11 @@ const HEAT: [[f32; 3]; 5] = [[52.0, 10.0, 78.0], [59.0, 82.0, 139.0], [33.0, 145
 pub const MARKED: Color32 = Color32::from_rgb(235, 200, 120);
 pub const WARNING: Color32 = Color32::from_rgb(230, 110, 90);
 pub const FIXED: Color32 = Color32::from_rgb(230, 190, 100);
+
+/// A title. In its own colour, as the editor's theme draws `strong` text nearly black.
+pub fn heading(text: impl Into<String>) -> RichText {
+    RichText::new(text).color(Color32::from_rgb(255, 248, 203))
+}
 
 pub fn nth(index: usize) -> Color32 {
     let [r, g, b] = PALETTE[index % PALETTE.len()];
