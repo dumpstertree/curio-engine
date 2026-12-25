@@ -10,6 +10,9 @@ grows as many different plants as there are seeds, and the same file, seed and s
 | `optional_systems/plants` | The `Plant` facet, the `PlantAsset`, the two materials and the detail levels. |
 | `optional_systems/plants_editor` | The editor plugin: the designer, and `Plant` facets drawn in compositions. |
 
+Curves, varying numbers, colours, pictures, seeded choices and walls are in `optional_systems/design_core`, shared with
+[piles](piles.md).
+
 A game that does not link `plants` pays nothing for it.
 
 ## Making a tree, start to finish

@@ -1,0 +1,26 @@
+//! What the formats of the plant and pile designers share, so a curve, a colour, a wall or a seeded choice is the same
+//! thing in each. Changing `rng` or `noise` changes every plant and pile already designed.
+mod colour;
+mod curve;
+mod field_default;
+mod fix;
+pub mod maths;
+pub mod noise;
+mod obstacle;
+mod picture;
+pub mod reading;
+pub mod rng;
+mod setting;
+mod surface;
+mod value;
+pub mod writing;
+
+pub use colour::Colour;
+pub use curve::Curve;
+pub use field_default::FieldDefault;
+pub use fix::Fix;
+pub use obstacle::Obstacle;
+pub use picture::Picture;
+pub use setting::Setting;
+pub use surface::Surface;
+pub use value::Value;

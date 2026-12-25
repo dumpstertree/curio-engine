@@ -1,6 +1,6 @@
 //! Smooth value noise, for wander, lumps and gaps.
-use crate::grow::maths::V3;
-use crate::grow::rng::Rng;
+use crate::maths::V3;
+use crate::rng::Rng;
 
 fn corner(x: i32, y: i32, z: i32, seed: u64) -> f32 {
     Rng::new(&[seed, x as u32 as u64, y as u32 as u64, z as u32 as u64]).signed()

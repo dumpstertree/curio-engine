@@ -1,0 +1,9 @@
+[package]
+name = "piles_core"
+version = "0.1.0"
+description = "The .pile format, checking it, settling its pieces, and building a pile's mesh and picture. No engine or GPU"
+edition = "2024"
+
+[dependencies]
+design_core = { workspace = true }
+serde_yaml = "0.9.34"

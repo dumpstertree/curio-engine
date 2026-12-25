@@ -1,0 +1,21 @@
+[package]
+name = "piles_editor"
+version = "0.1.0"
+# the editor's plugin list shows this and the title below
+description = "Designs .pile files beside a live 3D view, and shows Pile facets in compositions"
+edition = "2024"
+
+[package.metadata.curio]
+title = "Piles"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+curio_core = { workspace = true }
+curio_editor_api = { workspace = true }
+design_core = { workspace = true }
+editor_meshes = { workspace = true }
+gameplay = { workspace = true }
+piles = { workspace = true }
+piles_core = { workspace = true }

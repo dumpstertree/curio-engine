@@ -1,0 +1,47 @@
+format: 1
+name: Planks
+heap: { width: 1.3, long: 1.3, height: 0.7 }
+colours: [["4a3626", "8a6a4a"], ["524034", "94785c"], ["3e3028", "7a624e"]]
+pieces:
+  - id: beams
+    shape: rod
+    count: 4
+    size: { value: 1.7, vary: 0.2 }
+    tall: 0.1
+    wide: 0.1
+    flat: 0.55
+    broken: 0.4
+    to: 0.6
+    overlap: 0.3
+  - id: boards
+    shape: rod
+    count: { value: 16, vary: 0.2 }
+    size: { value: 1.2, vary: 0.35 }
+    tall: 0.15
+    wide: 0.15
+    flat: 0.18
+    broken: 0.45
+    rest: flat
+    tilt: { value: 6, vary: 1 }
+    overlap: 0.4
+  - id: propped
+    shape: rod
+    count: 3
+    size: { value: 1.1, vary: 0.2 }
+    tall: 0.15
+    wide: 0.15
+    flat: 0.18
+    broken: 0.6
+    rest: leaning
+    from: 0.7
+    to: 1
+  - id: splinters
+    shape: rod
+    count: 18
+    to: 1.4
+    size: { value: 0.22, vary: 0.5 }
+    tall: 0.12
+    wide: 0.12
+    flat: 0.4
+    broken: 0.8
+    overlap: 0.4

@@ -5,4 +5,5 @@ description = "The .plant format, checking it, and growing a plant's meshes and 
 edition = "2024"
 
 [dependencies]
+design_core = { workspace = true }
 serde_yaml = "0.9.34"

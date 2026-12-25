@@ -1,0 +1,51 @@
+format: 1
+name: Scrap
+max_triangles: 4000
+heap: { width: 2.2, height: 1, outline: ragged }
+colours: [["4a4038", "8e8478"], ["5a3422", "a86a40"], ["3c4448", "7c8a90"]]
+under_dark: 0.6
+pieces:
+  - id: boxes
+    shape: block
+    count: { value: 6, vary: 0.3 }
+    size: { value: 0.65, vary: 0.3 }
+    wear: 0.15
+    overlap: 0.3
+  - id: pipes
+    shape: rod
+    count: 10
+    size: { value: 1, vary: 0.4 }
+    tall: 0.07
+    wide: 0.07
+    bend: { value: 25, vary: 1 }
+    overlap: 0.35
+  - id: sheets
+    shape: block
+    count: 7
+    size: { value: 0.7, vary: 0.4 }
+    tall: 0.04
+    wide: 0.7
+    wear: 0.2
+    rest: flat
+    overlap: 0.5
+  - id: wheels
+    shape: parts
+    count: 3
+    size: { value: 0.45, vary: 0.2 }
+    parts:
+      - { id: tyre, shape: disc, size: 1, thick: 0.3, colours: [["1e1e20", "3a3a3e"]] }
+      - { id: hub, shape: disc, size: 0.5, thick: 0.72 }
+  - id: lids
+    shape: disc
+    count: 5
+    size: { value: 0.4, vary: 0.3 }
+    thick: 0.06
+    dish: 0.1
+    overlap: 0.4
+  - id: bits
+    shape: stone
+    count: 22
+    to: 1.5
+    detail: 0
+    size: { value: 0.14, vary: 0.5 }
+    overlap: 0.35

@@ -1,0 +1,12 @@
+[package]
+name = "piles_editor_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+piles_editor = { workspace = true }
+piles_core = { workspace = true }
+curio_core = { workspace = true }
+curio_editor_api = { workspace = true }
+egui-wgpu = { version = "0.31.1" }
+pollster = "0.3"

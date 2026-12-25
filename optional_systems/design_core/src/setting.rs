@@ -15,6 +15,8 @@ pub enum Setting {
     Curve(Curve),
     /// None where a number can be left out.
     Maybe(Option<f32>),
+    /// Names, each with how often it is picked.
+    Weights(Vec<(String, f32)>),
 }
 
 impl Setting {

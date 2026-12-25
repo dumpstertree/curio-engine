@@ -1,0 +1,8 @@
+[package]
+name = "design_core"
+version = "0.1.0"
+description = "What the designers' file formats share: curves, varying numbers, colours, pictures, seeded choices, walls. No engine or GPU"
+edition = "2024"
+
+[dependencies]
+serde_yaml = "0.9.34"

@@ -1,0 +1,20 @@
+format: 1
+name: Fallen wall
+heap: { width: 2.4, height: 0.9, profile: [[0, 1], [0.5, 0.75], [1, 0.1]] }
+colours: [["4c4858", "8c8494"], ["57504e", "9a9088"]]
+pieces:
+  - id: blocks
+    shape: block
+    count: { value: 14, vary: 0.2 }
+    size: { value: 0.6, vary: 0.25, out: [[0, 1], [1, 0.7]] }
+    broken: 0.3
+    bunch: 0.2
+    overlap: 0.25
+  - id: chips
+    shape: stone
+    count: 24
+    to: 1.5
+    bunch: 0.2
+    detail: 0
+    size: { value: 0.16, vary: 0.4, out: [[0, 1], [1, 0.5]] }
+    overlap: 0.35
