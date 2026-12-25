@@ -83,6 +83,8 @@ members = [
     "optional_systems/surfaces_core_tests",
     "optional_systems/surfaces",
     "optional_systems/surfaces_tests",
+    "optional_systems/surfaces_editor",
+    "optional_systems/surfaces_editor_tests",
 
 ]
 
@@ -141,6 +143,7 @@ covers = { path = "optional_systems/covers" }
 covers_editor = { path = "optional_systems/covers_editor" }
 surfaces_core = { path = "optional_systems/surfaces_core" }
 surfaces = { path = "optional_systems/surfaces" }
+surfaces_editor = { path = "optional_systems/surfaces_editor" }
 curio_editor = { path = "curio_editor" }
 curio_editor_api = { path = "curio_editor_api" }
 

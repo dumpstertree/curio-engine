@@ -5484,6 +5484,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "surfaces_editor"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "design_assets",
+ "design_core",
+ "editor_meshes",
+ "gameplay",
+ "placement_core",
+ "surfaces",
+ "surfaces_core",
+]
+
+[[package]]
+name = "surfaces_editor_tests"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "egui-wgpu",
+ "placement_core",
+ "pollster 0.3.0",
+ "surfaces_core",
+ "surfaces_editor",
+]
+
+[[package]]
 name = "surfaces_tests"
 version = "0.1.0"
 dependencies = [

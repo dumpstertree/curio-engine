@@ -165,7 +165,10 @@ fn paint(surface: &Surface, worker: &Worker, texel: &Texel, look: Look, chart: u
             (Follows::Joints, Some((x, _))) => x.edge <= 0.0,
             (Follows::Edges, Some((x, kept))) => x.edge > 0.0 && x.edge < 0.12 && kept.gone == 0,
         }),
-        Look::Piece(key) => lit(piece.is_some_and(|x| x.1.key == key)),
+        Look::Piece(key) => {
+            let round = piece.is_some_and(|x| x.1.key == key && x.0.edge > 0.0 && x.0.edge < surface.texel * 1.6);
+            if round { [255, 224, 96] } else { texel.colour.bytes() }
+        }
         Look::Map => {
             let (name, source) = &surface.shown_map;
             grey(match (source, name.as_str()) {

@@ -1,0 +1,23 @@
+[package]
+name = "surfaces_editor"
+version = "0.1.0"
+# the editor's plugin list shows this and the title below
+description = "Designs .surface files beside a live 3D view of a room, and shows Surface facets in compositions"
+edition = "2024"
+
+[package.metadata.curio]
+title = "Surfaces"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+surfaces = { workspace = true }
+surfaces_core = { workspace = true }
+curio_core = { workspace = true }
+curio_editor_api = { workspace = true }
+design_assets = { workspace = true }
+design_core = { workspace = true }
+editor_meshes = { workspace = true }
+gameplay = { workspace = true }
+placement_core = { workspace = true }

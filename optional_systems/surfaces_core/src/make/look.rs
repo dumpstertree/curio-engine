@@ -15,7 +15,7 @@ pub enum Look {
     Layer(usize),
     /// Itself, dark but for what a layer that follows this can take.
     Follows(Follows),
-    /// Itself, dark but for the piece with this number.
+    /// Itself, with a line round the piece with this number.
     Piece(u64),
     /// The map `SurfaceOptions::shown_map` names, from black to white.
     Map,

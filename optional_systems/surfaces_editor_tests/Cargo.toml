@@ -1,0 +1,13 @@
+[package]
+name = "surfaces_editor_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+surfaces_editor = { workspace = true }
+surfaces_core = { workspace = true }
+placement_core = { workspace = true }
+curio_core = { workspace = true }
+curio_editor_api = { workspace = true }
+egui-wgpu = { version = "0.31.1" }
+pollster = "0.3"
