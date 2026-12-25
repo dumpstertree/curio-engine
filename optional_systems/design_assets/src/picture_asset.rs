@@ -1,7 +1,7 @@
 use curio_core::AssetCommon;
-use plants_core::Picture;
+use design_core::Picture;
 
-/// A picture of the artist's that a plant names, as a leaf outline or bark, decoded to plain pixels for painting.
+/// A picture of the artist's that a design names, as a leaf's outline or bark, decoded to plain pixels for painting.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PictureAsset {
     pub picture: Picture,
@@ -9,7 +9,7 @@ pub struct PictureAsset {
 
 impl AssetCommon<PictureAsset> for PictureAsset {
     fn from_bits(bits: &Vec<u8>) -> PictureAsset {
-        // a picture that cannot be read is left out, so the plant falls back to a plain shape
+        // a picture that cannot be read is left out, so the design falls back to a plain shape
         let Ok(image) = image::load_from_memory(bits) else { return PictureAsset::default() };
         let rgba = image.to_rgba8();
         PictureAsset {

@@ -1,6 +1,6 @@
 //! Piles for Curio: the `.pile` format, checking it, settling the pieces on each other, and building a pile's mesh and
 //! picture. Nothing here needs the engine or a GPU; `piles` draws what this builds, and `piles_editor` designs it.
-pub use design_core::{Colour, Curve, FieldDefault, Fix, Obstacle, Picture, Setting, Surface, Value};
+pub use design_core::{Colour, Curve, FieldDefault, Fix, ModelMesh, ModelVertex, Obstacle, Picture, Setting, Surface, Value};
 
 mod format {
     pub mod field;
@@ -31,16 +31,13 @@ use format::{read, write};
 mod shape {
     pub mod face;
     pub mod make;
-    pub mod model_mesh;
-    pub mod model_vertex;
+    pub mod model_solid;
     pub mod rolls;
     pub mod simple;
     pub mod solid;
 }
 
 pub use shape::make::turned;
-pub use shape::model_mesh::ModelMesh;
-pub use shape::model_vertex::ModelVertex;
 
 mod settle {
     pub mod contact;

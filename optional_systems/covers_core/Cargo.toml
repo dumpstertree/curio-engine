@@ -1,0 +1,10 @@
+[package]
+name = "covers_core"
+version = "0.1.0"
+description = "The .cover format, checking it, and growing a continuous surface of small elements over any ground. No engine or GPU"
+edition = "2024"
+
+[dependencies]
+design_core = { workspace = true }
+placement_core = { workspace = true }
+serde_yaml = "0.9.34"

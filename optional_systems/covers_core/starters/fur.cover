@@ -1,0 +1,32 @@
+format: 1
+name: Fur
+note: Short, thick strands with a strong comb. Fur is grass that lies down.
+max_triangles: 8500
+near: 2
+far: 12
+fields:
+  comb: { size: 1.2, from: 0.85, to: 1.1, turn: 25, heading: 90 }
+  coat: { size: 0.8 }
+layers:
+  - id: under
+    element: strand
+    density: 2200
+    height: { value: 0.04, vary: 0.25 }
+    width: 0.022
+    bend: { value: 0.65, vary: 0.2, by: comb }
+    segments: 1
+    colours: [["2c1e14", "6c5038"], ["3a2a1c", "8c6c4c"]]
+    colour_by: coat
+    under_dark: 0.5
+    edge: 0.15
+    stain: 1
+  - id: guard
+    element: strand
+    density: 600
+    height: { value: 0.08, vary: 0.3 }
+    width: 0.012
+    bend: { value: 0.6, vary: 0.25, by: comb }
+    curl: 0.1
+    colours: [["3a2818", "a88860"], ["2a2018", "c4a47c"]]
+    colour_by: coat
+    edge: 0.15

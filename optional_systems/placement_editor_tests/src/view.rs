@@ -13,6 +13,7 @@ impl AssetView for View {
         let (_, response) = ui.allocate_exact_size(size, egui::Sense::click());
         self.drawn.push(drawing.clone());
         ViewResponse {
+            camera: ([0.0; 3], [0.0; 3]),
             response,
             picked: self.click.take(),
             to_screen: Box::new(|p| Some(egui::pos2(p[0], p[2]))),

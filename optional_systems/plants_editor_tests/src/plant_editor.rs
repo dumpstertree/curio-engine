@@ -21,7 +21,12 @@ mod tests {
             self.lowest = self.lowest.max(response.rect.bottom());
             self.drawn.push((drawing.clone(), options.clone()));
             let picked = if options.still { None } else { self.click.take() };
-            ViewResponse { response, picked, to_screen: Box::new(|_| None) }
+            ViewResponse {
+                response,
+                camera: ([0.0; 3], [0.0; 3]),
+                picked,
+                to_screen: Box::new(|_| None),
+            }
         }
     }
 

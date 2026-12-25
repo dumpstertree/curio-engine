@@ -1,0 +1,8 @@
+[package]
+name = "covers_core_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+covers_core = { workspace = true }
+placement_core = { workspace = true }

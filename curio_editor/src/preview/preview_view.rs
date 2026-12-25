@@ -156,6 +156,13 @@ impl PreviewView {
         }
     }
 
+    /// Stands the camera at `eye` for what `frame_key` names, instead of framing it.
+    pub fn look_from(&mut self, frame_key: &str, eye: Vec3, target: Vec3) {
+        self.look_at(frame_key, false);
+        self.camera = OrbitCamera::looking(eye, target);
+        self.frame_pending = false;
+    }
+
     pub fn reset_camera(&mut self) {
         self.frame_pending = true;
     }

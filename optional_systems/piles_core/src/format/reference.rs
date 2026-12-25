@@ -26,7 +26,7 @@ fn default(field: &Field) -> String {
         FieldDefault::Curve([]) => "flat".to_string(),
         FieldDefault::Curve(points) => format!("{points:?}"),
         FieldDefault::Colour(x) => format!("`{x}`"),
-        FieldDefault::NoColour | FieldDefault::NoNumber | FieldDefault::NoWeights => "none".to_string(),
+        FieldDefault::NoColour | FieldDefault::NoNumber | FieldDefault::NoWeights | FieldDefault::NoSpans => "none".to_string(),
     }
 }
 

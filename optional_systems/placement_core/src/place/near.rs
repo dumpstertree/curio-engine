@@ -22,6 +22,22 @@ impl Source<'_> {
         }
     }
 
+    // the squares, across and along, within `range` of it: from the first up to but not including the last
+    fn reach(&self, space: &Space, range: f32) -> [[usize; 2]; 2] {
+        let (corners, wide): (&[[f32; 2]], f32) = match self {
+            Source::Point([x, z, radius]) => (&[[*x, *z]], *radius),
+            Source::Line(x) | Source::Area(x) => (x, 0.0),
+        };
+        [(0, space.width), (1, space.depth)].map(|(k, count)| {
+            let ends = corners
+                .iter()
+                .fold([f32::MAX, f32::MIN], |[lo, hi], p| [lo.min(p[k]), hi.max(p[k])]);
+            // a square more each way than rounding could need
+            let square = |x: f32| ((x - space.origin[k]) / space.square).floor();
+            [(square(ends[0] - wide - range) - 1.0).max(0.0) as usize, ((square(ends[1] + wide + range) + 2.0).max(0.0) as usize).min(count)]
+        })
+    }
+
     // places on it to look at when the nearest one is hidden
     fn samples(&self, step: f32) -> Vec<[f32; 2]> {
         let corners = match self {
@@ -57,12 +73,15 @@ pub fn near(space: &Space, options: &NearOptions) -> Vec<f32> {
             return out;
         }
         let samples = if barriers.is_empty() { vec![] } else { source.samples(space.square) };
-        for (i, distance) in distance.iter_mut().enumerate() {
-            if i % 4096 == 0 && (options.stopped)() {
+        let [across, along] = source.reach(space, options.range);
+        for v in along[0]..along[1] {
+            if (options.stopped)() {
                 return out;
             }
-            if let Some(d) = seen(source, space.centre(i), options.range, &barriers, &samples) {
-                *distance = distance.min(d);
+            for i in v * space.width + across[0]..v * space.width + across[1].max(across[0]) {
+                if let Some(d) = seen(source, space.centre(i), options.range, &barriers, &samples) {
+                    distance[i] = distance[i].min(d);
+                }
             }
         }
         if options.add {

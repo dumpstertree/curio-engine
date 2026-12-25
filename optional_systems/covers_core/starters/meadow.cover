@@ -1,0 +1,37 @@
+format: 1
+name: Meadow
+fields:
+  tall: { size: 4, from: 0.4, to: 1 }
+  lean: { size: 7, from: 0.6, to: 1.3, turn: 40, heading: 60 }
+  hue: { size: 9 }
+layers:
+  - id: grass
+    element: strand
+    density: 190
+    height: { value: 0.5, vary: 0.25, by: tall }
+    width: 0.03
+    bend: { value: 0.35, vary: 0.3, by: lean }
+    curl: 0.1
+    colours: [["1e3416", "6e9a3a"], ["243c18", "86a848"], ["2c4820", "a8a850"]]
+    colour_by: hue
+    stain: 0.9
+  - id: stems
+    element: strand
+    density: 6
+    clump: 0.6
+    clump_size: 1.4
+    needs: { tall: [0.4, 1] }
+    height: { value: 0.75, vary: 0.2, by: tall }
+    width: 0.012
+    bend: { value: 0.2, vary: 0.4, by: lean }
+    curl: 0.35
+    segments: 3
+    colours: [["3c4a24", "c4a860"]]
+  - id: clover
+    element: card
+    density: 45
+    needs: { tall: [0, 0.45] }
+    size: { value: 0.09, vary: 0.3 }
+    picture: lobed
+    upright: { value: 0.25, vary: 0.6 }
+    colours: [["1c3a1a", "4c8444"]]

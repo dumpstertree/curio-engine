@@ -49,6 +49,9 @@ impl AssetView for PluginViews {
         if let Some(distance) = options.distance {
             view.camera.distance = distance.max(0.1);
         }
+        if let Some((eye, target)) = options.look {
+            view.look_from(&options.key, Vec3::from(eye), Vec3::from(target));
+        }
         if options.turntable {
             view.camera.yaw += ui.input(|i| i.stable_dt).min(0.1) * 0.5;
             ui.ctx().request_repaint();
@@ -84,6 +87,7 @@ impl AssetView for PluginViews {
         }
         ViewResponse {
             response,
+            camera: (view.camera.eye().to_array(), view.camera.target.to_array()),
             picked,
             to_screen: Box::new(move |p| to_screen(Vec3::from(p), rect, view_proj)),
         }

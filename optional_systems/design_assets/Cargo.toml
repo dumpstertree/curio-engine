@@ -1,0 +1,15 @@
+[package]
+name = "design_assets"
+version = "0.1.0"
+description = "Reads the artist's own pictures and .glb models as the plain data the designers' systems build from"
+edition = "2024"
+
+[dependencies]
+design_core = { workspace = true }
+curio_core = { workspace = true }
+gltf = "1.4.1"
+
+[dependencies.image]
+version = "0.24"
+default-features = false
+features = ["png", "jpeg"]

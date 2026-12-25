@@ -20,6 +20,10 @@ pub fn noise(p: V3, seed: u64) -> f32 {
         for dy in 0..2 {
             for dx in 0..2 {
                 let w = (if dx == 1 { f[0] } else { 1.0 - f[0] }) * (if dy == 1 { f[1] } else { 1.0 - f[1] }) * (if dz == 1 { f[2] } else { 1.0 - f[2] });
+                // on a flat floor half the corners weigh nothing
+                if w == 0.0 {
+                    continue;
+                }
                 value += w * corner(x + dx, y + dy, z + dz, seed);
             }
         }

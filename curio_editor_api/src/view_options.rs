@@ -11,6 +11,8 @@ pub struct ViewOptions {
     pub lines: Option<u32>,
     /// Puts the camera this many metres from what it looks at.
     pub distance: Option<f32>,
+    /// Stands the camera at the first place looking at the second, now; the mouse goes on from there.
+    pub look: Option<([f32; 3], [f32; 3])>,
     /// The way to the light and its colour; the editor's own light without.
     pub light: Option<([f32; 3], [f32; 3])>,
     /// Draws the edges of every triangle over the frame.
@@ -27,6 +29,7 @@ impl ViewOptions {
             turntable: false,
             lines: None,
             distance: None,
+            look: None,
             light: None,
             wireframe: false,
             still: false,

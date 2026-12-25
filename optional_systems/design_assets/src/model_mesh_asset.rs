@@ -1,17 +1,17 @@
 use curio_core::AssetCommon;
+use design_core::{Colour, ModelMesh, ModelVertex, Picture};
 use gltf::image::{Data, Format};
-use piles_core::{Colour, ModelMesh, ModelVertex, Picture};
 
-/// A `.glb` that a pile's `model` piece names, as the plain data piles are built from.
+/// A `.glb` that a design names, as the plain data it is built from.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct PieceModelAsset {
+pub struct ModelMeshAsset {
     pub model: ModelMesh,
 }
 
-impl AssetCommon<PieceModelAsset> for PieceModelAsset {
-    fn from_bits(bits: &Vec<u8>) -> PieceModelAsset {
-        // a model that cannot be read is empty, and the pile puts a block there and says so
-        PieceModelAsset { model: read(bits).unwrap_or_default() }
+impl AssetCommon<ModelMeshAsset> for ModelMeshAsset {
+    fn from_bits(bits: &Vec<u8>) -> ModelMeshAsset {
+        // a model that cannot be read is empty, and what is built from it says so
+        ModelMeshAsset { model: read(bits).unwrap_or_default() }
     }
 }
 

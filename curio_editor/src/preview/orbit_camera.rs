@@ -37,6 +37,17 @@ impl OrbitCamera {
             target: center,
         }
     }
+    /// At `eye`, looking at `target`.
+    pub fn looking(eye: Vec3, target: Vec3) -> OrbitCamera {
+        let back = eye - target;
+        let distance = back.length().max(0.05);
+        OrbitCamera {
+            yaw: back.x.atan2(back.z),
+            pitch: (back.y / distance).clamp(-1.0, 1.0).asin().clamp(-1.5, 1.5),
+            distance,
+            target,
+        }
+    }
     fn fit_distance(radius: f32) -> f32 {
         let half_fov = (FOV_Y_DEG * 0.5).to_radians();
         (radius.max(0.25) / half_fov.sin() * 1.1).min(Z_FAR * 0.5)

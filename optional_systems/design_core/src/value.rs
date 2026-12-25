@@ -7,15 +7,17 @@ pub struct Value {
     pub value: f32,
     pub vary: f32,
     pub along: Curve,
+    /// The pattern over the ground it follows, in a format that has them. Empty for none.
+    pub by: String,
 }
 
 impl Value {
     pub fn new(value: f32, vary: f32, along: Curve) -> Value {
-        Value { value, vary, along }
+        Value { value, vary, along, by: String::new() }
     }
 
     pub fn plain(value: f32) -> Value {
-        Value { value, vary: 0.0, along: Curve::flat() }
+        Value::new(value, 0.0, Curve::flat())
     }
 
     /// `value` changed by `random`, from -1 to 1. Angles vary by degrees, everything else by a share of itself.

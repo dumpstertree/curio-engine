@@ -14,7 +14,7 @@ The engine offers shapes, not subjects: a bone pile is only an example design ma
 | `optional_systems/piles_editor` | The editor plugin: the designer, and `Pile` facets drawn in compositions. |
 
 Curves, varying numbers, colours, pictures, seeded choices and walls are in `optional_systems/design_core`, shared with
-[plants](plants.md). A game that does not link `piles` pays nothing for it.
+[plants](plants.md) and [covers](covers.md). A game that does not link `piles` pays nothing for it.
 
 ## Making a pile, start to finish
 

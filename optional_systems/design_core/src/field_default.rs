@@ -16,6 +16,7 @@ pub enum FieldDefault {
     Numbers(&'static [f32]),
     Curve(&'static [[f32; 2]]),
     NoWeights,
+    NoSpans,
 }
 
 impl FieldDefault {
@@ -33,6 +34,7 @@ impl FieldDefault {
             FieldDefault::Pairs(list) => Setting::Pairs(list.iter().map(|[a, b]| [colour(a), colour(b)]).collect()),
             FieldDefault::Numbers(list) => Setting::Numbers(list.to_vec()),
             FieldDefault::NoWeights => Setting::Weights(vec![]),
+            FieldDefault::NoSpans => Setting::Spans(vec![]),
             FieldDefault::Curve(points) => Setting::Curve(Curve::new(points)),
         }
     }
