@@ -1,0 +1,14 @@
+format: 1
+note: One rule that fills any space evenly. Change its spacing and max first.
+rules:
+  - id: scatter
+    things: { small: 3, large: 1 }
+    chance: 0.6
+    max: 300
+    spacing: 2
+    scale: [0.8, 1.2]
+preview:
+  space: Empty field
+  things:
+    small: { size: 0.8 }
+    large: { size: 1.4 }

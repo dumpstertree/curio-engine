@@ -1,0 +1,18 @@
+format: 1
+maps:
+  - { id: route, type: near, shape: trade_route, range: 60 }
+  - { id: dust, type: noise, size: 90 }
+rules:
+  - id: planets
+    things: { rocky: 3, gas_giant: 1 }
+    likes: { dust: { at: 1, weight: 0.8 } }
+    chance: 0.2
+    max: 12
+    spacing: 80
+    around:
+      - { things: { asteroid: 1 }, count: [4, 8], radius: [12, 30], spacing: 5 }
+  - id: stations
+    things: { station: 1 }
+    needs: { route: [0.6, 1] }
+    spacing: 40
+    max: 6

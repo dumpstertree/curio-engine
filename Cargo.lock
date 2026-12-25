@@ -3959,6 +3959,54 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
+name = "placement"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "placement_core",
+]
+
+[[package]]
+name = "placement_core"
+version = "0.1.0"
+dependencies = [
+ "serde_yaml",
+]
+
+[[package]]
+name = "placement_core_tests"
+version = "0.1.0"
+dependencies = [
+ "placement_core",
+]
+
+[[package]]
+name = "placement_editor"
+version = "0.1.0"
+dependencies = [
+ "curio_editor_api",
+ "gltf",
+ "placement_core",
+]
+
+[[package]]
+name = "placement_editor_tests"
+version = "0.1.0"
+dependencies = [
+ "curio_editor_api",
+ "placement_core",
+ "placement_editor",
+]
+
+[[package]]
+name = "placement_tests"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "placement",
+]
+
+[[package]]
 name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

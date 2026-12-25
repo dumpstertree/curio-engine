@@ -1,0 +1,9 @@
+[package]
+name = "placement_editor_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+placement_editor = { workspace = true }
+placement_core = { workspace = true }
+curio_editor_api = { workspace = true }

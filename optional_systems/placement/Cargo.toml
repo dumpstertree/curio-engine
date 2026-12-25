@@ -1,0 +1,9 @@
+[package]
+name = "placement"
+version = "0.1.0"
+description = "Loads .placement and .space files in a game, which gets back a list of what goes where"
+edition = "2024"
+
+[dependencies]
+placement_core = { workspace = true }
+curio_core = { workspace = true }
