@@ -1,0 +1,22 @@
+format: 1
+name: Boulder
+scale: { value: 1, vary: 0.25 }
+max_triangles: 600
+heap: { width: 0.4, height: 0 }
+colours: [["4a4a4e", "8e8c88"], ["524c46", "968c7e"]]
+ground_blend: 0.15
+levels:
+  - { from: 0, keep: 1, detail: 1 }
+  - { from: 14, keep: 1, detail: 0.6 }
+  - { from: 35, keep: 1, detail: 0.3 }
+pieces:
+  - id: boulder
+    shape: stone
+    count: 1
+    size: { value: 1.6, vary: 0.2 }
+    tall: { value: 0.62, vary: 0.15 }
+    rest: flat
+    rough: 0.4
+    detail: 2
+    cuts: 3
+    sink: 0.15

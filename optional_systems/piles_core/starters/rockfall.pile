@@ -1,0 +1,29 @@
+format: 1
+name: Rockfall
+max_triangles: 5000
+heap: { width: 3.6, height: 1.6, outline: ragged, profile: [[0, 1], [0.4, 0.75], [1, 0]], core: true }
+colours: [["47464c", "8a8890"], ["504a48", "948a84"]]
+pieces:
+  - id: boulders
+    shape: stone
+    count: { value: 20, vary: 0.2 }
+    to: 0.9
+    size: { value: 0.9, vary: 0.25, out: [[0, 1], [1, 0.6]] }
+    rough: 0.45
+    cuts: 3
+  - id: rocks
+    shape: stone
+    count: 34
+    detail: 0
+    to: 1.15
+    size: { value: 0.4, vary: 0.35, out: [[0, 1], [1, 0.7]] }
+    cuts: 2
+    overlap: 0.3
+  - id: chips
+    shape: stone
+    count: 30
+    from: 0.4
+    to: 1.6
+    detail: 0
+    size: { value: 0.16, vary: 0.4, out: [[0, 1], [1, 0.5]] }
+    overlap: 0.35

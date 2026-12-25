@@ -1,0 +1,32 @@
+format: 1
+name: Coins
+max_triangles: 9000
+heap: { width: 0.42, height: 0.14, core: true, profile: [[0, 1], [0.4, 0.8], [1, 0.25]] }
+colours: [["8a6420", "e8c050"], ["94702c", "f0cc64"], ["7c7c80", "d0d0d4"]]
+edges: 0.35
+pieces:
+  - id: stacks
+    shape: disc
+    count: 26
+    from: 0.6
+    to: 0.95
+    size: { value: 0.045, vary: 0.05 }
+    thick: 0.1
+    rest: stacked
+  - id: heaped
+    shape: disc
+    count: 150
+    size: { value: 0.045, vary: 0.1 }
+    thick: 0.1
+    rest: flat
+    tilt: { value: 14, vary: 1 }
+    overlap: 0.5
+  - id: spilled
+    shape: disc
+    count: 26
+    from: 1
+    to: 2
+    size: { value: 0.045, vary: 0.1 }
+    thick: 0.1
+    rest: flat
+    tilt: 0

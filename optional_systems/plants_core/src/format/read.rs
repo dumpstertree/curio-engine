@@ -1,5 +1,6 @@
 //! Reading a `.plant` file. Anything that cannot be read or is out of range falls back and is reported as a `Fix`.
-use crate::{Colour, Curve, Field, FieldKind, Fix, LayerFile, LayerType, Level, PlantFile, PlantState, Setting, Value, field};
+use crate::{Colour, Field, FieldKind, Fix, LayerFile, LayerType, Level, PlantFile, PlantState, Setting, field};
+use design_core::reading::{colour, curve, number, numbers, pair, varying};
 use serde_yaml::Value as Yaml;
 
 const GROUPS: [&str; 3] = ["crown", "bark", "leaf"];
@@ -103,7 +104,7 @@ pub fn setting(field: &Field, value: &Yaml, at: &str, fixes: &mut Vec<Fix>) -> O
             Yaml::Number(x) => Setting::Text(x.to_string()),
             _ => return wrong("text"),
         },
-        FieldKind::Ranged | FieldKind::Placed | FieldKind::Along => match read_value(value) {
+        FieldKind::Ranged | FieldKind::Placed | FieldKind::Along => match varying(value, "along") {
             Some(x) => Setting::Value(x),
             None => return wrong("a number or { value, vary, along }"),
         },
@@ -178,60 +179,6 @@ pub fn clamped(field: &Field, setting: Setting, at: &str, fixes: &mut Vec<Fix>) 
             Setting::Curve(c)
         }
         other => other,
-    }
-}
-
-fn number(value: &Yaml) -> Option<f32> {
-    match value {
-        Yaml::Number(x) => x.as_f64().map(|x| x as f32),
-        Yaml::String(x) => x.trim().parse().ok(),
-        _ => None,
-    }
-}
-
-fn numbers(value: &Yaml) -> Option<Vec<f32>> {
-    value.as_sequence()?.iter().map(number).collect()
-}
-
-fn read_value(value: &Yaml) -> Option<Value> {
-    if let Some(x) = number(value) {
-        return Some(Value::plain(x));
-    }
-    let map = value.as_mapping()?;
-    let get = |key: &str| map.get(Yaml::String(key.to_string()));
-    let along = match get("along") {
-        Some(x) => curve(x)?,
-        None => Curve::flat(),
-    };
-    Some(Value::new(get("value").and_then(number)?, get("vary").map_or(Some(0.0), number)?, along))
-}
-
-fn curve(value: &Yaml) -> Option<Curve> {
-    let points: Option<Vec<[f32; 2]>> = value
-        .as_sequence()?
-        .iter()
-        .map(|p| match numbers(p)?.as_slice() {
-            [a, b] => Some([*a, *b]),
-            _ => None,
-        })
-        .collect();
-    Some(Curve::new(&points?))
-}
-
-fn colour(value: &Yaml) -> Option<Colour> {
-    match value {
-        Yaml::String(x) => Colour::parse(x),
-        // six digits that are all numbers are read as a number
-        Yaml::Number(x) => Colour::parse(&format!("{:06}", x.as_u64()?)),
-        _ => None,
-    }
-}
-
-fn pair(value: &Yaml) -> Option<[Colour; 2]> {
-    match value.as_sequence()?.as_slice() {
-        [a, b] => Some([colour(a)?, colour(b)?]),
-        [a] => colour(a).map(|x| [x, x]),
-        _ => None,
     }
 }
 

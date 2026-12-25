@@ -1,4 +1,4 @@
-use crate::grow::maths::{V3, add, cross, dot, len, mul, norm, sub};
+use crate::maths::{V3, add, cross, dot, len, mul, norm, sub};
 
 /// A flat piece of wall, floor or ceiling: the corner `origin` and its two edges. Its front is `u × v`, where a climber grows.
 #[derive(Debug, Clone, Copy, PartialEq)]

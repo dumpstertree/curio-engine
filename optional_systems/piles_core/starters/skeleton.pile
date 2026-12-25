@@ -1,0 +1,31 @@
+format: 1
+name: Skeleton
+scale: { value: 1, vary: 0.05 }
+heap: { width: 0.2, height: 0 }
+colours: [["8a7c60", "d8ccaa"]]
+edges: 0.15
+under_dark: 0.5
+note: One piece lying on its back, its head toward +x. Its parts show how mirror and repeat are used.
+pieces:
+  - id: body
+    shape: parts
+    count: 1
+    size: 1.7
+    rest: flat
+    face: along
+    tilt: 0
+    sink: 0.02
+    parts:
+      - { id: skull, shape: stone, at: [0.43, 0.06, 0], size: 0.13, tall: 0.8, wide: 0.75, rough: 0.1, cuts: 0 }
+      - { id: jaw, shape: block, at: [0.375, 0.075, 0], size: 0.06, tall: 0.9, wide: 1, wear: 0.4 }
+      - { id: eyes, shape: stone, at: [0.418, 0.094, 0.021], size: 0.028, tall: 0.9, wide: 0.9, rough: 0, cuts: 0, detail: 0, mirror: across, colours: [["1c1814", "241e18"]] }
+      - { id: spine, shape: block, at: [0.34, 0.02, 0], size: 0.024, tall: 0.9, wide: 1.3, wear: 0, repeat: 13, repeat_step: [-0.029, 0, 0] }
+      - { id: ribs, shape: rod, at: [0.27, 0.05, 0.055], turn: [0, 90, 0], size: 0.17, tall: 0.05, wide: 0.08, bend: 150, broken: 0.15, mirror: across, repeat: 6, repeat_step: [-0.033, 0, 0], repeat_size: [[0, 0.75], [0.5, 1], [1, 0.8]] }
+      - { id: collar, shape: rod, at: [0.31, 0.06, 0.055], turn: [0, 80, 0], size: 0.1, tall: 0.12, wide: 0.12, mirror: across }
+      - { id: hips, shape: disc, at: [-0.045, 0.035, 0.045], turn: [35, 0, 0], size: 0.12, wide: 0.7, thick: 0.15, dish: 0.12, mirror: across }
+      - { id: upper_arms, name: upper arms, shape: rod, at: [0.2, 0.02, 0.135], turn: [0, -14, 0], size: 0.19, tall: 0.09, wide: 0.09, ends: 0.8, mirror: across }
+      - { id: lower_arms, name: lower arms, shape: rod, at: [0.03, 0.018, 0.145], turn: [0, 8, 0], size: 0.16, tall: 0.08, wide: 0.12, ends: 0.5, mirror: across }
+      - { id: hands, shape: block, at: [-0.08, 0.015, 0.13], size: 0.07, tall: 0.25, wide: 0.55, wear: 0.5, mirror: across }
+      - { id: thighs, shape: rod, at: [-0.18, 0.025, 0.07], turn: [0, -5, 0], size: 0.25, tall: 0.1, wide: 0.1, ends: 0.8, mirror: across }
+      - { id: shins, shape: rod, at: [-0.4, 0.022, 0.085], turn: [0, -3, 0], size: 0.23, tall: 0.09, wide: 0.1, ends: 0.7, mirror: across }
+      - { id: feet, shape: block, at: [-0.525, 0.04, 0.09], turn: [0, 0, 70], size: 0.09, tall: 0.3, wide: 0.4, wear: 0.5, mirror: across }

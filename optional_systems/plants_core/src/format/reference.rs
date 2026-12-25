@@ -17,7 +17,7 @@ fn default(field: &Field) -> String {
         FieldDefault::Value(v, vary, []) => format!("{v}, vary {vary}"),
         FieldDefault::Value(v, _, curve) => format!("{v}, curve {curve:?}"),
         FieldDefault::Colour(x) => format!("`{x}`"),
-        FieldDefault::NoColour | FieldDefault::NoNumber => "none".to_string(),
+        FieldDefault::NoColour | FieldDefault::NoNumber | FieldDefault::NoWeights => "none".to_string(),
         FieldDefault::Pair(a, b) => format!("`{a}` to `{b}`"),
         FieldDefault::Pairs(pairs) => pairs
             .iter()

@@ -1,4 +1,4 @@
-use crate::grow::maths::{V3, len, sub};
+use crate::maths::{V3, len, sub};
 
 /// A box or ball that stems bend round.
 #[derive(Debug, Clone, Copy, PartialEq)]

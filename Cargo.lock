@@ -1253,6 +1253,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "design_core"
+version = "0.1.0"
+dependencies = [
+ "serde_yaml",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3916,6 +3923,79 @@ dependencies = [
 ]
 
 [[package]]
+name = "piles"
+version = "0.1.0"
+dependencies = [
+ "camera",
+ "ctor",
+ "curio_core",
+ "ext_rendering",
+ "facet",
+ "gameplay",
+ "gltf",
+ "habit",
+ "piles_core",
+ "serde",
+]
+
+[[package]]
+name = "piles_core"
+version = "0.1.0"
+dependencies = [
+ "design_core",
+ "serde_yaml",
+]
+
+[[package]]
+name = "piles_core_tests"
+version = "0.1.0"
+dependencies = [
+ "piles_core",
+]
+
+[[package]]
+name = "piles_editor"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "design_core",
+ "editor_meshes",
+ "gameplay",
+ "piles",
+ "piles_core",
+]
+
+[[package]]
+name = "piles_editor_tests"
+version = "0.1.0"
+dependencies = [
+ "curio_core",
+ "curio_editor_api",
+ "egui-wgpu",
+ "piles_core",
+ "piles_editor",
+ "pollster 0.3.0",
+]
+
+[[package]]
+name = "piles_tests"
+version = "0.1.0"
+dependencies = [
+ "camera",
+ "curio_core",
+ "egui-wgpu",
+ "ext_rendering",
+ "gameplay",
+ "hecs",
+ "lighting",
+ "piles",
+ "piles_core",
+ "pollster 0.3.0",
+ "rendering",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4033,6 +4113,7 @@ dependencies = [
 name = "plants_core"
 version = "0.1.0"
 dependencies = [
+ "design_core",
  "serde_yaml",
 ]
 

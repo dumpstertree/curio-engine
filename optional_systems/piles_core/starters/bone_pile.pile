@@ -1,0 +1,51 @@
+format: 1
+name: Bone pile
+max_triangles: 6000
+heap: { width: 1.1, height: 0.5 }
+colours: [["8a7c60", "d8ccaa"], ["94866c", "e2d8ba"]]
+edges: 0.15
+under_dark: 0.6
+pieces:
+  - id: long_bones
+    name: long bones
+    shape: rod
+    count: { value: 24, vary: 0.2 }
+    size: { value: 0.42, vary: 0.3 }
+    tall: 0.09
+    wide: 0.09
+    ends: 0.9
+    bend: { value: 12, vary: 1 }
+    broken: 0.2
+    overlap: 0.3
+  - id: ribs
+    shape: rod
+    count: 14
+    size: { value: 0.3, vary: 0.3 }
+    tall: 0.05
+    wide: 0.08
+    bend: { value: 110, vary: 0.4 }
+    broken: 0.25
+    rest: flat
+    overlap: 0.3
+  - id: skulls
+    shape: parts
+    count: { value: 2, vary: 0.5 }
+    size: { value: 0.24, vary: 0.15 }
+    to: 0.8
+    tilt: { value: 25, vary: 1 }
+    rest: flat
+    parts:
+      - { id: crown, shape: stone, at: [-0.08, 0.5, 0], size: 0.9, tall: 0.85, wide: 0.8, rough: 0.1, cuts: 0 }
+      - { id: face, shape: stone, at: [0.26, 0.3, 0], size: 0.5, tall: 0.9, wide: 0.95, rough: 0.1, cuts: 0, detail: 0 }
+      - { id: jaw, shape: block, at: [0.25, 0.09, 0], size: 0.38, tall: 0.45, wide: 0.9, wear: 0.4 }
+      - { id: eyes, shape: stone, at: [0.38, 0.42, 0.14], size: 0.2, tall: 1, wide: 0.9, rough: 0, cuts: 0, detail: 0, mirror: across, colours: [["1c1814", "241e18"]] }
+      - { id: nose, shape: stone, at: [0.5, 0.28, 0], size: 0.1, tall: 1.2, wide: 0.8, rough: 0, cuts: 0, detail: 0, colours: [["1c1814", "241e18"]] }
+  - id: splinters
+    shape: rod
+    count: 16
+    to: 1.4
+    size: { value: 0.1, vary: 0.5 }
+    tall: 0.14
+    wide: 0.14
+    broken: 0.6
+    overlap: 0.35
