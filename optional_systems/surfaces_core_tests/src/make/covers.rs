@@ -27,7 +27,7 @@ mod tests {
             for tile in cover.tiles() {
                 let mesh = cover.mesh(&cover.grow(tile), [0.0; 3], 0);
                 for feet in mesh.vertices.chunks(4) {
-                    let feet: Vec<_> = feet.iter().filter(|v| v.sway[0] == 0.0).collect();
+                    let feet: Vec<_> = feet.iter().filter(|v| v.up == 0.0).collect();
                     let Some(v) = feet.first() else { continue };
                     let own = s.floor_at([v.root[0], v.root[2]]).colour;
                     // a card's is a picture, whose foot is a row of texels

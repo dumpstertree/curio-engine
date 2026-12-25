@@ -2,7 +2,7 @@
 use crate::grow::maths::{DOWN, V3, add, dot, flatten, len, mul, norm, norm_or, sub};
 use crate::grow::noise::noise;
 use crate::grow::rng::{Rng, hash};
-use crate::{Fix, Grower, MarkedPoint, Stem, StemPoint, Surface};
+use crate::{Fix, Grower, Hold, MarkedPoint, Stem, StemPoint, Surface};
 use std::collections::HashSet;
 
 const NEAR_ROOT: f32 = 1.0;
@@ -91,6 +91,7 @@ fn walk(g: &mut Grower, li: usize, (mut s, mut a, mut b): (usize, f32, f32), dir
             side: normal,
             radius: r,
             t,
+            swing: 0.0,
             facing: Some(normal),
         });
         trail.push((s, a, b, d));
@@ -180,6 +181,7 @@ fn walk(g: &mut Grower, li: usize, (mut s, mut a, mut b): (usize, f32, f32), dir
                 side: out,
                 radius: r * 0.8,
                 t: 1.0,
+                swing: (k as f32 * step * 0.5).min(1.0),
                 facing: None,
             });
         }
@@ -214,6 +216,7 @@ fn walk(g: &mut Grower, li: usize, (mut s, mut a, mut b): (usize, f32, f32), dir
         key,
         broken: None,
         grounded: depth == 0,
+        hold: Hold { swing: 0.0, bough: Some(key), leans: false },
     });
     let index = g.skeleton.stems.len() - 1;
     g.grow_children(index, 1.0);

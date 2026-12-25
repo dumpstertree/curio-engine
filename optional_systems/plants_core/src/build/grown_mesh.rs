@@ -1,6 +1,7 @@
 use crate::PlantVertex;
 
-/// The triangles of one material. Three `indices` make a triangle, counter-clockwise from its front.
+/// The triangles of one material. Three `indices` make a triangle, counter-clockwise from its front. What is seen from both
+/// sides (`Foliage::two_sided`) is here once, so it has to be drawn without leaving out backs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GrownMesh {
     pub vertices: Vec<PlantVertex>,

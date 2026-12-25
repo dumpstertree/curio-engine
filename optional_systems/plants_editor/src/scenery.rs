@@ -16,6 +16,7 @@ fn drawn(mesh: MeshData, tint: [f32; 4], lit: bool) -> DrawnMesh {
         tint,
         texture: None,
         lit,
+        vegetation: None,
     }
 }
 

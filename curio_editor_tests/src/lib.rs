@@ -77,4 +77,5 @@ mod new_project_tests;
 mod plugin_tests;
 mod prefab_undo_tests;
 mod scene_tests;
+mod vegetation_view_tests;
 mod yaml_tests;

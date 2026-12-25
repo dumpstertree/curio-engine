@@ -62,6 +62,7 @@ impl FacetRenderer for CardRenderer {
                 tint: [time as f32; 4],
                 texture: None,
                 lit: true,
+                vegetation: None,
             });
         }
     }

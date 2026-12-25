@@ -1,5 +1,5 @@
 use crate::grow::maths::V3;
-use crate::{Colour, SpriteForm};
+use crate::{Colour, Hold, SpriteForm};
 
 /// A leaf, leaf cluster or bloom: a small shape set on a stem.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,4 +25,5 @@ pub struct Sprite {
     /// Decides which levels keep it, apart from its shape.
     pub key: u64,
     pub depth: usize,
+    pub hold: Hold,
 }

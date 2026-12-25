@@ -1,6 +1,7 @@
 use crate::{Cost, CoverVertex};
 
 /// One tile of a cover at one step of distance. Three `indices` make a triangle, counter-clockwise from its front.
+/// A sheet is here once and seen from both sides, so it has to be drawn without leaving out backs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CoverMesh {
     pub vertices: Vec<CoverVertex>,

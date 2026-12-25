@@ -19,6 +19,8 @@ layers:
     vary: 0.25
     lit_as_ground: 0.6
     stain: 0.7
+    through: 0.4
+    wrap: 0.3
     burns: 0.8
   - id: twigs
     element: chip

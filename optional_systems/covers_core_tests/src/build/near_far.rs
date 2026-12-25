@@ -79,7 +79,7 @@ mod tests {
             let foot: Vec<_> = mesh
                 .vertices
                 .iter()
-                .filter(|v| v.sway[0] == 0.0 && v.sway[3] == 0.0)
+                .filter(|v| v.up == 0.0 && v.layer == 0)
                 .collect();
             let d = [0, 1, 2].map(|i| foot[0].position[i] - foot[1].position[i]);
             (d.iter().map(|x| x * x).sum::<f32>().sqrt(), grown.near_far.steps[step])

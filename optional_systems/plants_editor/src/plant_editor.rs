@@ -6,6 +6,7 @@ use crate::{GrownView, Selection, ViewMode};
 use curio_core::AssetCommon;
 use curio_editor_api::egui::{self, Color32, RichText, Ui, Vec2};
 use curio_editor_api::{Asset, AssetEditor, Drawing, DrawnMesh, ViewOptions};
+use ext_rendering::{WindClock, WindSettings};
 use plants::{PictureAsset, PlantAsset};
 use plants_core::{Crown, FIELDS, Fix, GrowOptions, LayerFile, LayerType, Level, PlantFile, PlantState, STARTING_POINTS, Setting, Surroundings, test_corner};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -35,7 +36,8 @@ pub struct PlantEditor {
     figure: bool,
     sun: [f32; 3],
     light_colour: [f32; 3],
-    wind: f32,
+    wind: WindSettings,
+    blown: WindClock,
     cache: GrownCache,
     last_change: f64,
     last_grow: f32,
@@ -69,7 +71,8 @@ impl Default for PlantEditor {
             figure: true,
             sun: [0.4, 0.8, 0.45],
             light_colour: [1.0, 0.97, 0.9],
-            wind: 0.3,
+            wind: WindSettings::default(),
+            blown: WindClock::default(),
             cache: GrownCache::default(),
             last_change: -10.0,
             last_grow: 0.0,
@@ -315,8 +318,8 @@ impl PlantEditor {
                 );
             }
             ui.separator();
-            ui.add_enabled(false, egui::Slider::new(&mut self.wind, 0.0..=1.0).text("Wind"))
-                .on_disabled_hover_text("The wind weights are in the mesh; plants stand still until lit meshes sway in the wind (f-qb8g)");
+            ui.add(egui::Slider::new(&mut self.wind.strength, 0.0..=1.0).text("Wind"))
+                .on_hover_text("How hard the wind blows in this view: a game has its own. 0 is still");
             ui.separator();
             egui::ComboBox::from_id_salt("plant_view")
                 .selected_text(self.mode.name())
@@ -628,8 +631,15 @@ impl AssetEditor for PlantEditor {
                     options.lines = self.game_look.then_some(self.lines);
                     options.distance = self.distance;
                     options.light = Some((self.sun, self.light_colour));
+                    self.blown.advance(now, &self.wind);
+                    options.wind = self.blown.uniform(&self.wind);
+                    let moving = self.wind.strength > 0.0 && !matches!(self.mode, ViewMode::Wireframe | ViewMode::Wind);
+                    if !moving {
+                        // the edges are drawn over it where it stands
+                        options.wind = Default::default();
+                    }
                     options.wireframe = self.mode == ViewMode::Wireframe;
-                    let response = viewer.show(ui, size, &Drawing { meshes, moving: false }, &options);
+                    let response = viewer.show(ui, size, &Drawing { meshes, moving }, &options);
                     if let Some(object) = response.picked.filter(|x| *x < SCENERY) {
                         if let Some(path) = grown
                             .layers

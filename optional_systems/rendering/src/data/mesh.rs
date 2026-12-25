@@ -1,6 +1,8 @@
+use crate::VegetationVertex;
 use curio_core::{ExtensionsF32, Matrix4x4, Random, Services, Vector3};
 use egui_wgpu::wgpu::{Buffer, BufferAddress, VertexAttribute, VertexBufferLayout, util::DeviceExt};
 use std::hash::Hash;
+use std::sync::OnceLock;
 
 #[derive(PartialEq)]
 pub struct Mesh {
@@ -14,6 +16,8 @@ pub struct Mesh {
     // local-space box around every vertex, taken once at build for frustrum culling
     bounds_min: Vector3,
     bounds_max: Vector3,
+    // worked out the first time it is asked for, as only vegetation is
+    sway_reach: OnceLock<f32>,
 }
 impl Eq for Mesh {}
 impl Hash for Mesh {
@@ -308,11 +312,21 @@ impl Mesh {
             matrix,
             bounds_min,
             bounds_max,
+            sway_reach: OnceLock::new(),
         }
     }
     /// The local-space box (min, max) around the vertices the mesh was built with.
     pub fn bounds(&self) -> (Vector3, Vector3) {
         (self.bounds_min, self.bounds_max)
+    }
+    /// How far wind may move any of it past `bounds`, for a mesh whose vertices a `VegetationVertex` made.
+    pub fn sway_reach(&self) -> f32 {
+        *self.sway_reach.get_or_init(|| {
+            self.verticies
+                .iter()
+                .map(|v| VegetationVertex::read(v).sway_reach())
+                .fold(0.0, f32::max)
+        })
     }
     fn compute_bounds(verticies: &[Vertex]) -> (Vector3, Vector3) {
         let Some(first) = verticies.first() else {

@@ -108,6 +108,8 @@ impl CoverEditor {
             }
             ui.color_edit_button_rgb(&mut self.light_colour)
                 .on_hover_text("Light colour");
+            ui.add(egui::Slider::new(&mut self.wind.strength, 0.0..=1.0).text("Wind"))
+                .on_hover_text("How hard the wind blows in this view: a game has its own. 0 is still");
         });
     }
 

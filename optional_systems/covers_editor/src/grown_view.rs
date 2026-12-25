@@ -3,7 +3,10 @@ use crate::tile_view::TileView;
 use crate::{colours, scenery};
 use covers_core::{Colour, Cover, Picture};
 use curio_core::TextureAsset;
-use curio_editor_api::{DrawnMesh, GpuTexture, MeshData};
+use curio_editor_api::{DrawnMesh, DrawnVegetation, GpuTexture, MeshData};
+use design_assets::foliage_settings;
+use editor_meshes::vegetation;
+use ext_rendering::{VegetationSettings, VegetationVertex};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -21,9 +24,11 @@ pub struct GrownView {
     picture: GpuTexture,
     ground_colour: Colour,
     // the ground's shape, and its picture as each thing it was asked to show
-    sheet: OnceCell<Arc<MeshData>>,
+    sheet: OnceCell<(Arc<MeshData>, Arc<DrawnVegetation>)>,
     pictures: RefCell<HashMap<GroundLook, GpuTexture>>,
     tiles: RefCell<Tiles>,
+    // how each layer takes light and wind
+    settings: Vec<VegetationSettings>,
     count: OnceCell<usize>,
     drawings: Cell<u64>,
     /// How long the tiles that were last missing took to build.
@@ -40,6 +45,7 @@ impl GrownView {
     pub fn new(cover: Cover, ground_colour: Option<Colour>) -> GrownView {
         GrownView {
             picture: upload(cover.picture()),
+            settings: cover.foliage.iter().map(foliage_settings).collect(),
             cover,
             ground_colour: ground_colour
                 .or(Colour::parse(GROUND))
@@ -71,7 +77,7 @@ impl GrownView {
         if !missing.is_empty() {
             let start = std::time::Instant::now();
             for (key, mesh) in missing.iter().zip(self.cover.build(&missing)) {
-                tiles.insert(*key, (Rc::new(TileView::new(mesh)), now));
+                tiles.insert(*key, (Rc::new(TileView::new(mesh, &self.settings)), now));
             }
             self.seconds.set(start.elapsed().as_secs_f32());
         }
@@ -97,12 +103,13 @@ impl GrownView {
     pub fn meshes(&self, list: &[([i32; 2], usize)], alone: Option<usize>, colour: impl Fn(usize, usize) -> Option<[f32; 3]>) -> Vec<DrawnMesh> {
         let mut out = vec![];
         for ((tile, step), view) in list.iter().zip(self.tiles(list)) {
-            for (layer, mesh) in &view.layers {
+            for (layer, mesh, vegetation) in &view.layers {
                 if alone.is_some_and(|x| x != *layer) {
                     continue;
                 }
                 let plain = colour(*layer, *step);
-                out.push(scenery::drawn(*layer, mesh.clone(), self.cover.origin(*tile), plain.unwrap_or([1.0; 3]), plain.is_none().then(|| self.picture.clone())));
+                let drawn = scenery::drawn(*layer, mesh.clone(), self.cover.origin(*tile), plain.unwrap_or([1.0; 3]), plain.is_none().then(|| self.picture.clone()));
+                out.push(DrawnMesh { vegetation: Some(vegetation.clone()), ..drawn });
             }
         }
         out
@@ -110,25 +117,40 @@ impl GrownView {
 
     /// One mesh of the cover's own, as an object of the view.
     pub fn mesh(&self, object: usize, mesh: covers_core::CoverMesh) -> Vec<DrawnMesh> {
-        TileView::new(mesh)
+        TileView::new(mesh, &self.settings)
             .layers
             .into_iter()
-            .map(|(_, mesh)| scenery::drawn(object, mesh, [0.0; 3], [1.0; 3], Some(self.picture.clone())))
+            .map(|(_, mesh, vegetation)| DrawnMesh {
+                vegetation: Some(vegetation),
+                ..scenery::drawn(object, mesh, [0.0; 3], [1.0; 3], Some(self.picture.clone()))
+            })
             .collect()
     }
 
     /// The ground, painted as `look` says.
     pub fn ground(&self, look: GroundLook) -> Option<DrawnMesh> {
         let (lo, hi) = self.cover.bounds()?;
-        let sheet = self
+        let (sheet, vegetation) = self
             .sheet
-            .get_or_init(|| Arc::new(scenery::ground(&self.cover, lo, hi)))
+            .get_or_init(|| {
+                let sheet = scenery::ground(&self.cover, lo, hi);
+                let still = sheet
+                    .vertices
+                    .iter()
+                    .map(|_| VegetationVertex::default().vertex());
+                let vegetation = vegetation(still, &[foliage_settings(&self.cover.stain_foliage())]);
+                (Arc::new(sheet), vegetation)
+            })
             .clone();
         let mut pictures = self.pictures.borrow_mut();
         let picture = pictures
             .entry(look)
             .or_insert_with(|| upload(&self.paint(look, lo, hi)));
-        Some(scenery::drawn(scenery::SCENERY, sheet, [0.0; 3], [1.0; 3], Some(picture.clone())))
+        Some(DrawnMesh {
+            // stained it takes light as what grows on it does; a heat map is no part of the cover
+            vegetation: (look == GroundLook::Stained).then_some(vegetation),
+            ..scenery::drawn(scenery::SCENERY, sheet, [0.0; 3], [1.0; 3], Some(picture.clone()))
+        })
     }
 
     fn paint(&self, look: GroundLook, lo: [f32; 2], hi: [f32; 2]) -> Picture {

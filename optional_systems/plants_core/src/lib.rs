@@ -1,6 +1,6 @@
 //! Plants for Curio: the `.plant` format, checking it, and growing a plant's meshes and picture from it. Nothing here
 //! needs the engine or a GPU; `plants` draws what this grows, and `plants_editor` designs it.
-pub use design_core::{Colour, Curve, FieldDefault, Fix, Obstacle, Picture, Setting, Surface, Value};
+pub use design_core::{Colour, Curve, FieldDefault, Fix, Foliage, Obstacle, Picture, Setting, Surface, Value};
 
 mod format {
     pub mod field;
@@ -35,6 +35,7 @@ pub(crate) mod grow {
     pub mod crown;
     pub mod grow_options;
     pub mod grower;
+    pub mod hold;
     pub mod lamp;
     pub mod marked_point;
     pub mod model_placement;
@@ -51,6 +52,7 @@ pub(crate) mod grow {
 pub(crate) mod build {
     pub mod atlas;
     pub mod builder;
+    pub mod foliage;
     pub mod grown;
     pub mod grown_level;
     pub mod grown_mesh;
@@ -71,6 +73,7 @@ pub use build::plant_vertex::PlantVertex;
 pub use grow::crown::Crown;
 pub use grow::grow_options::GrowOptions;
 pub use grow::grower::Grower;
+pub use grow::hold::Hold;
 pub use grow::lamp::Lamp;
 pub use grow::marked_point::MarkedPoint;
 pub use grow::model_placement::ModelPlacement;

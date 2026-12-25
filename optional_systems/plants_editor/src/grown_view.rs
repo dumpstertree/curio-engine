@@ -1,7 +1,9 @@
 use crate::ViewMode;
 use curio_core::TextureAsset;
-use curio_editor_api::{DrawnMesh, GpuTexture, MeshData, Vertex};
-use plants_core::{Grown, GrownMesh, Picture};
+use curio_editor_api::{DrawnMesh, DrawnVegetation, GpuTexture, MeshData, Vertex};
+use editor_meshes::vegetation;
+use plants::{flat_foliage, foliage_settings, vegetation_vertex};
+use plants_core::{Foliage, Grown, GrownMesh, Picture};
 use std::sync::Arc;
 
 // colours for "Colour by layer", in turn
@@ -14,9 +16,12 @@ pub struct GrownView {
     // the picture's shape alone, white, for the plain views
     mask: GpuTexture,
     ramp: GpuTexture,
-    // each level's meshes: layer, cut out, the mesh, and the mesh with the wind weight as its u
-    levels: Vec<Vec<(u16, bool, Arc<MeshData>, Arc<MeshData>)>>,
+    // each level's meshes, by layer
+    levels: Vec<Vec<Part>>,
 }
+
+// a layer's, whether it is cut out, the mesh, the mesh with the wind weight as its u, and how it sways and takes light
+type Part = (u16, bool, Arc<MeshData>, Arc<MeshData>, Arc<DrawnVegetation>);
 
 impl GrownView {
     pub fn new(grown: Grown) -> GrownView {
@@ -44,10 +49,11 @@ impl GrownView {
             .levels
             .iter()
             .map(|level| {
-                [&level.bark, &level.leaves]
-                    .into_iter()
-                    .flat_map(|mesh| split(mesh))
-                    .collect()
+                let flat = flat_foliage(&grown);
+                let of = |layer: u16| if level.flat { flat } else { grown.foliage[layer as usize] };
+                let mut parts = split(&level.bark, |_| grown.bark);
+                parts.extend(split(&level.leaves, of));
+                parts
             })
             .collect();
         GrownView {
@@ -67,7 +73,7 @@ impl GrownView {
     pub fn drawing(&self, level: usize, mode: ViewMode, chosen: Option<u16>, alone: Option<&[u16]>) -> Vec<DrawnMesh> {
         let Some(meshes) = self.levels.get(level).or(self.levels.first()) else { return vec![] };
         let mut out = vec![];
-        for (layer, cutout, mesh, wind) in meshes {
+        for (layer, cutout, mesh, wind, vegetation) in meshes {
             if alone.is_some_and(|x| !x.contains(layer)) {
                 continue;
             }
@@ -86,13 +92,14 @@ impl GrownView {
                 tint: [colour[0] * bright, colour[1] * bright, colour[2] * bright, 1.0],
                 texture: Some(texture.clone()),
                 lit,
+                vegetation: Some(vegetation.clone()),
             });
         }
         out
     }
 }
 
-fn split(mesh: &GrownMesh) -> Vec<(u16, bool, Arc<MeshData>, Arc<MeshData>)> {
+fn split(mesh: &GrownMesh, foliage: impl Fn(u16) -> Foliage) -> Vec<Part> {
     mesh.by_layer()
         .into_iter()
         .map(|(layer, part)| {
@@ -110,7 +117,13 @@ fn split(mesh: &GrownMesh) -> Vec<(u16, bool, Arc<MeshData>, Arc<MeshData>)> {
                     uv: [v.wind[0].max(v.wind[1]).max(v.wind[2]).clamp(0.0, 1.0), 0.5],
                 })
                 .collect();
-            (layer, part.cutout, Arc::new(MeshData { vertices, indices: part.indices.clone() }), Arc::new(MeshData { vertices: wind, indices: part.indices }))
+            let sways = vegetation(
+                part.vertices
+                    .iter()
+                    .map(|v| vegetation_vertex(v, 0).vertex()),
+                &[foliage_settings(&foliage(layer))],
+            );
+            (layer, part.cutout, Arc::new(MeshData { vertices, indices: part.indices.clone() }), Arc::new(MeshData { vertices: wind, indices: part.indices }), sways)
         })
         .collect()
 }

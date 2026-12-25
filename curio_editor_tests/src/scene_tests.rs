@@ -23,6 +23,7 @@ mod tests {
             tint: [1.0; 4],
             texture: None,
             lit: true,
+            vegetation: None,
         }
     }
 

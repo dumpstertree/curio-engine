@@ -8,4 +8,6 @@ pub struct Skeleton {
     pub ribbons: Vec<Ribbon>,
     pub models: Vec<ModelPlacement>,
     pub points: Vec<MarkedPoint>,
+    /// The middle of its crown and how far it reaches each way; none for what has no inside, as a climber on its wall.
+    pub crown: Option<([f32; 3], [f32; 3])>,
 }

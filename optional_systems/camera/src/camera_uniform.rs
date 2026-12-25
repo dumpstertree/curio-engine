@@ -11,6 +11,8 @@ pub struct CameraUniform {
     pub view_proj: [[f32; 4]; 4],
     /// x and y: the world curvature strengths along world x and z (`SysRecordWorldCurvature`); zw unused.
     pub curvature: [f32; 4],
+    /// The scene's wind as `WindClock::uniform` gives it; zeros are still air.
+    pub wind: [[f32; 4]; 2],
 }
 impl CameraUniform {
     pub fn new() -> Self {
@@ -18,6 +20,7 @@ impl CameraUniform {
             view_position: [0.0; 4],
             view_proj: cgmath::Matrix4::identity().into(),
             curvature: [0.0; 4],
+            wind: [[0.0; 4]; 2],
         }
     }
 

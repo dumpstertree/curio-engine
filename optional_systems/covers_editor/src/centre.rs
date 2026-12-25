@@ -101,6 +101,12 @@ impl CoverEditor {
         if file.layers.is_empty() { self.empty(ui, area, file) || changed } else { changed }
     }
 
+    // the wind of this frame, as every view of it has it
+    fn wind_now(&mut self, ui: &Ui) -> [[f32; 4]; 2] {
+        self.blown.advance(ui.input(|i| i.time), &self.wind);
+        self.blown.uniform(&self.wind)
+    }
+
     // one view of the ground, and whether the file changed. A name of its own in `key` gives it a camera of its own
     #[allow(clippy::too_many_arguments)]
     fn field(&mut self, ui: &mut Ui, asset: &mut Asset, file: &mut CoverFile, view: &GrownView, tiles: Tiles, size: Vec2, key: &str, place: Option<([f32; 3], [f32; 3])>) -> (Rect, bool) {
@@ -141,7 +147,8 @@ impl CoverEditor {
         options.look = place;
         options.lines = self.game_look.then_some(self.lines);
         options.light = Some((self.sun, self.light_colour));
-        let response = viewer.show(ui, size, &Drawing { meshes, moving: false }, &options);
+        options.wind = self.wind_now(ui);
+        let response = viewer.show(ui, size, &Drawing { meshes, moving: self.wind.strength > 0.0 }, &options);
         if key.is_empty() {
             if self.camera != response.camera {
                 // what is near and far follows a frame behind
@@ -216,7 +223,8 @@ impl CoverEditor {
         let mut options = ViewOptions::new(&format!("{}#one{index}", asset.path.display()));
         options.look = self.place.take();
         options.light = Some((self.sun, self.light_colour));
-        let response = viewer.show(ui, size, &Drawing { meshes, moving: false }, &options);
+        options.wind = self.wind_now(ui);
+        let response = viewer.show(ui, size, &Drawing { meshes, moving: self.wind.strength > 0.0 }, &options);
         let Some(layer) = file.layers.get_mut(index) else { return false };
         self.close_handles(ui, layer, &mesh, &response)
     }

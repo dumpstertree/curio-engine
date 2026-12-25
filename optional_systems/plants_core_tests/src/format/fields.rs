@@ -47,6 +47,11 @@ mod tests {
         "branch_sway",
         "flutter",
         "stiff",
+        "wind",
+        "variation",
+        "variation_size",
+        "bark.sheen",
+        "level_fade",
         "flat_from",
     ];
     const PLACED: &[&str] = &["count_by", "count", "from", "to", "arrange", "per_whorl", "roll", "side", "chance", "at_tip", "reseed"];

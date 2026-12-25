@@ -1,4 +1,4 @@
-use crate::{GpuTexture, MeshData};
+use crate::{DrawnVegetation, GpuTexture, MeshData};
 use std::sync::Arc;
 
 /// A mesh somewhere in the scene.
@@ -16,4 +16,6 @@ pub struct DrawnMesh {
     pub texture: Option<GpuTexture>,
     /// Off shows the plain colours, without light.
     pub lit: bool,
+    /// For leaves and the like, drawn from both sides with the engine's vegetation shader. Keep it between frames too.
+    pub vegetation: Option<Arc<DrawnVegetation>>,
 }

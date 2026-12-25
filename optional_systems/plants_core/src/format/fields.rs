@@ -14,6 +14,7 @@ const CLIMBER: u16 = 1 << LayerType::Climber as u16;
 const MESH: u16 = 1 << LayerType::Mesh as u16;
 const STEMS: u16 = TRUNK | BRANCH | ROOT | FROND | CLIMBER;
 const CHILDREN: u16 = BRANCH | ROOT | LEAF | CLUSTER | FROND | BLOOM | MESH;
+const FOLIAGE: u16 = LEAF | CLUSTER | FROND | BLOOM;
 const PLANT: u16 = 0;
 
 macro_rules! field {
@@ -118,7 +119,23 @@ pub const FIELDS: &[Field] = &[
     field!("angle", "Leaf", Placed, V(50.0, 0.0, &[]), 0.0, 180.0, "°", LEAF | CLUSTER | BLOOM | MESH, "Angle from its twig"),
     field!("to_light", "Leaf", Ranged, V(0.5, 0.0, &[]), 0.0, 1.0, "share", LEAF | CLUSTER | BLOOM, "How far its face turns to the sun"),
     field!("droop", "Leaf", Ranged, V(0.2, 0.0, &[]), 0.0, 1.0, "share", LEAF | CLUSTER, "How far it hangs"),
-    field!("two_sided", "Leaf", Toggle, B(true), 0.0, 0.0, "", LEAF | CLUSTER | FROND | BLOOM, "Drawn from behind too"),
+    field!("two_sided", "Leaf", Toggle, B(true), 0.0, 0.0, "", FOLIAGE, "Drawn from behind too. A `cross` always is"),
+    // light through and round it
+    field!("through", "Light", Number, N(0.5), 0.0, 1.0, "share", FOLIAGE, "How much light passes through it, so it glows with the light behind it"),
+    field!("through_tint", "Light", OptionalColour, NoColour, 0.0, 0.0, "", FOLIAGE, "Tints that light, over the leaf's own colour"),
+    field!("wrap", "Light", Number, N(0.4), 0.0, 1.0, "share", FOLIAGE, "How far light wraps round it. 0 cuts off hard, as on stone"),
+    field!("sheen", "Light", Number, N(0.0), 0.0, 1.0, "share", FOLIAGE, "A soft highlight, for waxy or wet leaves"),
+    field!(
+        "inner_dark",
+        "Light",
+        Number,
+        N(0.5),
+        0.0,
+        1.0,
+        "share",
+        FOLIAGE,
+        "How much darker it is in the shade deep in the crown. The sun's own light is left alone, unlike with `leaf.inside_dark`"
+    ),
     // clusters
     field!(
         "form",
@@ -199,14 +216,19 @@ pub const FIELDS: &[Field] = &[
     field!("leaf.soft_light", "Colours", Number, N(0.7), 0.0, 1.0, "share", PLANT, "How far leaves are lit as one rounded crown instead of one by one. This stops a crown looking spiky"),
     field!("ground_colour", "Colours", OptionalColour, NoColour, 0.0, 0.0, "", PLANT, "Colour the foot fades into"),
     field!("ground_blend", "Colours", Number, N(0.4), 0.0, 10.0, "m", PLANT, "Over what height the foot fades"),
+    field!("bark.sheen", "Colours", Number, N(0.0), 0.0, 1.0, "share", PLANT, "A soft highlight, for wet or smooth bark"),
+    field!("variation", "Colours", Number, N(0.0), 0.0, 1.0, "share", PLANT, "How far its colour drifts with where it stands, so a wood is not one green"),
+    field!("variation_size", "Colours", Number, N(6.0), 0.1, 1000.0, "m", PLANT, "How wide the patches of that drift are"),
     field!("tint", "Colours", OptionalColour, NoColour, 0.0, 0.0, "", PLANT, "A colour the game leans the leaves to"),
     field!("tint_amount", "Colours", Number, N(0.0), 0.0, 1.0, "share", PLANT, "How far leaves lean to `tint`"),
     // wind
     field!("sway", "Wind", Number, N(0.3), 0.0, 1.0, "", PLANT, "How far the whole tree leans"),
     field!("branch_sway", "Wind", Along, V(0.4, 0.0, &[]), 0.0, 1.0, "", PLANT, "How far each branch moves, along its length"),
-    field!("flutter", "Wind", Number, N(0.3), 0.0, 1.0, "", PLANT, "How much single leaves tremble"),
-    field!("stiff", "Wind", Number, N(0.5), 0.0, 1.0, "", PLANT, "How slowly it answers a gust"),
+    field!("flutter", "Wind", Number, N(0.3), 0.0, 1.0, "", PLANT, "How much single leaves tremble, more the larger they are"),
+    field!("stiff", "Wind", Number, N(0.5), 0.0, 1.0, "", PLANT, "How hard it is to move: stiffer answers a gust less and slower"),
+    field!("wind", "Wind", Number, N(1.0), 0.0, 2.0, "×", PLANT, "Scales the scene's wind for the whole plant, so bark and leaves stay together"),
     // detail
+    field!("level_fade", "Detail levels", Number, N(1.5), 0.0, 100.0, "m", PLANT, "Over how many metres one level fades into the next. 0 switches at once"),
     field!("flat_from", "Detail levels", OptionalNumber, NoNumber, 0.0, 10000.0, "m", PLANT, "Distance past which it is a flat picture"),
 ];
 

@@ -19,5 +19,6 @@ curio_editor_api = { workspace = true }
 design_assets = { workspace = true }
 design_core = { workspace = true }
 editor_meshes = { workspace = true }
+ext_rendering = { workspace = true }
 gameplay = { workspace = true }
 placement_core = { workspace = true }

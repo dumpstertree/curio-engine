@@ -16,6 +16,4 @@ pub struct Sprig {
     pub rank: f32,
     /// From 0 to 1, for wind to put neighbours out of step by.
     pub phase: f32,
-    /// How hard it is to move.
-    pub stiffness: f32,
 }

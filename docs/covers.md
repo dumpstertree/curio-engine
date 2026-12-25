@@ -83,6 +83,20 @@ Changing one layer, or how dense it is, moves nothing that stays.
 **Edges** grow shorter first and then thinner over `edge` metres: at closed ground, at the space's side, at `clear` shapes,
 at `gaps`, and where a `needs` runs out.
 
+## Light and wind
+
+Covers are drawn with the [vegetation shader](vegetation.md), and sway in the scene's one wind (`SysRecordWind`). Each layer has:
+
+*   Under *Light*: `through`, `through_tint`, `wrap`, `sheen` and `inner_dark`. A meadow glows when it is looked at against
+    the sun; raise `through` for thin blades, and lower it for thick moss. `inner_dark` darkens the foot of each blade in the
+    shade alone, where `under_dark` is painted on and darkens sunlight too. `glow_through` is only paint, whatever the light.
+*   Under *Wind*: `wind` and `stiffness`. Strands bend in an arc from their root and keep their length; cards bend as far as
+    they stand up. Chips and models have `wind`, `through` and `wrap` at 0, as stones do; fallen leaves want some `through`.
+*   Under *Colour*: `variation` and `variation_size`, for a field that is not one green.
+
+The stain takes light as the layers over it do, so what is left of a cover far off is as bright as it is near. The **Wind**
+slider over the view tries a cover in more or less of a wind.
+
 ## Near and far
 
 Every element has its own fixed distance to sink into the ground at, so a cover thins gradually. Out to `near` all of it is
@@ -127,6 +141,7 @@ Or take the plain data, with no facet:
 let grown = asset.grow(&ground, &CoverOptions::seed(7));
 for ((tile, step), mesh) in grown.in_reach(eye).iter().zip(grown.build(&grown.in_reach(eye))) {
     // mesh.vertices are measured from grown.origin(*tile), and coloured from grown.picture()
+    // each sheet is there once for both its sides; grown.foliage says how each layer takes light and wind
 }
 let floor = grown.stain(min, max, 4.0).over(ground_colour); // a picture of the ground
 ```
@@ -141,11 +156,10 @@ placed, and the next cover, or a placement, reads it by that name.
 
 ## What later work can rely on
 
-None of this moves, burns or parts yet. The core keeps what that needs, so it can be added without changing a file:
+None of this burns or parts yet. The core keeps what that needs, so it can be added without changing a file:
 
 | For | What is there now |
 | --- | --- |
-| Wind | Each corner has how far up it is, a stiffness, a phase and its root (`CoverVertex::sway`, `root`) |
 | Pressing, cutting, burning, freezing | `presses`, `rises`, `cuts`, `burns`, `regrows`, `burnt_colours`, `frozen_colours` are read and kept, and do nothing |
 | No end | Any square metre is worked out from its place and the seed alone |
 | Any surface | A `Root` has a place, a way up and a way ahead; making an element never takes up for up |
@@ -235,7 +249,7 @@ None of this moves, burns or parts yet. The core keeps what that needs, so it ca
 | `width` | varies, follows | 0.02 | 0.0005 to 2 | m | strand layers | How wide it is at its foot |
 | `bend` | varies, follows | 0.3, vary 0.3 | 0 to 1 | - | strand layers | How far it bends over: 0 straight up, 1 hanging down. By a field that turns, it bends that way too |
 | `curl` | varies, follows | 0 | 0 to 1 | - | strand layers | How far its tip curls over by itself |
-| `segments` | whole number | 2 | 1 to 6 | - | strand layers | How many pieces it bends in. The first costs 2 triangles and each more another 4 |
+| `segments` | whole number | 2 | 1 to 6 | - | strand layers | How many pieces it bends in. The first costs 1 triangle and each more another 2 |
 | `taper` | number | 1 | 0 to 1 | - | strand layers | 1 narrows to a point, 0 stays as wide |
 | `size` | varies, follows | 0.1, vary 0.2 | 0.002 to 10 | m | card layers | How large it is |
 | `picture` | choice or path | `round` | `round`, `pointed`, `lobed`, `spray`, or a path | - | card layers | `round`, `pointed`, `lobed` (see `lobes`), `spray` (several thin ones from one foot), or the path of a picture of your own, cut out where it is see-through |
@@ -261,19 +275,35 @@ None of this moves, burns or parts yet. The core keeps what that needs, so it ca
 | `tint` | colour or none | none |  | - | all layers | A colour it leans to |
 | `tint_amount` | number | 0 | 0 to 1 | share | all layers | How far it leans to `tint` |
 | `under_dark` | number | 0.35 | 0 to 1 | share | all layers | How much darker it gets toward the root, where others stand round it |
+| `variation` | number | 0 | 0 to 1 | share | all layers | How far its colour drifts across the world, so a field is not one green |
+| `variation_size` | number | 6 | 0.1 to 1000 | m | all layers | How wide the patches of that drift are |
 
 #### Light
 
 | Field | Takes | Default | Range | Units | On | What it does |
 | --- | --- | --- | --- | --- | --- | --- |
-| `lit_as_ground` | number | 1 | 0 to 1 | share | all layers | 1 takes the light the ground takes, so it never goes black on one side; 0 is lit by its own shape, and costs more corners |
-| `glow_through` | number | 0.2 | 0 to 1 | share | all layers | How much paler its thin end is, as if light came through it |
+| `lit_as_ground` | number | 1 | 0 to 1 | share | all layers | 1 takes the light the ground takes, so it never goes black on one side; 0 is lit by its own shape |
+| `glow_through` | number | 0.2 | 0 to 1 | share | all layers | How much paler its thin end is painted, whatever the light |
+| `through` | number | 0.5 | 0 to 1 | share | strand, card layers | How much light passes through it, so it glows with the light behind it |
+| `through` | number | 0 | 0 to 1 | share | chip, model layers | How much light passes through it: none for stones, some for fallen leaves |
+| `through_tint` | colour or none | none |  | - | all layers | Tints that light, over its own colour |
+| `wrap` | number | 0.4 | 0 to 1 | share | strand, card layers | How far light wraps round it. 0 cuts off hard, as on stone |
+| `wrap` | number | 0 | 0 to 1 | share | chip, model layers | How far light wraps round it. 0 cuts off hard, as on stone |
+| `sheen` | number | 0 | 0 to 1 | share | all layers | A soft highlight, for waxy or wet things |
+| `inner_dark` | number | 0.5 | 0 to 1 | share | all layers | How much darker its foot is in the shade. The sun's own light is left alone, unlike with `under_dark` |
+
+#### Wind
+
+| Field | Takes | Default | Range | Units | On | What it does |
+| --- | --- | --- | --- | --- | --- | --- |
+| `wind` | number | 1 | 0 to 2 | × | strand, card layers | Scales the scene's wind for this layer |
+| `wind` | number | 0 | 0 to 2 | × | chip, model layers | Scales the scene's wind for this layer. Stones stand still; a mushroom may nod |
+| `stiffness` | number | 0.5 | 0 to 1 | - | all layers | How hard it is to move: stiffer answers a gust less and slower |
 
 #### What can happen to it
 
 | Field | Takes | Default | Range | Units | On | What it does |
 | --- | --- | --- | --- | --- | --- | --- |
-| `stiffness` | number | 0.5 | 0 to 1 | - | all layers | How hard it is to move. It is given to the mesh with each root, and moves nothing yet |
 | `presses` | number | 1 | 0 to 1 | share | all layers | How flat a foot can press it. Nothing presses it yet |
 | `rises` | number | 6 | 0 to 100000 | s | all layers | How long it takes to rise again. Nothing presses it yet |
 | `cuts` | true or false | true |  | - | all layers | Whether it can be cut. Nothing cuts it yet |

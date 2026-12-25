@@ -50,6 +50,20 @@ shape, wireframe, leaf shading, wind weights and one colour for each layer. A cl
 two walls, floor and ceiling can each be switched off; a figure 1.75 m tall stands beside the plant for scale, and the
 sun direction and light colour can be changed to try it in.
 
+## Light and wind
+
+Plants are drawn with the [vegetation shader](vegetation.md), bark and leaves alike.
+
+*   **Light through leaves.** Each `leaf`, `cluster`, `frond` and `bloom` layer has `through`, `through_tint`, `wrap`, `sheen`
+    and `inner_dark` under *Light*, so a waxy ivy (`through: 0.2, sheen: 0.6`) and a papery fern (`through: 0.8`) differ. Put
+    the sun behind the plant in the view to judge them. `bark.sheen` is for wet bark.
+*   **Darker inside.** `inner_dark` darkens only the shade deep in the crown. `leaf.inside_dark` is painted into the picture and
+    so darkens sunlight too: with both, lower that one.
+*   **Wind.** The scene's wind is the game's (`SysRecordWind`). **WIND** says how the plant answers: `sway` for the whole,
+    `branch_sway` for its branches, `flutter` for its leaves, `stiff`, and `wind` to scale it all. These are the whole
+    plant's, so a leaf never leaves its twig. The **Wind** slider over the view tries it in more or less of a wind.
+*   **Colour.** `variation` lets plants drift in colour with where they stand, so a wood is not one green.
+
 ## How a number works
 
 A field's **kind** says how it may be set: **N** one plain number, choice or colour (`sides: 6`); **R** a value that
@@ -95,12 +109,13 @@ Put a `Plant` facet beside a `Transform3D`:
 | `cast_shadows` | On or off |
 
 The `plants::habit::draw_plants` habit grows each plant once (again only when a field it grows by changes) and draws the
-detail level its distance from the camera calls for. To merge many plants into one mesh instead, take the plain data:
+detail level its distance from the camera calls for, fading from one to the next over `level_fade` metres. To merge many plants into one mesh instead, take the plain data:
 
 ```rust
 let asset: Arc<PlantAsset> = Assets::load_asset(&uid);
 let grown = asset.grow(&GrowOptions { seed: 7, ..Default::default() });
 // grown.levels[i].bark and .leaves: positions, normals, uvs, wind weights, by layer; grown.picture: their RGBA picture
+// grown.foliage and grown.bark: how each layer, and all the bark, takes light and wind
 // grown.trunk_radius, crown_radius, height, crown_base; grown.points (branch tips); grown.fixes
 let model = PlantModel::new(grown); // or this, for engine meshes and materials ready to draw
 ```
@@ -110,6 +125,8 @@ let model = PlantModel::new(grown); // or this, for engine meshes and materials 
 round, `clear_below` (nothing but the trunk reaches below it), `lamps` leaves turn to, its own `sun`, and the ground's
 height and slope.
 
+`plants::vegetation_vertex` and `plants::foliage_settings` turn that data into what the vegetation shader takes.
+
 Leaf meshes use a material with `cutout_shadows` set, so their shadows follow the picture, from the sun and from lamps.
 Any material can set it.
 
@@ -118,8 +135,9 @@ Any material can set it.
 *   A broken or out of range file never panics: it falls back and says what it changed (`PlantAsset::fixes`,
     `Grown::fixes`, and the designer's *things were put right*).
 *   The editor rewrites the file, so YAML comments are lost; keep notes in `note`.
-*   Plants do not sway yet. The wind weights are in each vertex's colour (lean, branch, flutter, phase); the shader that
-    moves them is `f-qb8g`.
+*   The meshes in `Grown` hold each leaf once for both its sides: draw them without leaving out backs, or with the
+    [vegetation shader](vegetation.md), as `PlantModel` does.
+*   A model hung on a plant (a `mesh` layer) does not sway with its twig, and a plant's shadow stands still.
 *   In a composition, a facet's fields start from zero, as every facet's do: set `cast_shadows: true` there.
 *   A picture named by a field (a leaf outline, a cluster picture, a bark texture) must be in the asset manifest.
 *   A climber with no surface within a metre of its root grows nothing, and says so.
@@ -239,7 +257,17 @@ Any material can set it.
 | `angle` | P | 50 | 0 to 180 | ° | leaf, cluster, bloom, mesh | Angle from its twig |
 | `to_light` | R | 0.5 | 0 to 1 | share | leaf, cluster, bloom | How far its face turns to the sun |
 | `droop` | R | 0.2 | 0 to 1 | share | leaf, cluster | How far it hangs |
-| `two_sided` | N | true |  | - | leaf, cluster, frond, bloom | Drawn from behind too |
+| `two_sided` | N | true |  | - | leaf, cluster, frond, bloom | Drawn from behind too. A `cross` always is |
+
+#### Light
+
+| Field | Kind | Default | Range | Units | On | What it does |
+| --- | --- | --- | --- | --- | --- | --- |
+| `through` | N | 0.5 | 0 to 1 | share | leaf, cluster, frond, bloom | How much light passes through it, so it glows with the light behind it |
+| `through_tint` | N | none |  | - | leaf, cluster, frond, bloom | Tints that light, over the leaf's own colour |
+| `wrap` | N | 0.4 | 0 to 1 | share | leaf, cluster, frond, bloom | How far light wraps round it. 0 cuts off hard, as on stone |
+| `sheen` | N | 0 | 0 to 1 | share | leaf, cluster, frond, bloom | A soft highlight, for waxy or wet leaves |
+| `inner_dark` | N | 0.5 | 0 to 1 | share | leaf, cluster, frond, bloom | How much darker it is in the shade deep in the crown. The sun's own light is left alone, unlike with `leaf.inside_dark` |
 
 #### Cluster
 
@@ -329,6 +357,9 @@ Any material can set it.
 | `leaf.soft_light` | N | 0.7 | 0 to 1 | share | the plant | How far leaves are lit as one rounded crown instead of one by one. This stops a crown looking spiky |
 | `ground_colour` | N | none |  | - | the plant | Colour the foot fades into |
 | `ground_blend` | N | 0.4 | 0 to 10 | m | the plant | Over what height the foot fades |
+| `bark.sheen` | N | 0 | 0 to 1 | share | the plant | A soft highlight, for wet or smooth bark |
+| `variation` | N | 0 | 0 to 1 | share | the plant | How far its colour drifts with where it stands, so a wood is not one green |
+| `variation_size` | N | 6 | 0.1 to 1000 | m | the plant | How wide the patches of that drift are |
 | `tint` | N | none |  | - | the plant | A colour the game leans the leaves to |
 | `tint_amount` | N | 0 | 0 to 1 | share | the plant | How far leaves lean to `tint` |
 
@@ -338,13 +369,15 @@ Any material can set it.
 | --- | --- | --- | --- | --- | --- | --- |
 | `sway` | N | 0.3 | 0 to 1 | - | the plant | How far the whole tree leans |
 | `branch_sway` | S | 0.4 | 0 to 1 | - | the plant | How far each branch moves, along its length |
-| `flutter` | N | 0.3 | 0 to 1 | - | the plant | How much single leaves tremble |
-| `stiff` | N | 0.5 | 0 to 1 | - | the plant | How slowly it answers a gust |
+| `flutter` | N | 0.3 | 0 to 1 | - | the plant | How much single leaves tremble, more the larger they are |
+| `stiff` | N | 0.5 | 0 to 1 | - | the plant | How hard it is to move: stiffer answers a gust less and slower |
+| `wind` | N | 1 | 0 to 2 | × | the plant | Scales the scene's wind for the whole plant, so bark and leaves stay together |
 
 #### Detail levels
 
 | Field | Kind | Default | Range | Units | On | What it does |
 | --- | --- | --- | --- | --- | --- | --- |
+| `level_fade` | N | 1.5 | 0 to 100 | m | the plant | Over how many metres one level fades into the next. 0 switches at once |
 | `flat_from` | N | none | 0 to 10000 | m | the plant | Distance past which it is a flat picture |
 
 <!-- end of fields -->

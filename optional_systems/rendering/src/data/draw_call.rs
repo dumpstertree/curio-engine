@@ -10,6 +10,9 @@ pub struct DrawCall {
     pub materials: Arc<Material>,
     pub tint: Color,
     pub cast_shadow: bool,
+    /// How much of it is drawn, as a pattern of pixels: 1 is all of it. A detail level fading out goes from 1 to 0 as the
+    /// one taking over goes from 0 to -1, which draws just the pixels the first leaves. Vegetation only.
+    pub fade: f32,
 }
 impl Eq for DrawCall {}
 impl Hash for DrawCall {
@@ -29,6 +32,7 @@ impl DrawCall {
             materials: material,
             tint,
             cast_shadow,
+            fade: 1.0,
         }
     }
     pub fn draw_mesh_instanced<'a>(mesh: Arc<Mesh>, material: Arc<Material>, matrix: Vec<Matrix4x4>, tint: Color, cast_shadow: bool) -> DrawCall {
@@ -38,6 +42,12 @@ impl DrawCall {
             materials: material,
             tint,
             cast_shadow,
+            fade: 1.0,
         }
+    }
+
+    /// The same, drawn as far as `fade` says.
+    pub fn faded(self, fade: f32) -> DrawCall {
+        DrawCall { fade, ..self }
     }
 }

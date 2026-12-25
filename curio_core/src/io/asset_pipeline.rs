@@ -8,6 +8,7 @@ use std::sync::Arc;
 // Built in Shaders
 pub static ASSET_UID_SHADER_UNLIT: i16 = -100;
 pub static ASSET_UID_SHADER_LIT: i16 = -101;
+pub static ASSET_UID_SHADER_VEGETATION: i16 = -102;
 
 // Built in Textures
 pub static ASSET_UID_TEXTURE_FONT_ATLAS: i16 = -300;
@@ -32,6 +33,7 @@ impl AssetPipeline {
         database.append_listing_group(vec![
             ("shader_lit".to_string(), ASSET_UID_SHADER_LIT, AssetDatabaseListing::Embedded(include_bytes!("../../../assets/built_in/shader/lit.shader").to_vec())),
             ("shader_unlit".to_string(), ASSET_UID_SHADER_UNLIT, AssetDatabaseListing::Embedded(include_bytes!("../../../assets/built_in/shader/unlit.shader").to_vec())),
+            ("shader_vegetation".to_string(), ASSET_UID_SHADER_VEGETATION, AssetDatabaseListing::Embedded(include_bytes!("../../../assets/built_in/shader/vegetation.shader").to_vec())),
             ("default_texture".to_string(), ASSET_UID_TEXTURE_DEFAULT, AssetDatabaseListing::Embedded(include_bytes!("../../../assets/built_in/texture/default.png").to_vec())),
             ("default_texture_font_atlas".to_string(), ASSET_UID_TEXTURE_FONT_ATLAS, AssetDatabaseListing::Embedded(include_bytes!("../../../assets/built_in/texture/font_black.png").to_vec())),
             ("default_font_asset".to_string(), ASSET_UID_FONT_ASSET_DEFAULT, AssetDatabaseListing::Embedded(include_bytes!("../../../assets/built_in/font/default.font").to_vec())),

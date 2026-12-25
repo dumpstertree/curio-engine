@@ -1,4 +1,4 @@
-use crate::scene::DrawnScene;
+use crate::scene::{DrawnScene, VegetationRenderer};
 use curio_editor_api::{GpuTexture, MeshData};
 use egui::{Color32, TextureId};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
@@ -24,11 +24,15 @@ type Uploaded = (Arc<MeshData>, wgpu::Buffer, wgpu::Buffer, u64);
 pub struct SceneRenderer {
     gpu: RenderState,
     pipeline: wgpu::RenderPipeline,
+    // the same with backs, for vegetation shown in plain colours
+    both_sides: wgpu::RenderPipeline,
+    vegetation: VegetationRenderer,
     camera: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     white: wgpu::BindGroup,
+    white_view: wgpu::TextureView,
     meshes: HashMap<*const MeshData, Uploaded>,
     textures: HashMap<*const (), (GpuTexture, wgpu::BindGroup, u64)>,
     frame: u64,
@@ -37,6 +41,8 @@ pub struct SceneRenderer {
     light: ([f32; 3], [f32; 3]),
     // shows the frame without smoothing, for a low resolution one scaled up
     nearest: bool,
+    // as `ViewOptions::wind`
+    wind: [[f32; 4]; 2],
 }
 
 impl SceneRenderer {
@@ -76,48 +82,47 @@ impl SceneRenderer {
             bind_group_layouts: &[&camera_layout, &texture_layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("scene"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[
-                    wgpu::VertexBufferLayout {
-                        array_stride: 32,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
-                    },
-                    wgpu::VertexBufferLayout {
-                        array_stride: 96,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4],
-                    },
-                ],
-            },
-            // the engine culls backs too, so a model that is inside out shows here as it does in the game
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR.into())],
-            }),
-            multiview: None,
-            cache: None,
-        });
+        let pipeline = |cull_mode| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("scene"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[
+                        wgpu::VertexBufferLayout {
+                            array_stride: 32,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: 96,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4],
+                        },
+                    ],
+                },
+                // the engine culls backs too, so a model that is inside out shows here as it does in the game
+                primitive: wgpu::PrimitiveState { cull_mode, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(COLOR.into())],
+                }),
+                multiview: None,
+                cache: None,
+            })
+        };
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene camera"),
             size: 96,
@@ -149,19 +154,24 @@ impl SceneRenderer {
             Default::default(),
             &[255; 4],
         );
-        let white = bind_texture(device, &texture_layout, &sampler, &white.create_view(&Default::default()));
+        let white_view = white.create_view(&Default::default());
+        let white = bind_texture(device, &texture_layout, &sampler, &white_view);
         SceneRenderer {
-            pipeline,
+            pipeline: pipeline(Some(wgpu::Face::Back)),
+            both_sides: pipeline(None),
+            vegetation: VegetationRenderer::new(device, COLOR, DEPTH, SAMPLES),
             camera,
             camera_group,
             texture_layout,
             sampler,
             white,
+            white_view,
             meshes: HashMap::new(),
             textures: HashMap::new(),
             frame: 0,
             light: LIGHT,
             nearest: false,
+            wind: [[0.0; 4]; 2],
             target: None,
             gpu,
         }
@@ -175,6 +185,15 @@ impl SceneRenderer {
             if let Some(texture) = &drawn.texture {
                 self.bind(texture);
             }
+            if VegetationRenderer::draws(drawn) {
+                // as in `bind`
+                let picture = drawn
+                    .texture
+                    .as_ref()
+                    .map_or(&self.white_view, |x| unsafe { &*(x.view() as *const wgpu::TextureView) });
+                self.vegetation
+                    .prepare(&self.gpu.device, drawn, picture, &self.sampler, self.frame);
+            }
         }
         let now = self.frame;
         self.meshes.retain(|_, x| x.3 + KEPT_FOR > now);
@@ -182,6 +201,8 @@ impl SceneRenderer {
         self.frame += 1;
 
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
+        self.vegetation
+            .begin(queue, view_proj, self.light, self.wind, now.saturating_sub(KEPT_FOR));
         let (to_light, colour) = self.light;
         let light = to_light.into_iter().chain([0.0]).chain(colour).chain([0.0]);
         queue.write_buffer(&self.camera, 0, &bytes(view_proj.to_cols_array().into_iter().chain(light)));
@@ -224,20 +245,26 @@ impl SceneRenderer {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.camera_group, &[]);
             for (i, drawn) in scene.meshes.iter().enumerate() {
                 let Some((_, vertices, indices, _)) = self.meshes.get(&Arc::as_ptr(&drawn.mesh)) else { continue };
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                let (range, instance) = (0..drawn.mesh.indices.len() as u32, i as u32..i as u32 + 1);
+                if VegetationRenderer::draws(drawn) && self.vegetation.set(&mut pass, drawn) {
+                    pass.set_vertex_buffer(2, instances.slice(..));
+                    pass.draw_indexed(range, 0, instance);
+                    continue;
+                }
+                pass.set_pipeline(if drawn.vegetation.is_some() { &self.both_sides } else { &self.pipeline });
+                pass.set_bind_group(0, &self.camera_group, &[]);
                 let texture = drawn
                     .texture
                     .as_ref()
                     .and_then(|x| self.textures.get(&x.view()))
                     .map_or(&self.white, |x| &x.1);
                 pass.set_bind_group(1, texture, &[]);
-                pass.set_vertex_buffer(0, vertices.slice(..));
                 pass.set_vertex_buffer(1, instances.slice(..));
-                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..drawn.mesh.indices.len() as u32, 0, i as u32..i as u32 + 1);
+                pass.draw_indexed(range, 0, instance);
             }
         }
         queue.submit([encoder.finish()]);
@@ -247,6 +274,11 @@ impl SceneRenderer {
     /// The light it draws with: the way to it and its colour.
     pub fn set_light(&mut self, light: Option<([f32; 3], [f32; 3])>) {
         self.light = light.unwrap_or(LIGHT);
+    }
+
+    /// The wind vegetation sways in, as `ViewOptions::wind`.
+    pub fn set_wind(&mut self, wind: [[f32; 4]; 2]) {
+        self.wind = wind;
     }
 
     /// Shows the frame without smoothing, for one drawn small and scaled up.

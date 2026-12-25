@@ -4,10 +4,11 @@ use camera::SysRecordCamera;
 use curio_core::{ASSET_UID_SHADER_UNLIT, Assets, Color, GraphicsMapping, Ledger, Matrix4x4, Quaternion, TextureAsset, Vector2, Vector3};
 use egui_wgpu::wgpu::{AddressMode, BindGroup, BindGroupLayout, CompareFunction, Device, Extent3d, FilterMode, RenderPass, RenderPassDepthStencilAttachment, RenderPassTimestampWrites, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureViewDescriptor};
 use ext_rendering::{
-    DrawCall, Material, Mesh, SysRecordRendering, SysRecordWorldCurvature,
+    DrawCall, Material, Mesh, SysRecordRendering, SysRecordWind, SysRecordWorldCurvature, WindClock,
     data::{material::ShaderDesc, mesh::Vertex},
 };
 use skybox::{SkyboxTypes, SysRecordSkybox};
+use time::SysRecordTime;
 
 use crate::{
     camera_rendering_components::CameraRenderingComponents,
@@ -26,6 +27,8 @@ pub struct RenderFeature3DHelper {
     skybox_mesh: Arc<Mesh>,
     // built once per cubemap: a new material each frame allocated gpu resources every frame
     skybox_material: Option<(Arc<TextureAsset>, Arc<Material>)>,
+    // how far each seat's wind has blown
+    wind_clocks: Vec<WindClock>,
 }
 impl RenderFeature3DHelper {
     pub fn new() -> RenderFeature3DHelper {
@@ -36,6 +39,7 @@ impl RenderFeature3DHelper {
             features: vec![RenderFeatureDrawMesh::new(), RenderFeatureDrawParticles::new()],
             skybox_mesh: Arc::new(skybox_mesh()),
             skybox_material: None,
+            wind_clocks: Vec::new(),
         }
     }
     pub fn set_graphics_mappings(&mut self, graphics_mappings: &[GraphicsMapping]) {
@@ -118,6 +122,8 @@ impl RenderFeature3DHelper {
             occlusion_query_set: None, // keep or add depth if you use it
         });
 
+        self.wind_clocks
+            .resize(graphics_mappings.len(), WindClock::default());
         // iterate over each camera in state
         for i in 0..graphics_mappings.len() {
             //
@@ -139,6 +145,10 @@ impl RenderFeature3DHelper {
             let mut camera_uniform = cur_camera_snapshot.get_uniform(viewport.width as i32, viewport.height as i32);
             let (bend_x, bend_z) = ledger.read::<SysRecordWorldCurvature>().strengths();
             camera_uniform.curvature = [bend_x, bend_z, 0.0, 0.0];
+            let wind = ledger.read::<SysRecordWind>().settings;
+            let clock = &mut self.wind_clocks[i];
+            clock.advance(ledger.read::<SysRecordTime>().scaled_time, &wind);
+            camera_uniform.wind = clock.uniform(&wind);
 
             //
             self.camera_rendering.update(i, &camera_uniform);

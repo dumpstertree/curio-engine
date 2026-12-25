@@ -2,7 +2,7 @@ use crate::build::paint;
 use crate::grow::maths::{V3, add, cross, dot, len, lerp, mul, norm, norm_or, perpendicular, rotate, sub};
 use crate::grow::noise::noise;
 use crate::grow::rng::{Rng, hash};
-use crate::{Atlas, Colour, GrownLevel, GrownMesh, LayerFile, LayerType, Level, LevelStats, MeshBuilder, Picture, PlantFile, Ribbon, Setting, Skeleton, Sprite, SpriteForm, Stem, Value};
+use crate::{Atlas, Colour, GrownLevel, GrownMesh, Hold, LayerFile, LayerType, Level, LevelStats, MeshBuilder, Picture, PlantFile, Ribbon, Setting, Skeleton, Sprite, SpriteForm, Stem};
 
 const BARK: u32 = 1;
 const LEAF: u32 = 2;
@@ -27,7 +27,6 @@ pub struct Builder<'a> {
     cluster_outline: (String, f32),
     soft_light: f32,
     sway: f32,
-    branch_sway: Value,
     flutter: f32,
 }
 
@@ -71,7 +70,6 @@ impl<'a> Builder<'a> {
             cluster_outline,
             soft_light: plant.number("leaf.soft_light"),
             sway: plant.number("sway"),
-            branch_sway: plant.value("branch_sway"),
             flutter: plant.number("flutter"),
         }
     }
@@ -104,19 +102,20 @@ impl<'a> Builder<'a> {
             if Rng::new(&[sprite.key, 51]).unit() >= share {
                 continue;
             }
-            let (first_vertex, first_index) = (leaves.mesh.vertices.len(), leaves.mesh.indices.len());
+            let first = leaves.mesh.vertices.len();
             self.sprite(&mut leaves, sprite, grow);
-            if sprite.two_sided {
-                leaves.back_of(first_vertex, first_index);
+            // a cluster is held by its lower edge and not by its middle
+            let foot = match sprite.form {
+                SpriteForm::Cluster { .. } => sub(sprite.origin, mul(sprite.along, sprite.length * grow * 0.5)),
+                _ => sprite.origin,
+            };
+            for v in &mut leaves.mesh.vertices[first..] {
+                v.wind[2] = self.flutter * len(sub(v.position, foot));
             }
             stats.leaves += 1;
         }
         for ribbon in &skeleton.ribbons {
-            let (first_vertex, first_index) = (leaves.mesh.vertices.len(), leaves.mesh.indices.len());
             self.ribbon(&mut leaves, ribbon);
-            if ribbon.two_sided {
-                leaves.back_of(first_vertex, first_index);
-            }
         }
         let (bark, leaves) = (bark.finish(), leaves.finish());
         for mesh in [&bark, &leaves] {
@@ -141,10 +140,19 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn wind(&self, p: V3, depth: usize, t: f32, key: u64, flutter: bool) -> [f32; 4] {
-        let sway = self.sway * (p[1] / self.height).clamp(0.0, 1.0).powf(1.5);
-        let branch = if depth > 0 { self.branch_sway.at(0.0, false, t) } else { 0.0 };
-        [sway, branch, if flutter { self.flutter } else { 0.0 }, Rng::new(&[key, 81]).unit()]
+    // all but the tremble, which goes by how far a corner is from its leaf's foot
+    fn wind(&self, p: V3, hold: Hold, swing: f32) -> [f32; 4] {
+        let lean = if hold.leans { self.sway * (p[1] / self.height).clamp(0.0, 1.0).powf(1.5) } else { 0.0 };
+        [lean, swing, 0.0, hold.bough.map_or(0.0, |x| Rng::new(&[x, 81]).unit())]
+    }
+
+    fn inner(&self, p: V3) -> f32 {
+        let Some((centre, reach)) = self.skeleton.crown else { return 0.0 };
+        let out = (0..3)
+            .map(|i| ((p[i] - centre[i]) / reach[i].max(1e-3)).powi(2))
+            .sum::<f32>()
+            .sqrt();
+        (1.0 - out).clamp(0.0, 1.0)
     }
 
     fn bark_colours(&self, y: f32, radius: f32) -> [Colour; 2] {
@@ -235,7 +243,7 @@ impl<'a> Builder<'a> {
                 .atlas
                 .cell(key, BARK, colours[0].rgb, 32, 32, |p, x, y, w, h| paint::bark(p, (x, y, w, h), &style, colours, contrast, moss, moss_pair, own, seed));
             let v_span = ((along[i + 1] - along[i]) / scale).clamp(0.05, 1.0);
-            let wind = |k: usize| self.wind(pts[k].position, stem.depth, pts[k].t, stem.key, false);
+            let wind = |k: usize| (self.wind(pts[k].position, stem.hold, pts[k].swing), self.inner(pts[k].position));
             if flat {
                 for j in 0..sides {
                     let c = [ring(i, j), ring(i, j + 1), ring(i + 1, j + 1), ring(i + 1, j)];
@@ -244,13 +252,17 @@ impl<'a> Builder<'a> {
                     let n = if dot(n, facing) < 0.0 { mul(n, -1.0) } else { n };
                     let uv = [(j, 0.0), (j + 1, 0.0), (j + 1, v_span), (j, v_span)].map(|(jj, v)| self.atlas.uv(cell, jj as f32 / sides as f32, v));
                     let ids: Vec<u32> = (0..4)
-                        .map(|k| out.vertex(c[k].0, n, uv[k], wind(if k < 2 { i } else { i + 1 }), li))
+                        .map(|k| {
+                            let (wind, inner) = wind(if k < 2 { i } else { i + 1 });
+                            out.vertex(c[k].0, n, uv[k], wind, inner, li)
+                        })
                         .collect();
                     out.quad(ids[0], ids[1], ids[2], ids[3], facing);
                 }
             } else {
                 let mut rows = [vec![], vec![]];
                 for (row, k) in [(0, i), (1, i + 1)] {
+                    let (wind, inner) = wind(k);
                     for j in 0..=sides {
                         let (p, n) = ring(k, j);
                         rows[row].push((
@@ -259,7 +271,8 @@ impl<'a> Builder<'a> {
                                 n,
                                 self.atlas
                                     .uv(cell, j as f32 / sides as f32, row as f32 * v_span),
-                                wind(k),
+                                wind,
+                                inner,
                                 li,
                             ),
                             n,
@@ -280,16 +293,16 @@ impl<'a> Builder<'a> {
         let cell = self
             .atlas
             .cell(key, BARK, colours[0].rgb, 32, 32, |pic, x, y, w, h| paint::flat(pic, (x, y, w, h), colours));
-        let wind = self.wind(p.position, stem.depth, 1.0, stem.key, false);
+        let (wind, inner) = (self.wind(p.position, stem.hold, p.swing), self.inner(p.position));
         let rough = stem.broken.unwrap_or(0.0);
         let point = add(p.position, mul(p.direction, p.radius * if stem.broken.is_some() { 0.3 } else { 1.5 }));
-        let centre = out.vertex(point, p.direction, self.atlas.uv(cell, 0.5, 0.5), wind, li);
+        let centre = out.vertex(point, p.direction, self.atlas.uv(cell, 0.5, 0.5), wind, inner, li);
         for j in 0..sides {
             let (a, na) = ring(last, j);
             let (b, nb) = ring(last, j + 1);
             let jag = |q: V3, k: usize| if rough > 0.0 && k.is_multiple_of(2) { add(q, mul(p.direction, p.radius * rough * Rng::new(&[stem.key, k as u64]).unit())) } else { q };
-            let ia = out.vertex(jag(a, j), lerp(na, p.direction, 0.5), self.atlas.uv(cell, 0.0, 0.0), wind, li);
-            let ib = out.vertex(jag(b, j + 1), lerp(nb, p.direction, 0.5), self.atlas.uv(cell, 1.0, 0.0), wind, li);
+            let ia = out.vertex(jag(a, j), lerp(na, p.direction, 0.5), self.atlas.uv(cell, 0.0, 0.0), wind, inner, li);
+            let ib = out.vertex(jag(b, j + 1), lerp(nb, p.direction, 0.5), self.atlas.uv(cell, 1.0, 0.0), wind, inner, li);
             out.triangle(ia, ib, centre, add(add(na, nb), p.direction));
         }
     }
@@ -306,7 +319,7 @@ impl<'a> Builder<'a> {
 
     fn sprite(&mut self, out: &mut MeshBuilder, s: &Sprite, grow: f32) {
         let li = s.layer as u16;
-        let wind = self.wind(s.origin, s.depth, 1.0, s.key, true);
+        let (wind, inner) = (self.wind(s.origin, s.hold, s.hold.swing), self.inner(s.origin));
         let colours = s.colours.map(|c| quantise(c.shade(s.shade)));
         let soft = self.soft_light;
         let normal_at = |n: V3| norm(lerp(n, s.outward, soft));
@@ -319,7 +332,7 @@ impl<'a> Builder<'a> {
                 for (yi, y) in [0.0f32, 0.5, 1.0].into_iter().enumerate() {
                     for (xi, x) in [-0.5f32, 0.0, 0.5].into_iter().enumerate() {
                         let z = fold * x.abs() * w - curl * l * 0.4 * y * y;
-                        ids[yi][xi] = out.vertex(at(x, y, z), normal_at(s.normal), self.atlas.uv(cell, x + 0.5, y), wind, li);
+                        ids[yi][xi] = out.vertex(at(x, y, z), normal_at(s.normal), self.atlas.uv(cell, x + 0.5, y), wind, inner, li);
                     }
                 }
                 for yi in 0..2 {
@@ -339,7 +352,7 @@ impl<'a> Builder<'a> {
                     let cell = self
                         .atlas
                         .cell(hash(&format!("facets {}", colours[0].hex())), FLAT, colours[0].rgb, 8, 8, |p, x, y, w, h| paint::flat(p, (x, y, w, h), colours));
-                    self.clump(out, s, cell, *bulge, grow, wind, li);
+                    self.clump(out, s, cell, *bulge, grow, wind, inner, li);
                     return;
                 }
                 let own = (picture != "made").then(|| self.picture(picture)).flatten();
@@ -361,7 +374,6 @@ impl<'a> Builder<'a> {
                     let normal = norm(cross(across, s.along));
                     let centre = s.origin;
                     let half = l * 0.5;
-                    let first = (out.mesh.vertices.len(), out.mesh.indices.len());
                     let point = |x: f32, y: f32, z: f32| add(add(add(centre, mul(across, x * half * 2.0)), mul(s.along, y * half * 2.0)), mul(normal, z));
                     let dome = if form == "dome" { *bulge } else { 0.0 };
                     let cut = trim * 0.22;
@@ -370,25 +382,22 @@ impl<'a> Builder<'a> {
                     } else {
                         vec![(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
                     };
-                    let mid = out.vertex(point(0.0, 0.0, dome * half), normal_at(normal), self.atlas.uv(cell, 0.5, 0.5), wind, li);
+                    let mid = out.vertex(point(0.0, 0.0, dome * half), normal_at(normal), self.atlas.uv(cell, 0.5, 0.5), wind, inner, li);
                     let ids: Vec<u32> = corners
                         .iter()
-                        .map(|&(x, y)| out.vertex(point(x, y, -dome * half * 0.3), normal_at(normal), self.atlas.uv(cell, x + 0.5, 0.5 - y), wind, li))
+                        .map(|&(x, y)| out.vertex(point(x, y, -dome * half * 0.3), normal_at(normal), self.atlas.uv(cell, x + 0.5, 0.5 - y), wind, inner, li))
                         .collect();
                     for k in 0..ids.len() {
                         out.triangle(mid, ids[k], ids[(k + 1) % ids.len()], normal);
                     }
-                    if !s.two_sided && cards > 1 {
-                        out.back_of(first.0, first.1);
-                    }
                 }
             }
-            SpriteForm::Bloom { form, petals, petal_wide, cup, heart } => self.bloom(out, s, form, *petals, *petal_wide, *cup, *heart, colours, grow, wind, li),
+            SpriteForm::Bloom { form, petals, petal_wide, cup, heart } => self.bloom(out, s, form, *petals, *petal_wide, *cup, *heart, colours, grow, wind, inner, li),
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn clump(&mut self, out: &mut MeshBuilder, s: &Sprite, cell: [f32; 4], bulge: f32, grow: f32, wind: [f32; 4], li: u16) {
+    fn clump(&mut self, out: &mut MeshBuilder, s: &Sprite, cell: [f32; 4], bulge: f32, grow: f32, wind: [f32; 4], inner: f32, li: u16) {
         let r = s.length * grow * 0.5;
         let mut rng = Rng::new(&[s.key, 91]);
         let axes = [s.across, s.along, s.normal];
@@ -403,13 +412,13 @@ impl<'a> Builder<'a> {
         for (a, b, c) in faces {
             let centre = mul(add(add(points[a], points[b]), points[c]), 1.0 / 3.0);
             let n = norm(sub(centre, s.origin));
-            let ids = [a, b, c].map(|k| out.vertex(points[k], norm(lerp(n, s.outward, self.soft_light)), self.atlas.uv(cell, 0.5, k as f32 / 6.0), wind, li));
+            let ids = [a, b, c].map(|k| out.vertex(points[k], norm(lerp(n, s.outward, self.soft_light)), self.atlas.uv(cell, 0.5, k as f32 / 6.0), wind, inner, li));
             out.triangle(ids[0], ids[1], ids[2], n);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn bloom(&mut self, out: &mut MeshBuilder, s: &Sprite, form: &str, petals: usize, petal_wide: f32, cup: f32, heart: [Colour; 2], colours: [Colour; 2], grow: f32, wind: [f32; 4], li: u16) {
+    fn bloom(&mut self, out: &mut MeshBuilder, s: &Sprite, form: &str, petals: usize, petal_wide: f32, cup: f32, heart: [Colour; 2], colours: [Colour; 2], grow: f32, wind: [f32; 4], inner: f32, li: u16) {
         let size = s.length * grow.sqrt();
         let face = s.along;
         let flat_cell = |b: &mut Self, c: [Colour; 2]| {
@@ -430,13 +439,13 @@ impl<'a> Builder<'a> {
                     let tip = add(add(s.origin, mul(dir, size * 0.5 * (1.0 - cup * 0.5))), mul(face, cup * size * 0.45));
                     let middle = add(add(s.origin, mul(dir, size * 0.25)), mul(face, cup * size * 0.12));
                     let n = norm(lerp(face, mul(dir, -1.0), cup * 0.5));
-                    let ids = [(s.origin, 0.5, 0.0), (add(middle, mul(side, -half_width)), 0.0, 0.5), (tip, 0.5, 1.0), (add(middle, mul(side, half_width)), 1.0, 0.5)].map(|(p, u, v)| out.vertex(p, n, self.atlas.uv(cell, u, v), wind, li));
+                    let ids = [(s.origin, 0.5, 0.0), (add(middle, mul(side, -half_width)), 0.0, 0.5), (tip, 0.5, 1.0), (add(middle, mul(side, half_width)), 1.0, 0.5)].map(|(p, u, v)| out.vertex(p, n, self.atlas.uv(cell, u, v), wind, inner, li));
                     out.quad(ids[0], ids[1], ids[2], ids[3], n);
                 }
                 let cell = flat_cell(self, heart);
-                let centre = out.vertex(add(s.origin, mul(face, size * 0.04)), face, self.atlas.uv(cell, 0.5, 0.0), wind, li);
+                let centre = out.vertex(add(s.origin, mul(face, size * 0.04)), face, self.atlas.uv(cell, 0.5, 0.0), wind, inner, li);
                 let ring: Vec<u32> = (0..6)
-                    .map(|k| out.vertex(add(s.origin, mul(rotate(s.across, face, k as f32 * 60.0), size * 0.12)), face, self.atlas.uv(cell, 0.5, 1.0), wind, li))
+                    .map(|k| out.vertex(add(s.origin, mul(rotate(s.across, face, k as f32 * 60.0), size * 0.12)), face, self.atlas.uv(cell, 0.5, 1.0), wind, inner, li))
                     .collect();
                 for k in 0..6 {
                     out.triangle(centre, ring[k], ring[(k + 1) % 6], face);
@@ -462,7 +471,7 @@ impl<'a> Builder<'a> {
                         .map(|j| {
                             let out_dir = rotate(s.across, face, j as f32 * 360.0 / sides as f32);
                             let p = add(add(s.origin, mul(face, length * t)), mul(out_dir, radius(t)));
-                            (out.vertex(p, out_dir, self.atlas.uv(cell, j as f32 / sides as f32, t), wind, li), out_dir)
+                            (out.vertex(p, out_dir, self.atlas.uv(cell, j as f32 / sides as f32, t), wind, inner, li), out_dir)
                         })
                         .collect();
                     grid.push(row);
@@ -482,11 +491,14 @@ impl<'a> Builder<'a> {
         let cell = self.leaf_cell("whole", 0.5, colours);
         let mut rows: Vec<[u32; 3]> = vec![];
         let mut normals = vec![];
-        for (i, (p, across, half, t)) in r.points.iter().enumerate() {
+        for (i, (p, across, half, t, swing)) in r.points.iter().enumerate() {
             let dir = if i + 1 < r.points.len() { sub(r.points[i + 1].0, *p) } else { sub(*p, r.points[i.saturating_sub(1)].0) };
             let n = norm_or(cross(*across, dir), [0.0, 1.0, 0.0]);
-            let wind = self.wind(*p, 1, *t, r.key, true);
-            let row = [(-1.0, 0.0), (0.0, 0.5), (1.0, 1.0)].map(|(k, u)| out.vertex(add(*p, mul(*across, half * k)), n, self.atlas.uv(cell, u, *t), wind, li));
+            let (wind, inner) = (self.wind(*p, r.hold, *swing), self.inner(*p));
+            let row = [(-1.0, 0.0), (0.0, 0.5), (1.0, 1.0)].map(|(k, u): (f32, f32)| {
+                let wind = [wind[0], wind[1], self.flutter * half * k.abs(), wind[3]];
+                out.vertex(add(*p, mul(*across, half * k)), n, self.atlas.uv(cell, u, *t), wind, inner, li)
+            });
             rows.push(row);
             normals.push(n);
         }
@@ -545,10 +557,8 @@ impl<'a> Builder<'a> {
                 });
             let normal = norm(cross(across, [0.0, 1.0, 0.0]));
             let corner = |u: f32, v: f32| add(add(centre, mul(across, (u - 0.5) * wide)), [0.0, lo[1] + (1.0 - v) * height, 0.0]);
-            let first = (out.mesh.vertices.len(), out.mesh.indices.len());
-            let ids = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)].map(|(u, v)| out.vertex(corner(u, v), normal, self.atlas.uv(cell, u, v), [0.0, 0.0, 0.0, 0.0], 0));
+            let ids = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)].map(|(u, v)| out.vertex(corner(u, v), normal, self.atlas.uv(cell, u, v), [self.sway * (1.0 - v), 0.0, 0.0, 0.0], 0.0, 0));
             out.quad(ids[0], ids[1], ids[2], ids[3], normal);
-            out.back_of(first.0, first.1);
         }
         let leaves = out.finish();
         let stats = LevelStats {

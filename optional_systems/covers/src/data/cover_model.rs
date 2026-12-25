@@ -1,8 +1,9 @@
 use crate::data::kept_tile::KeptTile;
-use covers_core::{Colour, Cover, CoverMesh, Picture};
-use curio_core::{ASSET_UID_SHADER_LIT, Assets, Color, Matrix4x4, TextureAsset};
+use covers_core::{Colour, Cover, CoverMesh, CoverVertex, Picture};
+use curio_core::{ASSET_UID_SHADER_VEGETATION, Assets, Color, Matrix4x4, TextureAsset};
+use design_assets::foliage_settings;
 use ext_rendering::data::{material::ShaderDesc, mesh::Vertex};
-use ext_rendering::{DrawCall, Material, Mesh};
+use ext_rendering::{DrawCall, Material, Mesh, VegetationSettings, VegetationVertex};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,15 +21,18 @@ pub struct CoverModel {
     pub cover: Arc<Cover>,
     pub material: Arc<Material>,
     sheet: Option<(Arc<Mesh>, Arc<Material>)>,
+    // where each layer's settings are in the material
+    slots: Vec<u8>,
     tiles: HashMap<([i32; 2], usize), KeptTile>,
     drawings: u64,
 }
 
-fn material(picture: &Picture) -> Arc<Material> {
+fn material(picture: &Picture, settings: &[VegetationSettings]) -> Arc<Material> {
     let texture = TextureAsset::new_from_buffer(Some("cover"), picture.width, picture.height, &picture.rgba);
-    let mut material = Material::new("cover", Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_LIT), false);
+    let mut material = Material::new("cover", Assets::load_asset::<ShaderDesc>(&ASSET_UID_SHADER_VEGETATION), false);
     material.set_texture_with_label(Some(Arc::new(texture)), "diffuse");
     material.cutout_shadows = true;
+    material.set_vegetation(settings);
     material.finalize();
     Arc::new(material)
 }
@@ -67,10 +71,17 @@ impl CoverModel {
                 }
                 None => stain.cut_out(),
             };
-            there.then(|| (Arc::new(sheet(&cover, lo, hi)), material(&picture)))
+            there.then(|| (Arc::new(sheet(&cover, lo, hi)), material(&picture, &[foliage_settings(&cover.stain_foliage())])))
         });
+        let mut settings = vec![];
+        let slots = cover
+            .foliage
+            .iter()
+            .map(|x| VegetationSettings::slot(&mut settings, foliage_settings(x)))
+            .collect();
         CoverModel {
-            material: material(cover.picture()),
+            material: material(cover.picture(), &settings),
+            slots,
             cover,
             sheet,
             tiles: HashMap::new(),
@@ -91,7 +102,7 @@ impl CoverModel {
             .collect();
         for (key, built) in missing.iter().zip(self.cover.build(&missing)) {
             self.tiles
-                .insert(*key, KeptTile { mesh: mesh("cover", &built), used: now });
+                .insert(*key, KeptTile { mesh: mesh("cover", &built, &self.slots), used: now });
         }
         let mut out = vec![];
         if let Some((mesh, material)) = &self.sheet {
@@ -121,16 +132,30 @@ impl CoverModel {
     }
 }
 
-// how far up it a corner is, its stiffness, phase and layer go in the vertex colour, which the lit shader does not read
-// yet, and its root in the second uv, for a shader that moves it
-fn mesh(name: &str, built: &CoverMesh) -> Option<Arc<Mesh>> {
+/// A built corner as the vegetation shader takes it, with its settings at `slot` in its material.
+pub fn vegetation_vertex(v: &CoverVertex, slot: u8) -> VegetationVertex {
+    VegetationVertex {
+        position: v.position,
+        normal: v.normal,
+        uv: v.uv,
+        root: v.root,
+        lean: v.lean,
+        branch: 0.0,
+        flutter: v.flutter,
+        phase: v.phase,
+        inner: v.inner,
+        layer: slot,
+    }
+}
+
+fn mesh(name: &str, built: &CoverMesh, slots: &[u8]) -> Option<Arc<Mesh>> {
     if built.is_empty() {
         return None;
     }
     let vertices = built
         .vertices
         .iter()
-        .map(|v| Vertex::new(v.position, v.normal, v.sway, v.uv, [v.root[0], v.root[2]]))
+        .map(|v| vegetation_vertex(v, slots.get(v.layer as usize).copied().unwrap_or(0)).vertex())
         .collect();
     Some(Arc::new(Mesh::new(name.to_string(), vertices, built.indices.clone(), Matrix4x4::default())))
 }
