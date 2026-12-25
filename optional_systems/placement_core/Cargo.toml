@@ -1,0 +1,8 @@
+[package]
+name = "placement_core"
+version = "0.1.0"
+description = "The .placement and .space formats, checking them, and working out what goes where. No engine or GPU"
+edition = "2024"
+
+[dependencies]
+serde_yaml = "0.9.34"

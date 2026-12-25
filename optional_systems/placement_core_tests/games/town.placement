@@ -1,0 +1,24 @@
+format: 1
+maps:
+  - { id: wealth, type: game }
+rules:
+  - id: stalls
+    things: { stall: 1 }
+    at: { along: road }
+    clear: { road: 2 }
+    chance: 1
+    max: 14
+    spacing: 3
+    turn: { toward: road }
+  - id: statues
+    from: stalls
+    things: { statue: 1 }
+    needs: { wealth: [0.7, 1] }
+    clear: { road: 4 }
+    max: 5
+  - id: beggars
+    things: { beggar: 1 }
+    needs: { wealth: [0, 0.3] }
+    clear: { road: 1 }
+    max: 2
+    max_per: hundred

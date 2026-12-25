@@ -1,0 +1,23 @@
+format: 1
+maps:
+  - { id: lit, type: near, shape: lamp, range: 7, blocked_by: [wall] }
+  - { id: walls, type: near, shape: wall, range: 3 }
+gathered:
+  - { id: debris, things: { plank: 2, nail: 1 }, count: [1, 3], radius: [0.6, 1.4], spacing: 0.3, clear: { wall: 0.1 } }
+rules:
+  - id: barrels
+    things: { barrel: 4, crate: 1 }
+    at: { along: wall }
+    clear: { wall: 0.45, door: 1 }
+    chance: 0.5
+    max: 30
+    spacing: 0.9
+    turn: { away: wall }
+    around: [debris]
+  - id: mushrooms
+    things: { mushroom: 1 }
+    needs: { lit: [0, 0.05] }
+    likes: { walls: { at: 1, weight: 0.8 } }
+    tags: [room]
+    spacing: 0.4
+    max: 60

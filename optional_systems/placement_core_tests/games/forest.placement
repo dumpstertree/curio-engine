@@ -1,0 +1,27 @@
+format: 1
+maps:
+  - { id: river, type: near, shape: river, range: 6 }
+  - { id: steep, type: slope, steepest: 45 }
+  - { id: high, type: height, from: 0, to: 8 }
+  - { id: patches, type: noise, size: 8 }
+  - { id: canopy, type: trace, trace: canopy }
+rules:
+  - id: trees
+    things: { oak: 3, birch: 1 }
+    needs: { steep: [0, 0.4] }
+    likes: { patches: { at: 1, weight: 0.6 }, high: { at: 0.3, weight: 0.3 } }
+    clear: { river: 2 }
+    spacing: 4
+    leaves: { canopy: 3 }
+  - id: ferns
+    things: { fern: 1 }
+    needs: { canopy: [0.3, 1] }
+    likes: { river: { at: 1, weight: 0.5 } }
+    spacing: 1
+    max: 200
+  - id: reeds
+    things: { reed: 1 }
+    needs: { river: [0.7, 1] }
+    spacing: 0.6
+    chance: 0.6
+    group: [2, 5]

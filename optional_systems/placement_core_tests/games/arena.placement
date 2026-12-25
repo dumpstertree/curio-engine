@@ -1,0 +1,20 @@
+format: 1
+maps:
+  - { id: from_spawn, type: near, shape: spawn, range: 14, out: [1, 0] }
+  - { id: cover, type: near, shape: cover, range: 5 }
+rules:
+  - id: pickups
+    things: { health: 2, ammo: 3 }
+    needs: { from_spawn: [0.7, 1] }
+    likes: { from_spawn: 1 }
+    clear: { cover: 0.5 }
+    max: 8
+    spacing: 5
+  - id: enemies
+    things: { grunt: 5, sniper: 1 }
+    needs: { cover: [0.4, 1], from_spawn: [0.4, 1] }
+    clear: { cover: 0.6 }
+    apart: 8
+    max: 10
+    turn: { toward: spawn }
+    data: { team: red, patrol: 4.5 }

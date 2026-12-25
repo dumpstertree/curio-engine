@@ -59,6 +59,12 @@ members = [
     "optional_systems/plants_tests",
     "optional_systems/plants_editor",
     "optional_systems/plants_editor_tests",
+    "optional_systems/placement_core",
+    "optional_systems/placement_core_tests",
+    "optional_systems/placement",
+    "optional_systems/placement_tests",
+    "optional_systems/placement_editor",
+    "optional_systems/placement_editor_tests",
 
 ]
 
@@ -104,6 +110,9 @@ ext_particles = { path = "optional_systems/particles" }
 plants_core = { path = "optional_systems/plants_core" }
 plants = { path = "optional_systems/plants" }
 plants_editor = { path = "optional_systems/plants_editor" }
+placement_core = { path = "optional_systems/placement_core" }
+placement = { path = "optional_systems/placement" }
+placement_editor = { path = "optional_systems/placement_editor" }
 curio_editor = { path = "curio_editor" }
 curio_editor_api = { path = "curio_editor_api" }
 

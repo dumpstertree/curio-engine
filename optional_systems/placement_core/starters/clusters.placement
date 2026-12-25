@@ -1,0 +1,30 @@
+format: 1
+note: Patches of noise decide where groups go down, and smaller things gather round each one.
+maps:
+  - { id: patches, type: noise, size: 9 }
+gathered:
+  - { id: crumbs, things: { crumb: 1 }, count: [3, 6], radius: [0.8, 2.2], scale: [0.6, 1], spacing: 0.4 }
+rules:
+  - id: clusters
+    things: { big: 2, middling: 3 }
+    needs: { patches: [0.6, 1] }
+    likes: { patches: { at: 1, weight: 0.8 } }
+    chance: 0.4
+    max: 80
+    group: [2, 4]
+    spacing: 1.4
+    scale: [0.7, 1.2]
+    scale_by_fit: 0.7
+    around: [crumbs]
+  - id: strays
+    things: { middling: 1 }
+    needs: { patches: [0, 0.4] }
+    chance: 0.05
+    max: 20
+    spacing: 3
+preview:
+  space: Empty field
+  things:
+    big: { size: 1.2 }
+    middling: { size: 0.8 }
+    crumb: { size: 0.35 }

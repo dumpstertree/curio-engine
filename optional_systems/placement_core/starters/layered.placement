@@ -1,0 +1,47 @@
+format: 1
+note: Each rule builds on the last. The tall things leave a trace, the low ones need it, and the rest fill what is left open.
+maps:
+  - { id: steep, type: slope, steepest: 45 }
+  - { id: by_river, type: near, shape: river, range: 7 }
+  - { id: under, type: trace, trace: cover }
+  - { id: patches, type: noise, size: 10 }
+areas:
+  - { id: gentle, needs: { steep: [0, 0.5] } }
+rules:
+  - id: tall
+    things: { tall: 3, slim: 1 }
+    areas: [gentle]
+    likes: { patches: { at: 1, weight: 0.7 } }
+    chance: 0.3
+    max: 70
+    spacing: 3.5
+    clear: { river: 2 }
+    leaves: { cover: 4 }
+    scale: [0.8, 1.3]
+  - id: low
+    things: { low: 1 }
+    needs: { under: [0.25, 0.85] }
+    likes: { by_river: { at: 1, weight: 0.4 } }
+    max: 220
+    spacing: 1
+  - id: edge
+    things: { reed: 1 }
+    needs: { by_river: [0.6, 1] }
+    chance: 0.5
+    max: 120
+    spacing: 0.7
+  - id: open
+    things: { tuft: 4, stone: 1 }
+    needs: { under: [0, 0.1], by_river: [0, 0.5] }
+    chance: 0.15
+    max: 150
+    spacing: 1.2
+preview:
+  space: Hills
+  things:
+    tall: { size: 1.6 }
+    slim: { size: 1 }
+    low: { size: 0.7 }
+    reed: { size: 0.4 }
+    tuft: { size: 0.5 }
+    stone: { size: 0.8 }

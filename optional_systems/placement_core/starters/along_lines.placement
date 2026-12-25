@@ -1,0 +1,37 @@
+format: 1
+note: Things that stand beside a line and face it. The line here is the sample street's road; pick a shape of your own under Where.
+maps:
+  - { id: near_road, type: near, shape: road, range: 8 }
+rules:
+  - id: posts
+    things: { post: 1 }
+    at: { along: road }
+    clear: { road: 1.8 }
+    chance: 1
+    max: 40
+    spacing: 4
+    turn: { toward: road }
+  - id: stalls
+    things: { stall: 2, cart: 1 }
+    at: { along: road }
+    chance: 0.6
+    max: 12
+    spacing: 3
+    clear: { road: 2.6, house: 0.5, well: 2 }
+    turn: { toward: road }
+    turn_vary: 8
+  - id: litter
+    things: { crate: 1, sack: 2 }
+    needs: { near_road: [0.2, 0.75] }
+    chance: 0.1
+    max: 60
+    spacing: 0.6
+    clear: { road: 1.5 }
+preview:
+  space: Street
+  things:
+    post: { size: 0.3 }
+    stall: { size: 1.6 }
+    cart: { size: 1.4 }
+    crate: { size: 0.6 }
+    sack: { size: 0.4 }
