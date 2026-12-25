@@ -1,0 +1,12 @@
+format: 1
+name: Prison walls
+age: 1
+near: 1.26
+base: { colours: ["8787ae"], grit: 0 }
+layers:
+  - { id: damp, type: stain, amount: 1, size: 1.5, strength: 0.55, colours: ["1e1e28"], likes: { foot: { at: 1, weight: 1 }, wet: { at: 1, weight: 0.3 } }, needs: { foot: [0.01, 1] } }
+  - { id: rain, type: run, amount: 0.5, length: 5.4, strength: 0.55, colours: ["3c3c4e"] }
+  - { id: cracks, type: crack, follows: none, amount: 0.45, size: 2.4, strength: 0.75, colours: ["20202a"] }
+  - { id: soot, type: run, at: lamp, rises: true, amount: 1, length: 1.8, size: 0.4, strength: 0.7, colours: ["1a1618"] }
+  - { id: moss, type: growth, amount: 0.44, size: 1.1, colours: ["54543a", "8c8658"], needs: { up: [0, 0.47] }, likes: { wet: { at: 1, weight: 0.7 }, shade: { at: 1, weight: 0.2 }, foot: { at: 1, weight: 0.3 } } }
+  - { id: dirt, type: dust, amount: 0.7, follows: none, size: 1.8, colours: ["585044", "70665a"], needs: { foot: [0.55, 1] } }

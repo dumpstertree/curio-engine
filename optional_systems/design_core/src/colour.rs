@@ -1,5 +1,5 @@
 /// An sRGB colour, written in a file as six hex digits.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Colour {
     pub rgb: [f32; 3],
 }
@@ -27,10 +27,12 @@ impl Colour {
         format!("{r:02x}{g:02x}{b:02x}")
     }
 
+    #[inline]
     pub fn bytes(&self) -> [u8; 3] {
         self.rgb.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8)
     }
 
+    #[inline]
     pub fn mix(&self, other: Colour, t: f32) -> Colour {
         let t = t.clamp(0.0, 1.0);
         Colour {
@@ -38,6 +40,7 @@ impl Colour {
         }
     }
 
+    #[inline]
     pub fn shade(&self, by: f32) -> Colour {
         Colour { rgb: self.rgb.map(|x| (x * by).clamp(0.0, 1.0)) }
     }

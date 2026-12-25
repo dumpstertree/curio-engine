@@ -1,0 +1,20 @@
+format: 1
+name: Bricks
+age: 0.5
+base: { colours: ["5c5048", "7c6c5e"], grit: 0 }
+pattern:
+  kind: bricks
+  size: [0.5, 0.18]
+  gap: 0.03
+  colours: ["8a5444", "7c4a3e", "96604a", "6e463c"]
+  vary: 0.14
+  edge: 0.2
+  joint: "8c8274"
+layers:
+  - { id: gone, type: missing, amount: 0.15, size: 1.6, single: 0.03, spill: 0 }
+  - { id: cracks, type: crack, amount: 0.15, follows: none, size: 2 }
+  - { id: chips, type: chip, amount: 0.3, size: 0.05 }
+  - { id: damp, type: stain, amount: 0.9, strength: 0.5, colours: ["2c2622"], needs: { up: [0, 0.4] }, likes: { foot: { at: 1, weight: 0.7 } } }
+  - { id: salt, type: stain, amount: 0.3, size: 0.8, strength: 0.4, colours: ["c8c0b0"], likes: { foot: { at: 0.5, weight: 1 } } }
+  - { id: rain, type: run, amount: 0.4, length: 2.4, strength: 0.4, colours: ["2c2624"] }
+  - { id: moss, type: growth, amount: 0.35, size: 1.2, follows: joints, spread: 0.1, colours: ["3c4a28", "7c8c4c"], likes: { foot: { at: 1, weight: 0.6 } } }

@@ -1,0 +1,9 @@
+format: 1
+name: Bare earth
+age: 0.5
+base: { colours: ["6a5440", "8a7054"], size: 2.6, grit: 0.35 }
+layers:
+  - { id: dry, type: crack, amount: 0.5, size: 0.9, follows: none, strength: 0.35, colours: ["3a2c20"] }
+  - { id: damp, type: stain, amount: 0.4, size: 3, strength: 0.4, colours: ["3c2e22"] }
+  - { id: trodden, type: worn, amount: 0.4, size: 3, strength: 0.4, colours: ["a88c6c"] }
+  - { id: green, type: growth, amount: 0.3, size: 1.4, colours: ["46502c", "78844a"] }

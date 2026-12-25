@@ -1,0 +1,20 @@
+format: 1
+name: Metal plates
+age: 0.5
+base: { colours: ["16181a", "24282a"], grit: 0 }
+pattern:
+  kind: plates
+  size: [1.6, 1.2]
+  gap: 0.025
+  uneven: 0
+  rivets: 0.3
+  colours: ["6a7278", "626a70", "727a7e"]
+  vary: 0.06
+  edge: 0.3
+  joint: "22262a"
+layers:
+  - { id: gone, type: missing, amount: 0.08, size: 3, single: 0.03, spill: 0 }
+  - { id: scuffed, type: worn, amount: 0.4, size: 1.8, strength: 0.3, colours: ["a8b0b4"] }
+  - { id: rust, type: stain, amount: 0.5, size: 0.9, follows: edges, spread: 0.3, strength: 0.75, ragged: 0.6, colours: ["5a3220", "8a4e2c"] }
+  - { id: bleeding, type: run, amount: 0.5, size: 0.06, length: 0.8, follows: piece, strength: 0.5, colours: ["6a3a22"] }
+  - { id: grime, type: dust, amount: 0.5, colours: ["2a2824", "4a443a"] }

@@ -1,0 +1,16 @@
+format: 1
+name: Cobbles
+age: 0.5
+base: { colours: ["7c6c50", "988868"] }
+pattern:
+  kind: cobbles
+  size: [0.5, 0.5]
+  gap: 0.09
+  colours: ["8a8678", "7a7668", "989282", "6e6c62"]
+  vary: 0.1
+  edge: 0.26
+  joint: "544c3e"
+layers:
+  - { id: gone, type: missing, amount: 0.45, size: 2.4, single: 0.04 }
+  - { id: grime, type: stain, amount: 0.6, strength: 0.4, colours: ["544c3e"] }
+  - { id: weeds, type: growth, amount: 0.35, follows: joints, spread: 0.12, colours: ["42502a", "7c8c48"] }

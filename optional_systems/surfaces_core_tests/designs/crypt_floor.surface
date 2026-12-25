@@ -1,0 +1,22 @@
+format: 1
+name: Crypt floor
+age: 1
+base: { colours: ["585044", "70665a"] }
+pattern:
+  kind: slabs
+  size: [2.0, 1.15]
+  gap: 0.09
+  turn: 0
+  colours: ["66767e", "707e84", "5c6a74", "6c7876"]
+  chequer: false
+  vary: 0.1
+  edge: 0.24
+  joint: "343c3a"
+  veins: 0
+  vein: "ffffff"
+  border: 0
+  border_colour: "8c8880"
+layers:
+  - { id: cracks, type: crack, amount: 0.22, strength: 0.4 }
+  - { id: grime, type: stain, amount: 0.7, size: 1.6, strength: 0.4, colours: ["343c3a"] }
+  - { id: gone, type: missing, amount: 0.3, size: 6, single: 0.05 }

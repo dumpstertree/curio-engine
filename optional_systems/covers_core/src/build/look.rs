@@ -11,7 +11,7 @@ pub struct Look {
 }
 
 impl Look {
-    pub fn new(file: &CoverFile, layer: &PartFile, options: &CoverOptions) -> Look {
+    pub fn new(file: &CoverFile, layer: &PartFile, options: &CoverOptions, soil: Option<Colour>) -> Look {
         let colour = |x: Setting| if let Setting::Colour(x) = x { x } else { None };
         Look {
             pairs: match layer.get("colours") {
@@ -21,7 +21,9 @@ impl Look {
             vary: layer.number("vary"),
             under_dark: layer.number("under_dark"),
             glow: layer.number("glow_through"),
-            ground: colour(file.get("ground_colour")).map(|x| (x, layer.number("ground_blend"))),
+            ground: soil
+                .or(colour(file.get("ground_colour")))
+                .map(|x| (x, layer.number("ground_blend"))),
             tints: colour(layer.get("tint"))
                 .map(|x| (x, layer.number("tint_amount")))
                 .into_iter()

@@ -48,6 +48,7 @@ pub fn setting(setting: &Setting, along: &str) -> Yaml {
         Setting::Maybe(Some(x)) => number(*x),
         Setting::Pair(x) => pair(x),
         Setting::Pairs(list) => Yaml::Sequence(list.iter().map(pair).collect()),
+        Setting::Colours(list) => Yaml::Sequence(list.iter().map(colour).collect()),
         Setting::Numbers(list) => Yaml::Sequence(list.iter().map(|x| number(*x)).collect()),
         Setting::Curve(c) => points(&c.points),
         Setting::Weights(list) => Yaml::Mapping(

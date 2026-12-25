@@ -1,0 +1,24 @@
+format: 1
+name: Chequered tiles
+age: 0.4
+base: { colours: ["907054", "b08c68"] }
+pattern:
+  kind: tiles
+  size: [0.9, 0.9]
+  turn: 45
+  gap: 0.05
+  uneven: 0.2
+  colours: ["a69680", "8a5646"]
+  chequer: true
+  vary: 0.07
+  edge: 0.14
+  joint: "6e5a4c"
+  border: 0.55
+  border_colour: "988c82"
+layers:
+  - { id: gone, type: missing, amount: 0.35, size: 2.2, single: 0.05 }
+  - { id: cracks, type: crack, amount: 0.25 }
+  - { id: chips, type: chip, amount: 0.25, size: 0.09 }
+  - { id: worn, type: worn, amount: 0.4, size: 3 }
+  - { id: grime, type: stain, amount: 0.5, strength: 0.35, colours: ["6e5a4c"] }
+  - { id: dust, type: dust, amount: 0.6, colours: ["7c6852", "a08a70"] }

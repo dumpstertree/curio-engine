@@ -131,6 +131,9 @@ for ((tile, step), mesh) in grown.in_reach(eye).iter().zip(grown.build(&grown.in
 let floor = grown.stain(min, max, 4.0).over(ground_colour); // a picture of the ground
 ```
 
+`Ground::colour` takes a `GroundColour`, which is asked for the ground's colour at each root in place of `ground_colour`: a
+[surface](surfaces.md) under the cover answers it.
+
 `Ground::endless()` is open ground without an end: any square metre of it can be asked for by itself.
 
 **Covers that share a ground.** `leaves` names a trace. `Cover::leave_in(&mut placed)` in `covers_core` adds it to what is

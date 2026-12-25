@@ -33,6 +33,7 @@ fn usual(layer: &PartFile, index: usize) -> Sprig {
         },
     };
     Sprig {
+        ground: [0; 2],
         layer: index as u16,
         root: Root {
             place: [0.0; 3],

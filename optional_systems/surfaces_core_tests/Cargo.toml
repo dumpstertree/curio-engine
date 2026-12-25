@@ -1,0 +1,9 @@
+[package]
+name = "surfaces_core_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+surfaces_core = { workspace = true }
+covers_core = { workspace = true }
+placement_core = { workspace = true }

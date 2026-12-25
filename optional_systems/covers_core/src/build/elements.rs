@@ -1,5 +1,5 @@
 //! Making the triangles of one element from its root, its sizes and how far away it is seen.
-use crate::build::layer_paint::{CARD_HUES, CARD_SHADES, HUES, LayerPaint};
+use crate::build::layer_paint::{CARD_HUES, CARD_SHADES, HUES, LayerPaint, SHADES};
 use crate::build::step::LEAST;
 use crate::grow::grower::across;
 use crate::grow::layer_plan::LayerPlan;
@@ -21,6 +21,12 @@ pub struct Elements<'a> {
 }
 
 impl Elements<'_> {
+    // uvs of the root and tip of what is coloured from bands
+    fn band(&self, sprig: &Sprig) -> [[f32; 2]; 2] {
+        let ground = (sprig.ground[0] as usize).min(self.paint.grounds.max(1) - 1);
+        self.paint.bands[(ground * SHADES + sprig.shade as usize) * HUES + sprig.hue as usize]
+    }
+
     fn vertex(&mut self, sprig: &Sprig, position: V3, face: V3, uv: [f32; 2], up: f32) -> u32 {
         let normal = norm_or(lerp(face, sprig.root.normal, self.layer.lit_as_ground), sprig.root.normal);
         self.mesh.vertices.push(CoverVertex {
@@ -101,7 +107,7 @@ impl Elements<'_> {
         let segments = ((self.layer.segments as f32 * (1.0 - self.step.away * 3.0))
             .ceil()
             .max(1.0)) as u32;
-        let [foot, tip] = self.paint.bands[sprig.shade as usize * HUES + sprig.hue as usize];
+        let [foot, tip] = self.band(sprig);
         let taper = self.layer.taper;
         let mut rows = [(root.place, root.up, 0.0f32); 7];
         let mut p = root.place;
@@ -159,9 +165,10 @@ impl Elements<'_> {
 
     fn card(&mut self, sprig: &Sprig, size: f32, upright: f32) {
         let root = &sprig.root;
-        let shade = sprig.shade as usize * CARD_SHADES / crate::build::layer_paint::SHADES;
+        let shade = sprig.shade as usize * CARD_SHADES / SHADES;
+        let ground = (sprig.ground[1] as usize).min(self.paint.grounds.max(1) - 1);
         let hue = (sprig.hue as usize * (CARD_HUES - 1) + (HUES - 1) / 2) / (HUES - 1);
-        let [l, t, r, b] = self.paint.cells[shade][hue];
+        let [l, t, r, b] = self.paint.cells[ground * CARD_SHADES + shade][hue];
         let (s, c) = (upright * std::f32::consts::FRAC_PI_2).sin_cos();
         let way = add(mul(root.ahead, c), mul(root.up, s));
         let side = across(root, 0.0);
@@ -188,7 +195,7 @@ impl Elements<'_> {
         // fewer corners cover less, so they stand further out
         let area = |n: u32| n as f32 * (std::f32::consts::TAU / n as f32).sin();
         let size = size * (area(self.layer.sides) / area(sides)).sqrt();
-        let [foot, tip] = self.paint.bands[sprig.shade as usize * HUES + sprig.hue as usize];
+        let [foot, tip] = self.band(sprig);
         let uv = |t: f32| [foot[0], foot[1] + (tip[1] - foot[1]) * t];
         let tall = size * thick;
         // its lowest corner rests on the ground

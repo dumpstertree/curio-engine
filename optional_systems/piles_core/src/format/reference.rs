@@ -22,6 +22,11 @@ fn default(field: &Field) -> String {
             .map(|[a, b]| format!("`{a}` to `{b}`"))
             .collect::<Vec<_>>()
             .join("; "),
+        FieldDefault::Colours(x) => x
+            .iter()
+            .map(|x| format!("`{x}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
         FieldDefault::Numbers(x) => format!("{x:?}"),
         FieldDefault::Curve([]) => "flat".to_string(),
         FieldDefault::Curve(points) => format!("{points:?}"),

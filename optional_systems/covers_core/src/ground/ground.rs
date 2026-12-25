@@ -1,3 +1,4 @@
+use crate::GroundColour;
 use placement_core::{Placed, PlacementFile, Space};
 use std::sync::Arc;
 
@@ -12,6 +13,8 @@ pub struct Ground {
     pub placement: Option<Arc<PlacementFile>>,
     /// The seed those maps are worked out with, so they are the placement's own; none takes the cover's.
     pub map_seed: Option<u64>,
+    /// What the ground looks like from place to place, for feet to blend into; none takes the file's `ground_colour`.
+    pub colour: Option<GroundColour>,
 }
 
 impl Ground {

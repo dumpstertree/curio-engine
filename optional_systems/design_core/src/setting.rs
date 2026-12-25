@@ -11,6 +11,7 @@ pub enum Setting {
     Colour(Option<Colour>),
     Pair([Colour; 2]),
     Pairs(Vec<[Colour; 2]>),
+    Colours(Vec<Colour>),
     Numbers(Vec<f32>),
     Curve(Curve),
     /// None where a number can be left out.

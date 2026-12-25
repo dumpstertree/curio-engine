@@ -37,6 +37,8 @@ pub struct LayerPlan {
     pub pairs: usize,
     pub lit_as_ground: f32,
     pub stain: f32,
+    /// Whether its foot takes the ground's colour.
+    pub blends: bool,
     pub stiffness: f32,
     /// The patterns it reads.
     pub reads: Vec<usize>,
@@ -147,6 +149,7 @@ impl LayerPlan {
             pairs: pairs(layer),
             lit_as_ground: layer.number("lit_as_ground"),
             stain: layer.number("stain"),
+            blends: layer.number("ground_blend") > 0.0,
             stiffness: layer.number("stiffness"),
             reads,
             way,

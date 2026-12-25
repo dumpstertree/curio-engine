@@ -1,0 +1,18 @@
+[package]
+name = "surfaces_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+surfaces = { workspace = true }
+surfaces_core = { workspace = true }
+curio_core = { workspace = true }
+ext_rendering = { workspace = true }
+gameplay = { workspace = true }
+camera = { workspace = true }
+placement = { workspace = true }
+lighting = { workspace = true }
+rendering = { workspace = true }
+egui-wgpu = { version = "0.31.1" }
+pollster = "0.3"
+hecs = "0.10.5"
