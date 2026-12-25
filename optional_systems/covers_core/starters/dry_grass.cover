@@ -1,0 +1,32 @@
+format: 1
+name: Dry grass
+fields:
+  tall: { size: 3, from: 0.5, to: 1 }
+  lean: { size: 6, from: 0.7, to: 1.2, turn: 25, heading: 90 }
+  hue: { size: 4 }
+layers:
+  - id: grass
+    element: strand
+    density: 190
+    gaps: 0.12
+    gap_size: 1.2
+    clump: 0.6
+    clump_size: 0.35
+    height: { value: 0.45, vary: 0.3, by: tall }
+    width: 0.022
+    bend: { value: 0.4, vary: 0.4, by: lean }
+    curl: 0.3
+    colours: [["4a3a20", "b89850"], ["5a4426", "d0b46c"], ["4c4422", "a49a50"]]
+    colour_by: hue
+    burns: 0.9
+  - id: thatch
+    element: chip
+    density: 60
+    gaps: 0.15
+    size: { value: 0.12, vary: 0.5 }
+    long: 7
+    sides: 4
+    tilt: { value: 10, vary: 1 }
+    colours: [["6a5430", "a48850"]]
+    lit_as_ground: 1
+    burns: 1

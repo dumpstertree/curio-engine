@@ -8,6 +8,7 @@ use crate::place::run::Run;
 use crate::place::step::Step;
 use crate::place::taken::Taken;
 use crate::{PlaceOptions, Placed, PlacementFile, Space};
+use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
@@ -190,18 +191,35 @@ impl Filler {
     }
 
     /// Every map of `file` before any rule ran, by its id: for showing them where there are no rules.
-    pub fn maps(&mut self, file: &PlacementFile, space: &Space, seed: u64) -> std::collections::BTreeMap<String, Arc<Vec<f32>>> {
+    pub fn maps(&mut self, file: &PlacementFile, space: &Space, seed: u64) -> BTreeMap<String, Arc<Vec<f32>>> {
+        let all: Vec<&str> = file.maps.iter().map(|x| x.id.as_str()).collect();
+        self.maps_over(file, space, seed, &all, None)
+    }
+
+    /// Those of `file`'s maps that `names` has, by id, reading the traces an earlier result left: for a system that uses
+    /// placement's maps.
+    pub fn maps_over(&mut self, file: &PlacementFile, space: &Space, seed: u64, names: &[&str], over: Option<&Placed>) -> BTreeMap<String, Arc<Vec<f32>>> {
         let (space, _) = space.checked();
+        let traces: Traces = over
+            .map(|x| {
+                x.traces
+                    .iter()
+                    .filter(|x| x.1.len() == space.squares())
+                    .map(|(n, v)| (n.clone(), (fingerprint_of(v), v.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
         let context = MapContext {
             file,
             space: &space,
             space_key: fingerprint(&space),
             seed,
-            traces: &Traces::new(),
+            traces: &traces,
             stopped: &|| false,
         };
         file.maps
             .iter()
+            .filter(|x| names.contains(&x.id.as_str()))
             .map(|x| (x.id.clone(), self.maps.get(&context, &x.id)))
             .collect()
     }

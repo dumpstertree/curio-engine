@@ -24,6 +24,7 @@ impl AssetView for View {
             picked = self.click.take();
         }
         ViewResponse {
+            camera: ([0.0; 3], [0.0; 3]),
             response,
             picked,
             to_screen: Box::new(move |p| Some(origin + egui::vec2(p[0] * 100.0 + p[2] * 40.0, -p[1] * 100.0 + p[2] * 30.0))),

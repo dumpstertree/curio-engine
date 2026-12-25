@@ -1,0 +1,30 @@
+format: 1
+name: Snow crust
+near: 5
+far: 26
+fields:
+  drift: { size: 2.6, from: 0.4, to: 1 }
+  lie: { size: 5, turn: 20, heading: 90 }
+layers:
+  - id: crust
+    element: chip
+    density: { value: 170, by: drift }
+    size: { value: 0.26, vary: 0.4, by: drift }
+    long: { value: 1.6, vary: 0.2, by: lie }
+    thick: { value: 0.12, vary: 0.5 }
+    sides: 6
+    tilt: { value: 9, vary: 1 }
+    colours: [["a8b8cc", "eef4fa"], ["b4c0d0", "ffffff"]]
+    vary: 0.04
+    under_dark: 0.15
+    lit_as_ground: 0.5
+    stain: 1
+  - id: grains
+    element: chip
+    density: 160
+    gaps: 0.1
+    size: { value: 0.03, vary: 0.5 }
+    sides: 3
+    flat: 0.5
+    colours: [["ccd8e6", "ffffff"]]
+    vary: 0.05

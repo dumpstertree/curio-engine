@@ -1,0 +1,18 @@
+format: 1
+name: Lawn
+near: 4
+far: 24
+fields:
+  tall: { size: 2.5, from: 0.8, to: 1 }
+  hue: { size: 5 }
+layers:
+  - id: grass
+    element: strand
+    density: 700
+    height: { value: 0.1, vary: 0.2, by: tall }
+    width: 0.022
+    bend: { value: 0.25, vary: 0.6 }
+    segments: 1
+    colours: [["24401a", "5c8c34"], ["2c4a1e", "7ca440"]]
+    colour_by: hue
+    stain: 0.95

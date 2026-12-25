@@ -1,4 +1,5 @@
 //! Making a piece's solid from its design.
+use crate::shape::model_solid::solid;
 use crate::shape::rolls::Rolls;
 use crate::shape::simple::{block, disc, rod, stone};
 use crate::shape::solid::Solid;
@@ -12,7 +13,7 @@ pub fn make(piece: &PieceFile, rolls: &Rolls, detail: f32, models: &[(String, Mo
         ShapeType::Parts => (parts(piece, rolls, detail), None),
         ShapeType::Model => match pick(piece, rolls, models) {
             Some((name, model)) => {
-                let mut solid = model.solid(piece.toggle("flat_shaded"));
+                let mut solid = solid(model, piece.toggle("flat_shaded"));
                 solid.stretch([1.0, rolls.value(piece, "tall"), rolls.value(piece, "wide")]);
                 (solid, Some(name.clone()))
             }

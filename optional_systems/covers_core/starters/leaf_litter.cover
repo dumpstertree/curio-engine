@@ -1,0 +1,31 @@
+format: 1
+name: Leaf litter
+near: 6
+far: 30
+fields:
+  drift: { size: 2.2, from: 0.25, to: 1 }
+  hue: { size: 3.5 }
+layers:
+  - id: leaves
+    element: chip
+    density: { value: 260, by: drift }
+    size: { value: 0.11, vary: 0.4 }
+    long: { value: 1.5, vary: 0.25 }
+    sides: 6
+    flat: 0.8
+    tilt: { value: 18, vary: 1 }
+    colours: [["5a2e14", "a8602c"], ["6a4218", "c08c3c"], ["42281a", "7c5434"]]
+    colour_by: hue
+    vary: 0.25
+    lit_as_ground: 0.6
+    stain: 0.7
+    burns: 0.8
+  - id: twigs
+    element: chip
+    density: 9
+    size: { value: 0.16, vary: 0.5 }
+    long: 8
+    thick: 0.06
+    sides: 4
+    tilt: { value: 6, vary: 1 }
+    colours: [["2c2018", "5c4632"]]

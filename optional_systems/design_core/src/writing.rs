@@ -28,7 +28,7 @@ pub fn setting(setting: &Setting, along: &str) -> Yaml {
         Setting::Number(x) => number(*x),
         Setting::Toggle(x) => Yaml::Bool(*x),
         Setting::Text(x) => Yaml::String(x.clone()),
-        Setting::Value(v) if v.vary == 0.0 && v.along.points.is_empty() => number(v.value),
+        Setting::Value(v) if v.vary == 0.0 && v.along.points.is_empty() && v.by.is_empty() => number(v.value),
         Setting::Value(v) => {
             let mut map = Mapping::new();
             map.insert(key("value"), number(v.value));
@@ -37,6 +37,9 @@ pub fn setting(setting: &Setting, along: &str) -> Yaml {
             }
             if !v.along.points.is_empty() {
                 map.insert(key(along), points(&v.along.points));
+            }
+            if !v.by.is_empty() {
+                map.insert(key("by"), Yaml::String(v.by.clone()));
             }
             Yaml::Mapping(map)
         }
@@ -50,6 +53,11 @@ pub fn setting(setting: &Setting, along: &str) -> Yaml {
         Setting::Weights(list) => Yaml::Mapping(
             list.iter()
                 .map(|(name, weight)| (key(name), number(*weight)))
+                .collect(),
+        ),
+        Setting::Spans(list) => Yaml::Mapping(
+            list.iter()
+                .map(|(name, x)| (key(name), Yaml::Sequence(vec![number(x[0]), number(x[1])])))
                 .collect(),
         ),
     }

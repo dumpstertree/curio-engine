@@ -6,6 +6,7 @@ edition = "2024"
 
 [dependencies]
 plants_core = { workspace = true }
+design_assets = { workspace = true }
 facet = { workspace = true }
 ext_rendering = { workspace = true }
 rendering_static = { workspace = true }
@@ -15,8 +16,3 @@ gameplay = { workspace = true }
 curio_core = { workspace = true }
 serde = { version = "1.0.104", features = ["derive"] }
 ctor = "0.8.0"
-
-[dependencies.image]
-version = "0.24"
-default-features = false
-features = ["png", "jpeg"]

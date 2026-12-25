@@ -1,0 +1,12 @@
+[package]
+name = "covers_editor_tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+covers_editor = { workspace = true }
+covers_core = { workspace = true }
+curio_core = { workspace = true }
+curio_editor_api = { workspace = true }
+egui-wgpu = { version = "0.31.1" }
+pollster = "0.3"

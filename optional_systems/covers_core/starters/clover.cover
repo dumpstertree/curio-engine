@@ -1,0 +1,35 @@
+format: 1
+name: Clover
+near: 5
+far: 26
+fields:
+  thick: { size: 1.6, from: 0.4, to: 1 }
+  hue: { size: 3 }
+layers:
+  - id: leaves
+    element: card
+    density: { value: 420, by: thick }
+    size: { value: 0.1, vary: 0.35 }
+    picture: lobed
+    upright: { value: 0.2, vary: 0.9 }
+    colours: [["1c3c1c", "4a8a44"], ["244420", "6c9c48"]]
+    colour_by: hue
+    stain: 0.95
+  - id: stalks
+    element: strand
+    density: { value: 160, by: thick }
+    height: { value: 0.07, vary: 0.4 }
+    width: 0.008
+    segments: 1
+    colours: [["20381a", "6c9450"]]
+  - id: heads
+    element: card
+    density: 7
+    clump: 0.5
+    clump_size: 1
+    needs: { thick: [0.5, 1] }
+    size: { value: 0.045, vary: 0.2 }
+    picture: round
+    upright: { value: 0.9, vary: 0.1 }
+    colours: [["a08ca0", "f0e4ec"]]
+    stain: 0.1

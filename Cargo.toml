@@ -54,6 +54,7 @@ members = [
     "optional_systems/audio",
     "optional_systems/particles",
     "optional_systems/design_core",
+    "optional_systems/design_assets",
     "optional_systems/plants_core",
     "optional_systems/plants_core_tests",
     "optional_systems/plants",
@@ -72,6 +73,12 @@ members = [
     "optional_systems/piles_tests",
     "optional_systems/piles_editor",
     "optional_systems/piles_editor_tests",
+    "optional_systems/covers_core",
+    "optional_systems/covers_core_tests",
+    "optional_systems/covers",
+    "optional_systems/covers_tests",
+    "optional_systems/covers_editor",
+    "optional_systems/covers_editor_tests",
 
 ]
 
@@ -115,6 +122,7 @@ ui_overlay = { path = "optional_systems/ui_overlay" }
 ext_audio = { path = "optional_systems/audio" }
 ext_particles = { path = "optional_systems/particles" }
 design_core = { path = "optional_systems/design_core" }
+design_assets = { path = "optional_systems/design_assets" }
 plants_core = { path = "optional_systems/plants_core" }
 plants = { path = "optional_systems/plants" }
 plants_editor = { path = "optional_systems/plants_editor" }
@@ -124,6 +132,9 @@ placement_editor = { path = "optional_systems/placement_editor" }
 piles_core = { path = "optional_systems/piles_core" }
 piles = { path = "optional_systems/piles" }
 piles_editor = { path = "optional_systems/piles_editor" }
+covers_core = { path = "optional_systems/covers_core" }
+covers = { path = "optional_systems/covers" }
+covers_editor = { path = "optional_systems/covers_editor" }
 curio_editor = { path = "curio_editor" }
 curio_editor_api = { path = "curio_editor_api" }
 

@@ -17,6 +17,8 @@ pub enum Setting {
     Maybe(Option<f32>),
     /// Names, each with how often it is picked.
     Weights(Vec<(String, f32)>),
+    /// Names, each with two numbers: a range, or what is liked and how much.
+    Spans(Vec<(String, [f32; 2])>),
 }
 
 impl Setting {

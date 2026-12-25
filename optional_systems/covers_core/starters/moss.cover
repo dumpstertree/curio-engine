@@ -1,0 +1,32 @@
+format: 1
+name: Moss
+max_triangles: 4000
+near: 3
+far: 18
+fields:
+  deep: { size: 0.7, from: 0.5, to: 1 }
+  hue: { size: 1.8 }
+layers:
+  - id: moss
+    element: strand
+    density: 1700
+    gaps: 0.2
+    gap_size: 1.4
+    height: { value: 0.045, vary: 0.3, by: deep }
+    width: { value: 0.03, vary: 0.2 }
+    bend: { value: 0.3, vary: 0.8 }
+    segments: 1
+    colours: [["1a2c12", "4a6e24"], ["22361a", "7c8e34"]]
+    colour_by: hue
+    under_dark: 0.6
+    edge: 0.3
+    stain: 1
+  - id: sprigs
+    element: card
+    density: 60
+    needs: { deep: [0.45, 1] }
+    size: { value: 0.05, vary: 0.4 }
+    picture: spray
+    lobes: 5
+    upright: { value: 0.7, vary: 0.3 }
+    colours: [["2c4018", "98a840"]]
