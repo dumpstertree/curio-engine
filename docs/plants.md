@@ -60,8 +60,8 @@ Plants are drawn with the [vegetation shader](vegetation.md), bark and leaves al
 *   **Darker inside.** `inner_dark` darkens only the shade deep in the crown. `leaf.inside_dark` is painted into the picture and
     so darkens sunlight too: with both, lower that one.
 *   **A crown as one soft mass.** `leaf.soft_light` turns the normal of each corner of a `leaf` or `cluster` out from the
-    middle of the crown, so light runs smoothly over leaves and bunches that touch. What noise is left is leaves shading each
-    other, and leaves painted light and dark. `shade_from` (on `leaf`, `cluster`, `frond` and `bloom`) is how far toward a
+    middle of the crown, so light runs smoothly over leaves and bunches that touch. That middle is of the leaves that grew,
+    not of the outline, so a tree may stop short of its outline. What noise is left is leaves shading each other, and leaves painted light and dark. `shade_from` (on `leaf`, `cluster`, `frond` and `bloom`) is how far toward a
     light nothing shades them: about as far as the crown is wide, the crown does not shade itself but still shades the ground.
     A wall or another tree that near does not shade it either, so raise it no further than it needs. `contrast` on a
     `cluster` is how far the leaves in its made picture differ, down to one flat colour at 0. A soft, stylised tree has
