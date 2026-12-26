@@ -46,6 +46,7 @@ material.finalize();
 | `wrap` | 0 to 1 | 0.4 | How far light wraps round. It is spread and not added, so the whole is no brighter |
 | `sheen` | 0 to 1 | 0 | A soft highlight, never on the side away from the light |
 | `inner_dark` | 0 to 1 | 0.5 | How strongly the vertices' `inner` darkens the ambient light alone |
+| `shade_from` | metres, 0 and up | 0 | Nothing nearer than this toward a light, the sun or a lamp, shades it |
 | `variation` | 0 to 1 | 0 | How far its colour drifts across the world |
 | `variation_size` | metres | 6 | How wide the patches of that drift are |
 | `wind` | 0 to 2 | 1 | Scales the scene's wind |
@@ -88,6 +89,14 @@ level going out takes `1 - share`, and the one coming in `-share`: between them 
 
 Shadow maps are drawn of the mesh at rest, so they are kept from frame to frame while everything sways, and shadows are
 looked up where a corner rests, so they do not crawl over it. A plant's own shadow therefore stands still.
+
+`shade_from` keeps a crown from shading itself, leaf by leaf, while it still casts its whole shadow on everything else: only
+the lookup moves, so shadow maps are the same with it. It is in metres of the world, whatever the draw call's matrix scales
+by (a `.plant` file's is scaled with the plant). It leaves out all that is that near, a wall as much as a leaf, and never
+the last tenth of the way to a lamp. The sun's map is only so exact: count on a quarter of a metre either way. Covers have no field for it: theirs is 0.
+
+A plant sets it with `shade_from` on a layer. `contrast`, on its `cluster` layers, is not the shader's: it is how far the
+leaves painted into a bunch's picture differ, which no lighting can take out ([plants](plants.md#light-and-wind)).
 
 Culling lets each vegetation mesh's box out by as far as any wind could move it (`Mesh::sway_reach`).
 

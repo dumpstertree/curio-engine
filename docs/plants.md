@@ -59,6 +59,13 @@ Plants are drawn with the [vegetation shader](vegetation.md), bark and leaves al
     the sun behind the plant in the view to judge them. `bark.sheen` is for wet bark.
 *   **Darker inside.** `inner_dark` darkens only the shade deep in the crown. `leaf.inside_dark` is painted into the picture and
     so darkens sunlight too: with both, lower that one.
+*   **A crown as one soft mass.** `leaf.soft_light` turns the normal of each corner of a `leaf` or `cluster` out from the
+    middle of the crown, so light runs smoothly over leaves and bunches that touch. What noise is left is leaves shading each
+    other, and leaves painted light and dark. `shade_from` (on `leaf`, `cluster`, `frond` and `bloom`) is how far toward a
+    light nothing shades them: about as far as the crown is wide, the crown does not shade itself but still shades the ground.
+    A wall or another tree that near does not shade it either, so raise it no further than it needs. `contrast` on a
+    `cluster` is how far the leaves in its made picture differ, down to one flat colour at 0. A soft, stylised tree has
+    `leaf.soft_light: 1`, `shade_from: 6` and `contrast: 0`. The designer draws no shadows, so judge `shade_from` in the game.
 *   **Wind.** The scene's wind is the game's (`SysRecordWind`). **WIND** says how the plant answers: `sway` for the whole,
     `branch_sway` for its branches, `flutter` for its leaves, `stiff`, and `wind` to scale it all. These are the whole
     plant's, so a leaf never leaves its twig. The **Wind** slider over the view tries it in more or less of a wind.
@@ -268,6 +275,7 @@ Any material can set it.
 | `wrap` | N | 0.4 | 0 to 1 | share | leaf, cluster, frond, bloom | How far light wraps round it. 0 cuts off hard, as on stone |
 | `sheen` | N | 0 | 0 to 1 | share | leaf, cluster, frond, bloom | A soft highlight, for waxy or wet leaves |
 | `inner_dark` | N | 0.5 | 0 to 1 | share | leaf, cluster, frond, bloom | How much darker it is in the shade deep in the crown. The sun's own light is left alone, unlike with `leaf.inside_dark` |
+| `shade_from` | N | 0 | 0 to 20 | m | leaf, cluster, frond, bloom | Nothing nearer than this toward the light shades it. As far as a crown is wide, its leaves are lit as one mass and it still shades the ground. Seen only in a game: the designer draws no shadows |
 
 #### Cluster
 
@@ -277,6 +285,7 @@ Any material can set it.
 | `size` | P | 1.2 | 0.01 to 20 | m | cluster | Across |
 | `picture` | N | `made` | `made`, or a picture's path | - | cluster | `made` from this plant's own leaves, or a texture of the artist's |
 | `leaves` | N | 24 | 1 to 200 | - | cluster | How many leaves the made picture shows |
+| `contrast` | N | 1 | 0 to 1 | - | cluster | How far leaves in the made picture differ in light. 0 is one flat colour |
 | `pixels` | N | 64 | 16 to 256 | px | cluster | Size of the made picture |
 | `cards` | N | 2 | 2 to 3 | - | cluster | Cards in a `cross` |
 | `bulge` | R | 0.3 | 0 to 1 | - | cluster | How rounded it is |

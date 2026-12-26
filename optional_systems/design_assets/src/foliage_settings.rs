@@ -12,6 +12,7 @@ pub fn foliage_settings(foliage: &Foliage) -> VegetationSettings {
         wrap: foliage.wrap,
         sheen: foliage.sheen,
         inner_dark: foliage.inner_dark,
+        shade_from: foliage.shade_from,
         variation: foliage.variation,
         variation_size: foliage.variation_size,
         wind: foliage.wind,

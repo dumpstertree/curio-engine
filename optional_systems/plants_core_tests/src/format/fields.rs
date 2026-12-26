@@ -102,7 +102,7 @@ mod tests {
             (LayerType::Root, &["hug_ground", "sink", "arch"]),
             (LayerType::Climber, &["climb", "reach", "shoots", "shoot_angle", "shoot_levels", "cling", "corners", "floor_reach", "ceiling_reach", "cover", "hang"]),
             (LayerType::Leaf, &["size", "wide", "outline", "widest", "fold", "curl", "stalk", "angle", "to_light", "droop", "two_sided"]),
-            (LayerType::Cluster, &["form", "size", "picture", "leaves", "pixels", "cards", "bulge", "trim", "angle", "to_light", "droop"]),
+            (LayerType::Cluster, &["form", "size", "picture", "leaves", "contrast", "pixels", "cards", "bulge", "trim", "angle", "to_light", "droop"]),
             (LayerType::Frond, &["blade", "leaflets", "leaflet_size", "leaflet_wide", "blade_width", "split"]),
             (LayerType::Bloom, &["form", "size", "petals", "petal_wide", "cup", "colours", "heart", "upright"]),
             (LayerType::Mesh, &["model", "model_scale", "upright"]),

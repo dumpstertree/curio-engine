@@ -103,9 +103,10 @@ pub fn bark(p: &mut Picture, (x0, y0, w, h): (u32, u32, u32, u32), style: &str, 
     }
 }
 
-/// Many leaves of `outline` seen together, for a cluster's cards; empty around them.
+/// Many leaves of `outline` seen together, for a cluster's cards; empty around them. `contrast` is how far they differ in
+/// light, from 0 to 1.
 #[allow(clippy::too_many_arguments)]
-pub fn cluster(p: &mut Picture, (x0, y0, w, h): (u32, u32, u32, u32), outline: &str, widest: f32, pairs: &[[Colour; 2]], leaves: usize, shade: f32, seed: u64) {
+pub fn cluster(p: &mut Picture, (x0, y0, w, h): (u32, u32, u32, u32), outline: &str, widest: f32, pairs: &[[Colour; 2]], leaves: usize, contrast: f32, shade: f32, seed: u64) {
     for j in 0..h {
         for i in 0..w {
             p.set(x0 + i, y0 + j, [0, 0, 0, 0]);
@@ -113,9 +114,11 @@ pub fn cluster(p: &mut Picture, (x0, y0, w, h): (u32, u32, u32, u32), outline: &
     }
     let mut r = Rng::new(&[seed, 61]);
     let size = (w.min(h) as f32 * (0.1 + 0.9 / (leaves as f32).sqrt().max(1.0))).clamp(3.0, w as f32 * 0.6);
+    // exact at both ends: all of `x` at 1, only the middle at 0
+    let toward = |middle: f32, x: f32| x * contrast + middle * (1.0 - contrast);
     for k in 0..leaves.max(1) {
         // later leaves lie on top and are lit
-        let light = 0.65 + 0.45 * k as f32 / leaves.max(1) as f32;
+        let light = toward(0.875, 0.65 + 0.45 * k as f32 / leaves.max(1) as f32);
         let angle = r.unit() * std::f32::consts::TAU;
         let distance = r.unit().sqrt() * 0.4;
         let (cx, cy) = (0.5 + angle.cos() * distance, 0.5 + angle.sin() * distance);
@@ -131,7 +134,7 @@ pub fn cluster(p: &mut Picture, (x0, y0, w, h): (u32, u32, u32, u32), outline: &
                 let (dx, dy) = (i as f32 + 0.5 - px, j as f32 + 0.5 - py);
                 let (lx, ly) = ((dx * c + dy * s) / size + 0.5, (-dx * s + dy * c + half) / size);
                 if inside_leaf(outline, widest, lx, ly) {
-                    p.set(x0 + i, y0 + j, rgba(pair[0].mix(pair[1], ly).shade(light * shade), 255));
+                    p.set(x0 + i, y0 + j, rgba(pair[0].mix(pair[1], toward(0.5, ly)).shade(light * shade), 255));
                 }
             }
         }

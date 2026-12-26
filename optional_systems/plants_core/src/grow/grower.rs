@@ -619,6 +619,7 @@ impl<'a> Grower<'a> {
                     trim: layer.number("trim"),
                     picture: layer.text("picture"),
                     leaves: layer.number("leaves") as usize,
+                    contrast: layer.number("contrast"),
                     pixels: layer.number("pixels") as usize,
                 };
                 (form, size, size, add(base, mul(dir, size * 0.35)), self.leaf_colours(pick))
