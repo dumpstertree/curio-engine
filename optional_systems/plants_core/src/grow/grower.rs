@@ -775,48 +775,46 @@ impl<'a> Grower<'a> {
         if leafy.is_empty() {
             return;
         }
+        let plant = self.plant;
         let (centre, radii) = if self.crown.is_on() {
             (self.crown.centre(), [self.crown.width * 0.5, self.crown.height * 0.5, self.crown.width * 0.5])
         } else {
-            let mut lo = [f32::MAX; 3];
-            let mut hi = [f32::MIN; 3];
-            for &i in &leafy {
-                let p = self.skeleton.sprites[i].origin;
-                for a in 0..3 {
-                    lo[a] = lo[a].min(p[a]);
-                    hi[a] = hi[a].max(p[a]);
-                }
-            }
-            (mul(add(lo, hi), 0.5), [0, 1, 2].map(|a| ((hi[a] - lo[a]) * 0.5).max(0.05)))
+            self.middle_and_reach(&leafy)
         };
-        let plant = self.plant;
+        let (hollow, gaps) = (self.crown.hollow, self.crown.gaps);
+        let gap_size = radii.iter().cloned().fold(0.0, f32::max) * 0.45;
+        let kept: Vec<usize> = leafy
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let s = &self.skeleton.sprites[i];
+                let n = noise(mul(s.origin, 1.0 / gap_size.max(0.05)), self.seed ^ 0x6a9) * 0.5 + 0.5;
+                !((share_out(sub(s.origin, centre), radii) < hollow * 0.85 && s.depth > 1) || n < gaps * 0.7)
+            })
+            .collect();
+        // a plant whose leaves would all go keeps them
+        let kept = if kept.is_empty() { leafy.clone() } else { kept };
+
+        // light goes by the leaves that are left, as they may stop far short of the outline
+        let (centre, radii) = self.middle_and_reach(&kept);
         // a climber lies on its wall and has no inside
         if plant.layers.iter().all(|x| x.kind != LayerType::Climber) {
             self.skeleton.crown = Some((centre, radii));
         }
-        let (dark, top, vary, hollow, gaps) = (plant.number("leaf.inside_dark"), plant.number("leaf.top_light"), plant.number("leaf.vary"), self.crown.hollow, self.crown.gaps);
-        let gap_size = radii.iter().cloned().fold(0.0, f32::max) * 0.45;
-        let seed = self.seed;
+        let (dark, top, vary) = (plant.number("leaf.inside_dark"), plant.number("leaf.top_light"), plant.number("leaf.vary"));
         let mut gone = vec![false; self.skeleton.sprites.len()];
         for &i in &leafy {
+            gone[i] = true;
+        }
+        for &i in &kept {
+            gone[i] = false;
             let s = &mut self.skeleton.sprites[i];
             let d = sub(s.origin, centre);
-            let inside = (0..3)
-                .map(|a| (d[a] / radii[a]).powi(2))
-                .sum::<f32>()
-                .sqrt();
+            let inside = share_out(d, radii);
             let height = (d[1] / radii[1] * 0.5 + 0.5).clamp(0.0, 1.0);
             let mut r = Rng::new(&[s.key, 31]);
-            let n = noise(mul(s.origin, 1.0 / gap_size.max(0.05)), seed ^ 0x6a9) * 0.5 + 0.5;
-            if (inside < hollow * 0.85 && s.depth > 1) || n < gaps * 0.7 {
-                gone[i] = true;
-            }
             s.shade = (1.0 - dark * (1.0 - inside.min(1.0))) * (1.0 + top * height) * (1.0 + vary * r.signed());
             s.outward = norm_or(d, s.normal);
-        }
-        // a plant whose leaves would all go keeps them
-        if leafy.iter().all(|&i| gone[i]) {
-            return;
         }
         let mut i = 0;
         self.skeleton.sprites.retain(|_| {
@@ -824,6 +822,28 @@ impl<'a> Grower<'a> {
             !gone[i - 1]
         });
     }
+
+    // the middle of these sprites and how far they reach from it each way
+    fn middle_and_reach(&self, sprites: &[usize]) -> (V3, V3) {
+        let mut lo = [f32::MAX; 3];
+        let mut hi = [f32::MIN; 3];
+        for &i in sprites {
+            let p = self.skeleton.sprites[i].origin;
+            for a in 0..3 {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
+            }
+        }
+        (mul(add(lo, hi), 0.5), [0, 1, 2].map(|a| ((hi[a] - lo[a]) * 0.5).max(0.05)))
+    }
+}
+
+// how far out `d` is from the middle of a ball that reaches `radii`: 1 at its edge
+fn share_out(d: V3, radii: V3) -> f32 {
+    (0..3)
+        .map(|a| (d[a] / radii[a]).powi(2))
+        .sum::<f32>()
+        .sqrt()
 }
 
 fn inside(p: V3, lo: V3, hi: V3, margin: f32) -> bool {

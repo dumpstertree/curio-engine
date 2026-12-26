@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use plants_core::{GrowOptions, Grown, Obstacle, PlantFile, STARTING_POINTS, Setting, Surroundings, Value, grow};
+    use plants_core::{GrowOptions, Grower, Grown, Obstacle, PlantFile, STARTING_POINTS, Setting, Surroundings, Value, grow};
 
     fn starter(name: &str) -> PlantFile {
         let text = STARTING_POINTS.iter().find(|(x, _)| *x == name).unwrap().1;
@@ -37,6 +37,31 @@ mod tests {
         assert_eq!(a.points, b.points);
         let other = grow(&plant, &GrowOptions { seed: 8, ..options.clone() });
         assert_ne!(other.levels[0].bark.vertices, a.levels[0].bark.vertices);
+    }
+
+    #[test]
+    fn a_crown_is_lit_from_the_middle_of_the_leaves_that_grew() {
+        for name in ["Oak", "Blossom tree", "Birch", "Pine", "Willow", "Bush"] {
+            let mut plant = starter(name);
+            plant
+                .settings
+                .insert("leaf.vary".to_string(), Setting::Number(0.0));
+            for seed in 1..=5 {
+                let options = GrowOptions::seed(seed);
+                let (skeleton, ..) = Grower::new(&plant, &options).grow();
+                let (middle, _) = skeleton.crown.unwrap();
+                let mut leaves: Vec<_> = skeleton.sprites.iter().collect();
+                leaves.sort_by(|a, b| a.origin[1].total_cmp(&b.origin[1]));
+                let (low, high) = (leaves[0].origin[1], leaves[leaves.len() - 1].origin[1]);
+                let at = (middle[1] - low) / (high - low);
+                assert!((0.45..0.55).contains(&at), "{name} seed {seed}: its middle is at {at} of its leaves");
+
+                let mean = |of: &[&plants_core::Sprite]| of.iter().map(|s| s.shade).sum::<f32>() / of.len() as f32;
+                let top = &leaves[leaves.len() * 9 / 10..];
+                assert!(top.iter().all(|s| s.outward[1] > 0.0), "{name} seed {seed}: a leaf on top faces down");
+                assert!(mean(top) > mean(&leaves), "{name} seed {seed}: its top is darker than the rest");
+            }
+        }
     }
 
     #[test]
