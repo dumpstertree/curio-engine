@@ -136,6 +136,17 @@ pub const FIELDS: &[Field] = &[
         FOLIAGE,
         "How much darker it is in the shade deep in the crown. The sun's own light is left alone, unlike with `leaf.inside_dark`"
     ),
+    field!(
+        "shade_from",
+        "Light",
+        Number,
+        N(0.0),
+        0.0,
+        20.0,
+        "m",
+        FOLIAGE,
+        "Nothing nearer than this toward the light shades it. As far as a crown is wide, its leaves are lit as one mass and it still shades the ground. Seen only in a game: the designer draws no shadows"
+    ),
     // clusters
     field!(
         "form",
@@ -151,6 +162,7 @@ pub const FIELDS: &[Field] = &[
     field!("size", "Cluster", Placed, V(1.2, 0.0, &[]), 0.01, 20.0, "m", CLUSTER, "Across"),
     field!("picture", "Cluster", ChoiceOrPicture(&["made"]), T("made"), 0.0, 0.0, "", CLUSTER, "`made` from this plant's own leaves, or a texture of the artist's"),
     field!("leaves", "Cluster", Whole, N(24.0), 1.0, 200.0, "", CLUSTER, "How many leaves the made picture shows"),
+    field!("contrast", "Cluster", Number, N(1.0), 0.0, 1.0, "", CLUSTER, "How far leaves in the made picture differ in light. 0 is one flat colour"),
     field!("pixels", "Cluster", Whole, N(64.0), 16.0, 256.0, "px", CLUSTER, "Size of the made picture"),
     field!("cards", "Cluster", Whole, N(2.0), 2.0, 3.0, "", CLUSTER, "Cards in a `cross`"),
     field!("bulge", "Cluster", Ranged, V(0.3, 0.0, &[]), 0.0, 1.0, "", CLUSTER, "How rounded it is"),

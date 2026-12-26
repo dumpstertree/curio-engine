@@ -8,6 +8,8 @@ pub struct Foliage {
     pub wrap: f32,
     pub sheen: f32,
     pub inner_dark: f32,
+    /// Metres toward the light within which nothing shades it.
+    pub shade_from: f32,
     pub variation: f32,
     pub variation_size: f32,
     pub wind: f32,
@@ -25,6 +27,7 @@ impl Default for Foliage {
             wrap: 0.4,
             sheen: 0.0,
             inner_dark: 0.5,
+            shade_from: 0.0,
             variation: 0.0,
             variation_size: 6.0,
             wind: 1.0,

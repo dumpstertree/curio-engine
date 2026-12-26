@@ -252,6 +252,8 @@ fn vegetation() {
     deep_inside_it_is_darker_in_the_shade_alone(&mut scene);
     layers_have_their_own_settings(&mut scene);
     it_sways_and_its_shadows_do_not(&mut scene);
+    what_is_nearer_than_shade_from_does_not_shade_it(&mut scene);
+    a_leaf_with_shade_from_shades_the_ground_the_same(&mut scene);
     nothing_pops_at_the_edge(&mut scene);
     levels_fade_into_each_other(&mut scene);
 }
@@ -410,6 +412,47 @@ fn it_sways_and_its_shadows_do_not(scene: &mut Scene) {
     let windy = scene.frame(&unweighted, &lamp);
     scene.wind(0.0);
     assert!(scene.frame(&unweighted, &lamp) == windy, "what has no weight moves");
+}
+
+fn what_is_nearer_than_shade_from_does_not_shade_it(scene: &mut Scene) {
+    let reach = |shade_from: f32| leaf(VegetationSettings { shade_from, ..VegetationSettings::plain() });
+    let bark = reach(0.0);
+    // the leaf is at z 2 and the light behind the viewer
+    let wall = |z: f32| DrawCall::draw_mesh_single(sheet([-3.0; 2], [3.0; 2], 0.0), bark.clone(), at(0.0, z), Color::white(), true);
+    let mut check = |scene: &mut Scene, lights: &[DrawCallLight], z: f32, cases: &[(f32, bool)]| {
+        for (shade_from, lit) in cases {
+            let material = reach(*shade_from);
+            let (open, behind) = (scene.middle(&material, false, lights, &[]), scene.middle(&material, false, lights, &[wall(z)]));
+            assert!(open > 60, "{open} in the open");
+            assert!(if *lit { open.abs_diff(behind) <= 1 } else { behind + 30 < open }, "with shade_from {shade_from} and a wall at {z}: {behind}, and {open} in the open");
+        }
+    };
+    scene.light([0.0, 0.0, 1.0], 0.6, 0.02);
+    check(scene, &[], -1.0, &[(0.0, false), (2.5, false), (3.2, true), (20.0, true)]);
+    scene.light([0.0, 0.0, 1.0], 0.0, 0.02);
+    check(scene, &[torch(-2.0)], -1.0, &[(0.0, false), (2.7, false), (3.3, true), (20.0, true)]);
+    // what stands right at the lamp shades it however far that is
+    check(scene, &[torch(-2.0)], -1.8, &[(20.0, false)]);
+}
+
+fn a_leaf_with_shade_from_shades_the_ground_the_same(scene: &mut Scene) {
+    scene.light([0.0, 0.0, 1.0], 0.6, 0.1);
+    // a small leaf over a sheet that fills the frame, its shadow from the lamp beside it and from the sun behind it
+    let ground = DrawCall::draw_mesh_single(sheet([-4.0; 2], [4.0; 2], 0.0), material(ASSET_UID_SHADER_LIT, &[]), at(0.0, 3.0), Color::white(), false);
+    let lamp = [DrawCallLight { position: [1.0, 0.0, 0.5], ..torch(0.0) }];
+    let mut look = |shade_from: f32, cast: bool| {
+        let material = leaf(VegetationSettings { shade_from, ..VegetationSettings::plain() });
+        let call = DrawCall::draw_mesh_single(sheet([-0.3; 2], [0.3; 2], 0.0), material, at(0.0, 2.0), Color::white(), cast);
+        scene.frame(&[ground.clone(), call], &lamp)
+    };
+    let (without, with, none) = (look(0.0, true), look(6.0, true), look(0.0, false));
+    assert!(without == with, "its shadow is another");
+    let differ = without
+        .chunks(4)
+        .zip(none.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(differ > 100, "it has no shadow: {differ}");
 }
 
 fn nothing_pops_at_the_edge(scene: &mut Scene) {

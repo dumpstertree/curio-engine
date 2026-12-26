@@ -14,6 +14,8 @@ pub struct VegetationSettings {
     pub sheen: f32,
     /// How strongly `VegetationVertex::inner` darkens the ambient light, from 0 to 1.
     pub inner_dark: f32,
+    /// Metres toward the light within which nothing shades it, so a crown throws no shadows on its own leaves; 0 has it all.
+    pub shade_from: f32,
     /// How far its colour drifts across the world, from 0 to 1.
     pub variation: f32,
     /// How wide the patches of that drift are, in metres.
@@ -37,6 +39,7 @@ impl Default for VegetationSettings {
             wrap: 0.4,
             sheen: 0.0,
             inner_dark: 0.5,
+            shade_from: 0.0,
             variation: 0.0,
             variation_size: 6.0,
             wind: 1.0,
@@ -71,7 +74,7 @@ impl VegetationSettings {
             [tint.as_r_01(), tint.as_g_01(), tint.as_b_01(), share(self.through)],
             [share(self.wrap), share(self.sheen), share(self.inner_dark), share(self.variation)],
             [1.0 / size, share(self.wind * 0.5) * 2.0, share(self.stiffness), share(self.soft_normals)],
-            [if self.two_sided { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0],
+            [if self.two_sided { 0.0 } else { 1.0 }, if self.shade_from.is_finite() { self.shade_from.max(0.0) } else { 0.0 }, 0.0, 0.0],
         ]
     }
 

@@ -16,8 +16,8 @@ pub fn bark(plant: &PlantFile) -> Foliage {
     }
 }
 
-/// The leaves', blades' or petals' of a layer.
-pub fn leaves(plant: &PlantFile, layer: &LayerFile) -> Foliage {
+/// The leaves', blades' or petals' of a layer, on a plant grown at `scale`.
+pub fn leaves(plant: &PlantFile, layer: &LayerFile, scale: f32) -> Foliage {
     // both sides of crossed cards are seen from anywhere
     let crossed = layer.text("form") == "cross";
     let own = Foliage::default();
@@ -30,6 +30,7 @@ pub fn leaves(plant: &PlantFile, layer: &LayerFile) -> Foliage {
         wrap: layer.number("wrap"),
         sheen: layer.number("sheen"),
         inner_dark: layer.number("inner_dark"),
+        shade_from: layer.number("shade_from") * scale,
         soft_normals: plant.number("leaf.soft_light"),
         two_sided: layer.toggle("two_sided") || crossed,
         ..shared(plant)

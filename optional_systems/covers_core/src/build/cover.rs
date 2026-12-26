@@ -394,6 +394,7 @@ fn foliage(layer: &PartFile) -> Foliage {
         wrap: layer.number("wrap"),
         sheen: layer.number("sheen"),
         inner_dark: layer.number("inner_dark"),
+        shade_from: 0.0,
         variation: layer.number("variation"),
         variation_size: layer.number("variation_size"),
         wind: layer.number("wind"),

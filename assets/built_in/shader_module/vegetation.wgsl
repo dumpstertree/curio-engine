@@ -16,6 +16,8 @@ struct VegetationLayer {
     soft_normals: f32,
     // 1 where nothing shows from behind
     one_sided: f32,
+    // metres toward a light within which nothing shades it
+    shade_from: f32,
 }
 @group(0) @binding(3)
 var<uniform> layers: array<VegetationLayer, LAYERS>;
@@ -85,9 +87,11 @@ fn dither(pixel: vec2<f32>) -> f32 {
 @fragment
 fn fs_main(in: VSOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let tex_sample = textureSample(t_diffuse, s_diffuse, in.tex_coords);
-    let sun_reaches = compute_shadow_factor(in.shadow_pos);
-    let face = cross(dpdx(in.world_pos), dpdy(in.world_pos));
     let layer = layers[in.layer];
+    // looked up as if it stood that much nearer the sun, whose map's depth runs straight away from it
+    let deep_axis = vec3<f32>(shadow_camera.light_view_proj[0].z, shadow_camera.light_view_proj[1].z, shadow_camera.light_view_proj[2].z);
+    let sun_reaches = compute_shadow_factor(in.shadow_pos - vec4<f32>(0.0, 0.0, layer.shade_from * length(deep_axis), 0.0));
+    let face = cross(dpdx(in.world_pos), dpdy(in.world_pos));
     // a level fading in takes the pixels the one fading out leaves: from 0 up, or from -1 for the others
     let grain = dither(in.clip_position.xy);
     let faded = select(grain < 1.0 + in.fade, grain >= in.fade, in.fade >= 0.0);
@@ -132,8 +136,11 @@ fn fs_main(in: VSOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
             let point = light_buffer.lights[i];
             reaches = 1.0;
             if (point.params.y >= 0.0) {
+                // moved from where it rests and not along light.L, which sways, or its shadows would crawl
+                let to_light = point.position.xyz - in.rest_pos;
+                let clear_of = in.rest_pos + to_light * min(layer.shade_from / max(length(to_light), 1e-4), 0.9);
                 // pushed toward the light and not along the normal, or a thin leaf lit from behind would shade itself
-                reaches = point_shadow_pushed(point, in.rest_pos, light.L, max(abs(face_to), 0.3));
+                reaches = point_shadow_pushed(point, clear_of, light.L, max(abs(face_to), 0.3));
             }
             kept = reaches;
         }

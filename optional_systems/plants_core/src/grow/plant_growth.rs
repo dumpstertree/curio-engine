@@ -113,7 +113,10 @@ pub fn grow(plant: &PlantFile, options: &GrowOptions) -> Grown {
         models,
         fixes,
         layers: layers.iter().map(|x| x.id.clone()).collect(),
-        foliage: layers.iter().map(|x| foliage::leaves(plant, x)).collect(),
+        foliage: layers
+            .iter()
+            .map(|x| foliage::leaves(plant, x, scale))
+            .collect(),
         bark: foliage::bark(plant),
         level_fade: plant.number("level_fade"),
         seconds: started.elapsed().as_secs_f32(),

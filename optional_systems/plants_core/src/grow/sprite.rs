@@ -19,7 +19,7 @@ pub struct Sprite {
     pub colours: [Colour; 2],
     /// How light it is drawn, 1 as it is.
     pub shade: f32,
-    /// Away from the middle of the crown, for leaves lit as one crown.
+    /// Away from the middle of the crown, for what is lit as part of one with a single normal.
     pub outward: V3,
     pub two_sided: bool,
     /// Decides which levels keep it, apart from its shape.

@@ -890,6 +890,9 @@ mod tests {
         let [first, second, third, _] = wild.uniform();
         assert_eq!((first[3], second[0], second[1], third[1]), (1.0, 0.0, 0.0, 2.0));
         assert!(third[0].is_finite());
+        assert_eq!(settings.shade_from, 0.0);
+        let row = |shade_from: f32| VegetationSettings { shade_from, ..settings }.uniform()[3];
+        assert_eq!([row(6.0)[1], row(-1.0)[1], row(f32::NAN)[1]], [6.0, 0.0, 0.0]);
     }
 
     #[test]

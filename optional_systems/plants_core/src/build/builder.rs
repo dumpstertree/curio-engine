@@ -155,6 +155,16 @@ impl<'a> Builder<'a> {
         (1.0 - out).clamp(0.0, 1.0)
     }
 
+    // `own`, turned by `soft_light` the way the crown faces at `p`, so leaves and bunches that touch are lit alike
+    fn soft_normal(&self, s: &Sprite, p: V3, own: V3) -> V3 {
+        let outward = match (self.skeleton.crown, self.layers[s.layer].kind) {
+            // out from a ball of the crown's own shape
+            (Some((centre, reach)), LayerType::Leaf | LayerType::Cluster) => norm_or([0, 1, 2].map(|i| (p[i] - centre[i]) / reach[i].max(1e-3).powi(2)), own),
+            _ => s.outward,
+        };
+        norm_or(lerp(own, outward, self.soft_light), own)
+    }
+
     fn bark_colours(&self, y: f32, radius: f32) -> [Colour; 2] {
         let pair = |name: &str| match self.plant.get(name) {
             Setting::Pair(x) => x,
@@ -321,8 +331,6 @@ impl<'a> Builder<'a> {
         let li = s.layer as u16;
         let (wind, inner) = (self.wind(s.origin, s.hold, s.hold.swing), self.inner(s.origin));
         let colours = s.colours.map(|c| quantise(c.shade(s.shade)));
-        let soft = self.soft_light;
-        let normal_at = |n: V3| norm(lerp(n, s.outward, soft));
         let (l, w) = (s.length * grow, s.width * grow);
         let at = |x: f32, y: f32, z: f32| add(add(add(s.origin, mul(s.across, x * w)), mul(s.along, y * l)), mul(s.normal, z));
         match &s.form {
@@ -332,7 +340,7 @@ impl<'a> Builder<'a> {
                 for (yi, y) in [0.0f32, 0.5, 1.0].into_iter().enumerate() {
                     for (xi, x) in [-0.5f32, 0.0, 0.5].into_iter().enumerate() {
                         let z = fold * x.abs() * w - curl * l * 0.4 * y * y;
-                        ids[yi][xi] = out.vertex(at(x, y, z), normal_at(s.normal), self.atlas.uv(cell, x + 0.5, y), wind, inner, li);
+                        ids[yi][xi] = out.vertex(at(x, y, z), self.soft_normal(s, at(x, y, z), s.normal), self.atlas.uv(cell, x + 0.5, y), wind, inner, li);
                     }
                 }
                 for yi in 0..2 {
@@ -341,7 +349,16 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
-            SpriteForm::Cluster { form, cards, bulge, trim, picture, leaves, pixels } => {
+            SpriteForm::Cluster {
+                form,
+                cards,
+                bulge,
+                trim,
+                picture,
+                leaves,
+                contrast,
+                pixels,
+            } => {
                 let shade = s.shade;
                 let pairs: Vec<[Colour; 2]> = self
                     .leaf_pairs
@@ -357,15 +374,15 @@ impl<'a> Builder<'a> {
                 }
                 let own = (picture != "made").then(|| self.picture(picture)).flatten();
                 let (outline, widest) = self.cluster_outline.clone();
-                let key = hash(&format!("cluster {} {picture} {leaves} {pixels} {}", s.layer, colours[0].hex()));
+                let key = hash(&format!("cluster {} {picture} {leaves} {contrast} {pixels} {}", s.layer, colours[0].hex()));
                 let seed = s.layer as u64;
                 let size = (*pixels).clamp(16, 256) as u32;
-                let count = *leaves;
+                let (count, contrast) = (*leaves, *contrast);
                 let cell = self
                     .atlas
                     .cell(key, CLUSTER, colours[0].rgb, size, size, |p, x, y, w, h| match own {
                         Some(own) => paint::leaf(p, (x, y, w, h), "whole", 0.5, [Colour::new(0.62, 0.62, 0.62); 2], Some(own)),
-                        None => paint::cluster(p, (x, y, w, h), &outline, widest, &pairs, count, 1.0, seed),
+                        None => paint::cluster(p, (x, y, w, h), &outline, widest, &pairs, count, contrast, 1.0, seed),
                     });
                 let cards = if form == "card" || form == "dome" { 1 } else { (*cards).clamp(2, 3) };
                 for c in 0..cards {
@@ -382,10 +399,11 @@ impl<'a> Builder<'a> {
                     } else {
                         vec![(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
                     };
-                    let mid = out.vertex(point(0.0, 0.0, dome * half), normal_at(normal), self.atlas.uv(cell, 0.5, 0.5), wind, inner, li);
+                    let mid = out.vertex(point(0.0, 0.0, dome * half), self.soft_normal(s, point(0.0, 0.0, dome * half), normal), self.atlas.uv(cell, 0.5, 0.5), wind, inner, li);
                     let ids: Vec<u32> = corners
                         .iter()
-                        .map(|&(x, y)| out.vertex(point(x, y, -dome * half * 0.3), normal_at(normal), self.atlas.uv(cell, x + 0.5, 0.5 - y), wind, inner, li))
+                        .map(|&(x, y)| (x, y, point(x, y, -dome * half * 0.3)))
+                        .map(|(x, y, p)| out.vertex(p, self.soft_normal(s, p, normal), self.atlas.uv(cell, x + 0.5, 0.5 - y), wind, inner, li))
                         .collect();
                     for k in 0..ids.len() {
                         out.triangle(mid, ids[k], ids[(k + 1) % ids.len()], normal);
@@ -412,7 +430,7 @@ impl<'a> Builder<'a> {
         for (a, b, c) in faces {
             let centre = mul(add(add(points[a], points[b]), points[c]), 1.0 / 3.0);
             let n = norm(sub(centre, s.origin));
-            let ids = [a, b, c].map(|k| out.vertex(points[k], norm(lerp(n, s.outward, self.soft_light)), self.atlas.uv(cell, 0.5, k as f32 / 6.0), wind, inner, li));
+            let ids = [a, b, c].map(|k| out.vertex(points[k], self.soft_normal(s, points[k], n), self.atlas.uv(cell, 0.5, k as f32 / 6.0), wind, inner, li));
             out.triangle(ids[0], ids[1], ids[2], n);
         }
     }
